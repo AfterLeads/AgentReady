@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/AfterLeads/AgentReady/internal/brand"
 )
 
 // AR-AC-12011: agentready version prints the version and exits 0; the binary is statically linked.
@@ -35,7 +37,11 @@ func TestAR_AC_12011_VersionPrintsVersionAndExitsZeroStatically(t *testing.T) {
 		t.Fatalf("version did not exit 0: %v\n%s", err, out)
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "agentready ") {
-		t.Fatalf("expected exactly one version line starting with 'agentready ', got %q", string(out))
+	if len(lines) != 1 {
+		t.Fatalf("expected exactly one version line, got %q", string(out))
+	}
+	fields := strings.Fields(lines[0])
+	if len(fields) != 2 || fields[0] != brand.Binary() || fields[1] == "" {
+		t.Fatalf("expected '<binary name> <version>' with the name from internal/brand, got %q", lines[0])
 	}
 }
