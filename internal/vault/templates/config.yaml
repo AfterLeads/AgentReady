@@ -1,0 +1,50 @@
+# AgentReady settings and policy — every key carries its default; the engine documentation describes them.
+schema_version: 1
+project:
+  name: ""
+  projects: [{key: main, path: ".", types: []}]
+profile: guarded                                     # guarded | phase-gated | sandbox
+
+git:
+  protected_branches: [auto]                         # auto = the default branch, resolved at init
+  branch_pattern: "^(feat|fix|chore|refactor|docs|test|perf|build|ci|release)/[a-z0-9][a-z0-9._-]*$"
+  commit: {style: conventional, types: [feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert],
+           header_max: 72, regex: "", trailer: Refs, signoff: false}
+  remote: origin
+  push: auto                                         # auto | manual | never
+  merge: {mode: local, after_merge: keep}            # mode: local | pr · after_merge: keep | archive
+  tags: {phase: "phase-{nn}-done", release: "^v\\d+\\.\\d+\\.\\d+$"}
+worktrees: {location: inside, cleanup: after-merge}  # inside | sibling · after-merge | request
+
+gates:                                               # the project's own checks; proposed by `detect` at init
+  - {id: build, run: "", tags: [build], timeout_seconds: 600, parser: none, report: "", env: {}, isolated: false,
+     environment: "", coverage: {format: "", report: "", min: 0, ratchet: false}}
+gate_profiles: {task: [], feature: [], merge: [], phase: []}
+tests: {globs: [], criterion_pattern: "AR[-_]AC[-_][0-9]{4,}"}
+docs: {globs: ["docs/**", "README.md", "CHANGELOG.md"]}
+dod: {placeholders: ["TODO\\(stub\\)", "not implemented", "FIXME"], forbid_new_skips: true}
+env: {tools: []}
+
+limits: {task_attempts: 3, review_rounds: 3, same_failure_repeats: 3, lock_wait_seconds: 30,
+         lease_minutes: 30, checkpoint_minutes: 10}
+budgets: {mode: warn, minutes: 120, commands: 200, changed_files: 40, changed_lines: 1500}   # mode: warn | block
+
+approval:
+  granularity: feature                               # feature | phase
+  channels: [tty]                                    # tty | prompt-hook | github-pr
+  expiry_hours: 72
+  require_human_test: true
+  phase_gate: human                                  # human | auto
+review:
+  required_lenses: [spec, tests, quality, regression, git, docs]
+  security_globs: ["**/auth/**", "**/crypto/**", "**/*secret*", "**/*token*"]
+  model: ""                                          # hint rendered into the reviewer agent definition
+  model_diversity: warn                              # off | warn | require
+planning: {min_completeness: 85, task_horizon_phases: 2, elaboration_approval: auto, requirement_style: rfc2119}
+scope: {enforcement: warn}                           # warn | block
+deps: {preapproved: [], licences: [MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, MPL-2.0]}
+guard: {unknown_command: allow, allowlist_only: false, network: ask, protected_paths: []}
+memory: {budgets: {file_lines: 150, entry_chars: 600, index_lines: 80}, context_budget_lines: 400}
+privacy: {public_titles: false, agents_md: auto}     # agents_md: auto | block | skip
+adapters: {installed: []}
+triggers: [approval, request, escalation, integrity, stop, environment]      # human intervention triggers

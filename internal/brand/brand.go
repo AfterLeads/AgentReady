@@ -5,14 +5,26 @@ package brand
 
 import "strings"
 
-// name is the single source of naming. A rename changes this one line, or overrides it at build
-// time without touching the file:
+// name is the single source of naming. A rename changes this file — the two variables below change
+// with it, always in this same file (GR-23) — or overrides it at build time without touching the
+// file:
 //
 //	go build -ldflags "-X github.com/AfterLeads/AgentReady/internal/brand.name=<name>"
-var name = "agentready"
+var (
+	name        = "agentready"
+	displayName = "AgentReady"
+)
 
 // Name returns the product name.
 func Name() string { return name }
+
+// DisplayName returns the product's display name; it is the name the engine uses in its commit
+// identity (02 §5). It lives in the same file as name and changes with a rename.
+func DisplayName() string { return displayName }
+
+// Email returns the engine identity's email part ("<name>@localhost"); the fixed identity commits
+// the vault repository (AR-REQ-0114, 02 §5).
+func Email() string { return name + "@localhost" }
 
 // Binary returns the binary name.
 func Binary() string { return name }

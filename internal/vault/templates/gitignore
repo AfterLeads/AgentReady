@@ -1,0 +1,6 @@
+state/lock
+state/merge.lock
+state/cache/
+state/tokens/
+worktrees/
+tmp/
