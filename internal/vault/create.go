@@ -80,7 +80,7 @@ func Create(projectRoot string, env []string) error {
 		if _, err := os.Stat(p); err == nil {
 			return nil // never overwrite existing content (AR-NFR-0005)
 		}
-		return platform.AtomicWriteText(p, data, 0o600)
+		return platform.AtomicWritePoint("vault.create."+filepath.ToSlash(rel), p, data, 0o600)
 	}
 	for _, f := range []struct{ tmpl, target string }{
 		{"AGENTREADY.md", "AGENTREADY.md"}, {"config.yaml", "config.yaml"}, {"gitignore", ".gitignore"},

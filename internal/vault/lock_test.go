@@ -51,6 +51,29 @@ func eventLines(t *testing.T, root string) []string {
 	return lines
 }
 
+func TestAcquireSurvivesAnUnreadableLock(t *testing.T) {
+	// A corrupt lock (the engine killed between create and write) must yield exit 7 after the
+	// bounded wait — never a panic, and never a dereference of an unreadable holder.
+	root := newVaultDirs(t)
+	if err := os.WriteFile(lockPath(root), []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, err := Acquire(root, 1)
+	var lockErr *Error
+	if err == nil || !errors.As(err, &lockErr) || lockErr.ExitCode() != 7 {
+		t.Fatalf("an unreadable lock must be refused with exit 7, got %v", err)
+	}
+	if time.Since(start) < 900*time.Millisecond {
+		t.Fatalf("the bounded wait must actually wait, waited %v", time.Since(start))
+	}
+	// The unreadable lock stays: nothing was guessed, and no false takeover was recorded.
+	data, _ := os.ReadFile(lockPath(root))
+	if string(data) != "not json" {
+		t.Fatalf("the corrupt lock must be left untouched, got %q", string(data))
+	}
+}
+
 // AR-AC-05081: a lock held by a dead process is taken over with an event; a live lock causes exit 7
 // after the bounded wait.
 func TestAR_AC_05081_StaleLockTakenOverLiveLockExitsSeven(t *testing.T) {

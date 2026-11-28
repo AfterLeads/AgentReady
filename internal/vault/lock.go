@@ -73,7 +73,9 @@ func Acquire(root string, waitSeconds int) (*LockHandle, error) {
 	deadline := time.Now().Add(time.Duration(waitSeconds) * time.Second)
 	ours := LockInfo{Pid: os.Getpid(), Host: Hostname(), At: time.Now().UTC().Format(time.RFC3339Nano)}
 	for {
-		// 1. The happy path: the exclusive create.
+		// 1. The happy path: the exclusive create. It is a durable write and carries its own fault
+		// point (02 §5); the clock and error-type sequencing defaults are recorded in Q-006.
+		platform.Fault("vault.lock.create", "before")
 		f, err := os.OpenFile(lockPath(root), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
 			if _, err = f.Write(marshalLock(ours)); err != nil {
@@ -83,6 +85,7 @@ func Acquire(root string, waitSeconds int) (*LockHandle, error) {
 			if err = f.Close(); err != nil {
 				return nil, err
 			}
+			platform.Fault("vault.lock.create", "after")
 			return &LockHandle{root: root}, nil
 		}
 		if !os.IsExist(err) {
@@ -104,8 +107,13 @@ func Acquire(root string, waitSeconds int) (*LockHandle, error) {
 			}
 			continue // step 2 accepts our ownership on the next pass
 		}
-		// 4. Live: wait out the bound, then refuse with exit 7.
+		// 4. Live: wait out the bound, then refuse with exit 7. An unreadable holder (corrupt or
+		// vanishing lock) must never be dereferenced — the refusal names the fact instead.
 		if time.Now().After(deadline) {
+			if holder == nil {
+				return nil, &Error{Code: 7, Op: "acquire the vault lock",
+					Msg: fmt.Sprintf("the lock file could not be read (waited %d s)", waitSeconds)}
+			}
 			return nil, &Error{Code: 7, Op: "acquire the vault lock",
 				Msg: fmt.Sprintf("held by pid %d on %s since %s (waited %d s)", holder.Pid, holder.Host, holder.At, waitSeconds)}
 		}
@@ -128,7 +136,7 @@ func stale(holder *LockInfo, waitSeconds int) bool {
 }
 
 // appendTakeoverEvent records the lock.takeover event (03 §5.1 envelope; the eventlog feature owns
-// seq, prev and hash and repairs them).
+// seq, prev and hash and repairs them — the sequencing default is recorded in Q-006).
 func appendTakeoverEvent(root string, holder *LockInfo) error {
 	now := time.Now().UTC()
 	day := filepath.Join(root, "state", "events", now.Format("2006"), now.Format("01"), now.Format("02"))
@@ -137,7 +145,8 @@ func appendTakeoverEvent(root string, holder *LockInfo) error {
 	}
 	event := fmt.Sprintf(`{"v":1,"ts":%q,"type":"lock.takeover","data":{"stolen_pid":%d,"stolen_host":%q,"taken_at":%q}}`+"\n",
 		now.Format(time.RFC3339Nano), holder.Pid, holder.Host, now.Format(time.RFC3339Nano))
-	return platform.AtomicWriteText(filepath.Join(day, now.Format("2006-01-02")+".jsonl"), []byte(event), 0o600)
+	return platform.AtomicWritePoint("vault.lock.takeover.event",
+		filepath.Join(day, now.Format("2006-01-02")+".jsonl"), []byte(event), 0o600)
 }
 
 // LockHandle owns an acquired lock; Release removes the lock file.
@@ -145,10 +154,11 @@ type LockHandle struct {
 	root string
 }
 
-// Release removes the lock file if it still names us.
+// Release removes the lock file if it still names this process on this host (a foreign takeover with
+// a coincidental pid must never delete another host's live lock).
 func (h *LockHandle) Release() {
 	info, err := ReadLock(h.root)
-	if err != nil || info == nil || info.Pid != os.Getpid() {
+	if err != nil || info == nil || info.Pid != os.Getpid() || info.Host != Hostname() {
 		return // the lock was taken over or already released
 	}
 	_ = os.Remove(lockPath(h.root))

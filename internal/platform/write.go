@@ -24,12 +24,16 @@ func Fault(point, stage string) {
 	}
 }
 
-// AtomicWrite writes data to path atomically (AR-NFR-0005): the bytes land in a temporary file in
-// the same directory, are flushed to disk, and the file is renamed over the target — a reader never
-// sees a partial file and a failure never removes or corrupts an existing target. On Windows the
-// rename is retried while another process holds the target open (sharing violation).
+// AtomicWrite writes data to path atomically (AR-NFR-0005) with the generic fault point name.
 func AtomicWrite(path string, data []byte, perm os.FileMode) error {
-	Fault("atomic.write", "before")
+	return AtomicWritePoint("atomic.write", path, data, perm)
+}
+
+// AtomicWritePoint writes data to path atomically and names its fault points after the call site
+// (02 §5: a point before and after every durable write) — crash-recovery suites can kill the
+// process at exactly this write.
+func AtomicWritePoint(point, path string, data []byte, perm os.FileMode) error {
+	Fault(point, "before")
 	dir, base := filepath.Split(path)
 	if dir == "" {
 		dir = "."
@@ -74,7 +78,7 @@ func AtomicWrite(path string, data []byte, perm os.FileMode) error {
 		time.Sleep(50 * time.Millisecond)
 	}
 	success = true
-	Fault("atomic.write", "after")
+	Fault(point, "after")
 	return nil
 }
 
