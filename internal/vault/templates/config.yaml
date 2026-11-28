@@ -1,4 +1,4 @@
-# AgentReady settings and policy (blueprint/03-DATA.md section 2; every key has its default).
+# AgentReady settings and policy — every key carries its default; the engine documentation describes them.
 schema_version: 1
 project:
   name: ""
