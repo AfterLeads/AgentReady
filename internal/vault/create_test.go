@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AfterLeads/AgentReady/internal/brand"
 	"github.com/AfterLeads/AgentReady/internal/platform"
 )
 
@@ -126,7 +127,7 @@ func TestAR_AC_01143_EngineCommitSurvivesHostileGitConfig(t *testing.T) {
 		t.Fatalf("the vault commit must exist: %s", out)
 	}
 	line := strings.TrimSpace(out)
-	if line != "AgentReady|agentready@localhost|N" {
+	if line != brand.DisplayName()+"|"+brand.Email()+"|N" {
 		t.Fatalf("the engine identity must hold and the commit must be unsigned, got %q", line)
 	}
 }

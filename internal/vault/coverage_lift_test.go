@@ -1,7 +1,6 @@
 package vault
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -152,5 +151,4 @@ func TestDiscoverWalksUpwardWithoutGit(t *testing.T) {
 	if _, err := Discover(plain); err == nil {
 		t.Fatal("a dot directory without the marker must not be discovered")
 	}
-	_ = errors.Is // keep errors imported on all platforms
 }
