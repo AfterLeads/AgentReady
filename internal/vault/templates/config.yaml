@@ -35,3 +35,16 @@ approval:
   expiry_hours: 72
   require_human_test: true
   phase_gate: human                                  # human | auto
+review:
+  required_lenses: [spec, tests, quality, regression, git, docs]
+  security_globs: ["**/auth/**", "**/crypto/**", "**/*secret*", "**/*token*"]
+  model: ""                                          # hint rendered into the reviewer agent definition
+  model_diversity: warn                              # off | warn | require
+planning: {min_completeness: 85, task_horizon_phases: 2, elaboration_approval: auto, requirement_style: rfc2119}
+scope: {enforcement: warn}                           # warn | block
+deps: {preapproved: [], licences: [MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, MPL-2.0]}
+guard: {unknown_command: allow, allowlist_only: false, network: ask, protected_paths: []}
+memory: {budgets: {file_lines: 150, entry_chars: 600, index_lines: 80}, context_budget_lines: 400}
+privacy: {public_titles: false, agents_md: auto}     # agents_md: auto | block | skip
+adapters: {installed: []}
+triggers: [approval, request, escalation, integrity, stop, environment]      # human intervention triggers
