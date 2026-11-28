@@ -7,12 +7,13 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/AfterLeads/AgentReady/internal/brand"
 	"github.com/AfterLeads/AgentReady/internal/platform"
 )
 
-// VaultDirName is the vault directory's name ("." + the brand name; brand's ldflags override makes
-// a rename a one-file change).
-const VaultDirName = ".agentready"
+// VaultDirName is the vault directory's name — derived from internal/brand so a rename stays a
+// one-file change (AR-REQ-0117, GR-23).
+var VaultDirName = brand.VaultDir()
 
 // Error is the vault package's error with the engine exit code attached (04 §4); a live lock
 // carries code 7 (AR-REQ-0508).
@@ -102,7 +103,7 @@ func Acquire(root string, waitSeconds int) (*LockHandle, error) {
 			if err := appendTakeoverEvent(root, holder); err != nil {
 				return nil, err
 			}
-			if err := platform.AtomicWrite(lockPath(root), marshalLock(ours), 0o600); err != nil {
+			if err := platform.AtomicWritePoint("vault.lock.takeover.replace", lockPath(root), marshalLock(ours), 0o600); err != nil {
 				return nil, err
 			}
 			continue // step 2 accepts our ownership on the next pass

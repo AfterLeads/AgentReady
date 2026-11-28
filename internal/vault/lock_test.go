@@ -74,6 +74,21 @@ func TestAcquireSurvivesAnUnreadableLock(t *testing.T) {
 	}
 }
 
+// The release regression test: a lock that names this pid on ANOTHER host must survive a Release —
+// deleting it would break mutual exclusion after a foreign takeover with a coincidental pid.
+func TestReleaseNeverDeletesAnotherHostsLock(t *testing.T) {
+	root := newVaultDirs(t)
+	foreign := LockInfo{Pid: os.Getpid(), Host: "other-host",
+		At: time.Now().UTC().Format(time.RFC3339Nano)}
+	if err := platform.AtomicWrite(lockPath(root), marshalLock(foreign), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	(&LockHandle{root: root}).Release()
+	if info, err := ReadLock(root); err != nil || info == nil || info.Host != "other-host" {
+		t.Fatalf("release must not delete another host's lock, got %+v %v", info, err)
+	}
+}
+
 // AR-AC-05081: a lock held by a dead process is taken over with an event; a live lock causes exit 7
 // after the bounded wait.
 func TestAR_AC_05081_StaleLockTakenOverLiveLockExitsSeven(t *testing.T) {

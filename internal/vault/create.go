@@ -142,11 +142,12 @@ func ensureExclude(path string) error {
 	if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) != "" {
 		lines = append(lines, "")
 	}
-	lines = append(lines, "/.agentready/")
+	lines = append(lines, "/"+VaultDirName+"/")
 	if err := platform.MkdirAllUser(filepath.Dir(path)); err != nil {
 		return err
 	}
-	return platform.AtomicWriteText(path, []byte(strings.Join(lines, "\n")), 0o600)
+	return platform.AtomicWritePoint("vault.exclude.entry", path,
+		platform.NormaliseText([]byte(strings.Join(lines, "\n"))), 0o600)
 }
 
 // engineEnv returns the fixed engine identity for the vault commits (02 §5, AR-REQ-0114): author
