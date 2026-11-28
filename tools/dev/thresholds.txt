@@ -1,0 +1,6 @@
+# Minimum statement coverage, enforced by `go run ./tools/dev test` (AR-NFR-0013, 10-QUALITY §6).
+# Keys: `total` or a full import path, exactly as the coverage profile names them. A package with no
+# statements always passes. Values never decrease on the protected branch; a package's per-package
+# target is added in the phase that first delivers it (90 % for the critical packages, 85 % total
+# from Phase 04 — bootstrap/verify.conf carries the bootstrap gate's phase totals).
+total=60
