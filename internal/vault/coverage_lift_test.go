@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AfterLeads/AgentReady/internal/brand"
 	"github.com/AfterLeads/AgentReady/internal/platform"
 )
 
@@ -120,7 +121,7 @@ func TestEngineIdentityFromBrand(t *testing.T) {
 		t.Fatalf("the engine identity sets four variables, got %v", env)
 	}
 	joined := strings.Join(env, "\n")
-	if !strings.Contains(joined, "AgentReady") || !strings.Contains(joined, "agentready@localhost") {
+	if !strings.Contains(joined, brand.DisplayName()) || !strings.Contains(joined, brand.Email()) {
 		t.Fatalf("the engine identity must come from internal/brand: %v", env)
 	}
 }
