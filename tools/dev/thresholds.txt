@@ -1,6 +1,8 @@
 # Minimum statement coverage, enforced by `go run ./tools/dev test` (AR-NFR-0013, 10-QUALITY §6).
 # Keys: `total` or a full import path, exactly as the coverage profile names them. A package with no
-# statements always passes. Values never decrease on the protected branch; a package's per-package
-# target is added in the phase that first delivers it (90 % for the critical packages, 85 % total
-# from Phase 04 — bootstrap/verify.conf carries the bootstrap gate's phase totals).
-total=60
+# statements always passes. Values never decrease on the protected branch. A package's target is the
+# staged minimum of the phase that first delivers it (verify.conf: 60 % for Phase 00, 80 % from
+# Phase 01, 85 % from Phase 04); from Phase 04 the critical packages carry 90 % and the total 85 %.
+total=80
+github.com/AfterLeads/AgentReady/internal/platform=80
+github.com/AfterLeads/AgentReady/internal/vault=80

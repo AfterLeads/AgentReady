@@ -1,0 +1,37 @@
+# AgentReady settings and policy (blueprint/03-DATA.md section 2; every key has its default).
+schema_version: 1
+project:
+  name: ""
+  projects: [{key: main, path: ".", types: []}]
+profile: guarded                                     # guarded | phase-gated | sandbox
+
+git:
+  protected_branches: [auto]                         # auto = the default branch, resolved at init
+  branch_pattern: "^(feat|fix|chore|refactor|docs|test|perf|build|ci|release)/[a-z0-9][a-z0-9._-]*$"
+  commit: {style: conventional, types: [feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert],
+           header_max: 72, regex: "", trailer: Refs, signoff: false}
+  remote: origin
+  push: auto                                         # auto | manual | never
+  merge: {mode: local, after_merge: keep}            # mode: local | pr · after_merge: keep | archive
+  tags: {phase: "phase-{nn}-done", release: "^v\\d+\\.\\d+\\.\\d+$"}
+worktrees: {location: inside, cleanup: after-merge}  # inside | sibling · after-merge | request
+
+gates:                                               # the project's own checks; proposed by `detect` at init
+  - {id: build, run: "", tags: [build], timeout_seconds: 600, parser: none, report: "", env: {}, isolated: false,
+     environment: "", coverage: {format: "", report: "", min: 0, ratchet: false}}
+gate_profiles: {task: [], feature: [], merge: [], phase: []}
+tests: {globs: [], criterion_pattern: "AR[-_]AC[-_][0-9]{4,}"}
+docs: {globs: ["docs/**", "README.md", "CHANGELOG.md"]}
+dod: {placeholders: ["TODO\\(stub\\)", "not implemented", "FIXME"], forbid_new_skips: true}
+env: {tools: []}
+
+limits: {task_attempts: 3, review_rounds: 3, same_failure_repeats: 3, lock_wait_seconds: 30,
+         lease_minutes: 30, checkpoint_minutes: 10}
+budgets: {mode: warn, minutes: 120, commands: 200, changed_files: 40, changed_lines: 1500}   # mode: warn | block
+
+approval:
+  granularity: feature                               # feature | phase
+  channels: [tty]                                    # tty | prompt-hook | github-pr
+  expiry_hours: 72
+  require_human_test: true
+  phase_gate: human                                  # human | auto
