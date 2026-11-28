@@ -1,0 +1,155 @@
+package vault
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/AfterLeads/AgentReady/internal/platform"
+)
+
+// VaultDirName is the vault directory's name ("." + the brand name; brand's ldflags override makes
+// a rename a one-file change).
+const VaultDirName = ".agentready"
+
+// Error is the vault package's error with the engine exit code attached (04 §4); a live lock
+// carries code 7 (AR-REQ-0508).
+type Error struct {
+	Code int
+	Op   string
+	Msg  string
+}
+
+func (e *Error) Error() string { return e.Op + ": " + e.Msg }
+
+// ExitCode returns the engine exit code this error maps to.
+func (e *Error) ExitCode() int { return e.Code }
+
+// LockInfo is the content of the lock file: process, host and time (AR-REQ-0508, 02 §5).
+type LockInfo struct {
+	Pid  int    `json:"pid"`
+	Host string `json:"host"`
+	At   string `json:"at"`
+}
+
+func marshalLock(info LockInfo) []byte {
+	data, _ := json.Marshal(info)
+	return data
+}
+
+func lockPath(root string) string { return filepath.Join(root, "state", "lock") }
+
+// Hostname returns this machine's host name for lock contents.
+func Hostname() string {
+	h, err := os.Hostname()
+	if err != nil {
+		return "unknown-host"
+	}
+	return h
+}
+
+// ReadLock returns the current lock holder, or nil when no lock exists.
+func ReadLock(root string) (*LockInfo, error) {
+	data, err := os.ReadFile(lockPath(root))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var info LockInfo
+	if err := json.Unmarshal(data, &info); err != nil {
+		return nil, err
+	}
+	return &info, nil
+}
+
+// Acquire takes the vault lock (02 §5): exclusive-create of state/lock. A stale lock — a dead
+// process on this host, or a foreign-host lock older than the wait bound — is taken over with a
+// lock.takeover event; a live lock is waited for up to waitSeconds and then refused with exit 7.
+func Acquire(root string, waitSeconds int) (*LockHandle, error) {
+	deadline := time.Now().Add(time.Duration(waitSeconds) * time.Second)
+	ours := LockInfo{Pid: os.Getpid(), Host: Hostname(), At: time.Now().UTC().Format(time.RFC3339Nano)}
+	for {
+		// 1. The happy path: the exclusive create.
+		f, err := os.OpenFile(lockPath(root), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			if _, err = f.Write(marshalLock(ours)); err != nil {
+				_ = f.Close()
+				return nil, err
+			}
+			if err = f.Close(); err != nil {
+				return nil, err
+			}
+			return &LockHandle{root: root}, nil
+		}
+		if !os.IsExist(err) {
+			return nil, err
+		}
+		// 2. The lock exists. Ours from a takeover of this very call? Then we hold it.
+		holder, err := ReadLock(root)
+		if err != nil || holder == nil {
+			// unreadable or vanished between the attempts: retry on the next tick
+		} else if holder.Pid == ours.Pid && holder.Host == ours.Host {
+			return &LockHandle{root: root}, nil
+		} else if stale(holder, waitSeconds) {
+			// 3. Stale: record the takeover event and replace the lock with our information.
+			if err := appendTakeoverEvent(root, holder); err != nil {
+				return nil, err
+			}
+			if err := platform.AtomicWrite(lockPath(root), marshalLock(ours), 0o600); err != nil {
+				return nil, err
+			}
+			continue // step 2 accepts our ownership on the next pass
+		}
+		// 4. Live: wait out the bound, then refuse with exit 7.
+		if time.Now().After(deadline) {
+			return nil, &Error{Code: 7, Op: "acquire the vault lock",
+				Msg: fmt.Sprintf("held by pid %d on %s since %s (waited %d s)", holder.Pid, holder.Host, holder.At, waitSeconds)}
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// stale reports whether the holder is dead on this host, or foreign and older than the wait bound
+// (02 §5: "dead process on the same host, or older than the configured maximum on another host";
+// the configured maximum is the lock wait bound until config delivers a dedicated key).
+func stale(holder *LockInfo, waitSeconds int) bool {
+	if holder.Host == Hostname() {
+		return !platform.ProcessAlive(holder.Pid)
+	}
+	at, err := time.Parse(time.RFC3339Nano, holder.At)
+	if err != nil {
+		return true // an unreadable timestamp cannot be trusted as live
+	}
+	return time.Since(at) > time.Duration(waitSeconds)*time.Second
+}
+
+// appendTakeoverEvent records the lock.takeover event (03 §5.1 envelope; the eventlog feature owns
+// seq, prev and hash and repairs them).
+func appendTakeoverEvent(root string, holder *LockInfo) error {
+	now := time.Now().UTC()
+	day := filepath.Join(root, "state", "events", now.Format("2006"), now.Format("01"), now.Format("02"))
+	if err := platform.MkdirAllUser(day); err != nil {
+		return err
+	}
+	event := fmt.Sprintf(`{"v":1,"ts":%q,"type":"lock.takeover","data":{"stolen_pid":%d,"stolen_host":%q,"taken_at":%q}}`+"\n",
+		now.Format(time.RFC3339Nano), holder.Pid, holder.Host, now.Format(time.RFC3339Nano))
+	return platform.AtomicWriteText(filepath.Join(day, now.Format("2006-01-02")+".jsonl"), []byte(event), 0o600)
+}
+
+// LockHandle owns an acquired lock; Release removes the lock file.
+type LockHandle struct {
+	root string
+}
+
+// Release removes the lock file if it still names us.
+func (h *LockHandle) Release() {
+	info, err := ReadLock(h.root)
+	if err != nil || info == nil || info.Pid != os.Getpid() {
+		return // the lock was taken over or already released
+	}
+	_ = os.Remove(lockPath(h.root))
+}
