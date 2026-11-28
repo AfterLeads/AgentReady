@@ -93,3 +93,19 @@ func Parse(id string) (string, int, error) {
 	}
 	return m[1], n, nil
 }
+
+// ResolveAlias maps an identifier through an alias index (AR-REQ-0109): an alias resolves to its
+// item, a canonical identifier resolves to itself, anything else is not found. The index maps alias
+// → canonical identifier and is built by the items feature from the frontmatter `aliases` key
+// (AR-REQ-0213); the mechanism lives here because it is pure.
+func ResolveAlias(aliases map[string]string, id string) (string, bool) {
+	if canonical, ok := aliases[id]; ok {
+		return canonical, true
+	}
+	for _, canonical := range aliases {
+		if canonical == id {
+			return id, true
+		}
+	}
+	return "", false
+}

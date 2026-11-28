@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/AfterLeads/AgentReady/internal/brand"
+	"github.com/AfterLeads/AgentReady/internal/core"
 	"github.com/AfterLeads/AgentReady/internal/platform"
 )
 
@@ -92,21 +93,33 @@ func Acquire(root string, waitSeconds int) (*LockHandle, error) {
 		if !os.IsExist(err) {
 			return nil, err
 		}
-		// 2. The lock exists. Ours from a takeover of this very call? Then we hold it.
+		// 2. The lock exists: stale or live?
 		holder, err := ReadLock(root)
 		if err != nil || holder == nil {
 			// unreadable or vanished between the attempts: retry on the next tick
-		} else if holder.Pid == ours.Pid && holder.Host == ours.Host {
-			return &LockHandle{root: root}, nil
 		} else if stale(holder, waitSeconds) {
-			// 3. Stale: record the takeover event and replace the lock with our information.
+			// 3. Stale: claim it atomically by renaming it aside — only one concurrent taker's
+			// rename can succeed; a rename that hits a recreated or open file sends us back to the
+			// wait. Record the event, remove the claim, and race the exclusive create
+			// (fault point: vault.lock.create).
+			claim := lockPath(root) + fmt.Sprintf(".taken-%d", os.Getpid())
+			if err := os.Rename(lockPath(root), claim); err != nil {
+				if time.Now().After(deadline) {
+					return nil, &Error{Code: core.ExitLockHeld, Op: "acquire the vault lock",
+						Msg: fmt.Sprintf("the stale lock could not be claimed (waited %d s)", waitSeconds)}
+				}
+				time.Sleep(250 * time.Millisecond)
+				continue
+			}
 			if err := appendTakeoverEvent(root, holder); err != nil {
+				_ = os.Remove(claim)
 				return nil, err
 			}
-			if err := platform.AtomicWritePoint("vault.lock.takeover.replace", lockPath(root), marshalLock(ours), 0o600); err != nil {
-				return nil, err
+			if err := os.Remove(claim); err != nil && !os.IsNotExist(err) {
+				// best effort: the claim file is ours and closed; a leftover cannot block anyone
+				_ = os.Remove(claim)
 			}
-			continue // step 2 accepts our ownership on the next pass
+			continue
 		}
 		// 4. Live: wait out the bound, then refuse with exit 7. An unreadable holder (corrupt or
 		// vanishing lock) must never be dereferenced — the refusal names the fact instead.

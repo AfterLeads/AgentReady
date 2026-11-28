@@ -54,3 +54,16 @@ func TestIdentifierKindsRoundTrip(t *testing.T) {
 		t.Fatal("BOGUS is not a kind")
 	}
 }
+
+func TestResolveAliasResolvesAliasesAndCanonicalIDs(t *testing.T) {
+	index := map[string]string{"AR-REQ-0001-old": "AR-REQ-0001"}
+	if got, ok := ResolveAlias(index, "AR-REQ-0001-old"); !ok || got != "AR-REQ-0001" {
+		t.Fatalf("an alias must resolve to its item, got %q %v", got, ok)
+	}
+	if got, ok := ResolveAlias(index, "AR-REQ-0001"); !ok || got != "AR-REQ-0001" {
+		t.Fatalf("a canonical identifier resolves to itself, got %q %v", got, ok)
+	}
+	if _, ok := ResolveAlias(index, "AR-REQ-9999"); ok {
+		t.Fatal("an unknown identifier is not found")
+	}
+}
