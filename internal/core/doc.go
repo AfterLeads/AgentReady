@@ -1,4 +1,4 @@
-// Package core — identifiers, statuses, the error type and codes, the clock interface; no input or output
-// Layer 0 per blueprint/02-ARCHITECTURE.md §3. Skeleton: delivered in its planned feature; until
-// then it exists only so the boundaries and the architecture test are in place.
+// Package core is layer 0 of the engine (02 §3): identifier kinds and format, the error type with
+// the engine exit codes and the clock interface. It performs no input or output and reads no
+// configuration; everything here is pure.
 package core
