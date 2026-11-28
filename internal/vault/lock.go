@@ -151,7 +151,9 @@ func stale(holder *LockInfo, waitSeconds int) bool {
 
 // appendTakeoverEvent records the lock.takeover event (03 §5.1 envelope; the eventlog feature owns
 // seq, prev and hash and repairs them — the sequencing default is recorded in Q-006). The event is
-// APPENDED to the day's file: a second takeover on the same day must not lose the first event.
+// APPENDED to the day's file: a second takeover on the same day must not lose the first event. Two
+// takeovers in the same instant rename the same file — the loser re-reads (keeping the winner's
+// line) and retries, so events accumulate and no takeover aborts on its record.
 func appendTakeoverEvent(root string, holder *LockInfo) error {
 	now := time.Now().UTC()
 	day := filepath.Join(root, "state", "events", now.Format("2006"), now.Format("01"), now.Format("02"))
@@ -161,12 +163,20 @@ func appendTakeoverEvent(root string, holder *LockInfo) error {
 	event := fmt.Sprintf(`{"v":1,"ts":%q,"type":"lock.takeover","data":{"stolen_pid":%d,"stolen_host":%q,"taken_at":%q}}`+"\n",
 		now.Format(time.RFC3339Nano), holder.Pid, holder.Host, now.Format(time.RFC3339Nano))
 	name := filepath.Join(day, now.Format("2006-01-02")+".jsonl")
-	data, err := os.ReadFile(name)
-	if err != nil && !os.IsNotExist(err) {
-		return err
+	var lastErr error
+	for attempt := 0; attempt < 10; attempt++ {
+		data, err := os.ReadFile(name)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err = platform.AtomicWritePoint("vault.lock.takeover.event", name,
+			platform.NormaliseText(append(data, []byte(event)...)), 0o600); err == nil {
+			return nil
+		}
+		lastErr = err
+		time.Sleep(20 * time.Millisecond)
 	}
-	return platform.AtomicWritePoint("vault.lock.takeover.event", name,
-		platform.NormaliseText(append(data, []byte(event)...)), 0o600)
+	return lastErr
 }
 
 // LockHandle owns an acquired lock; Release removes the lock file.
