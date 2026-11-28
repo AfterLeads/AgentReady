@@ -14,6 +14,16 @@ var name = "agentready"
 // Name returns the product name.
 func Name() string { return name }
 
+// DisplayName returns the product name with a capitalised first letter ("AgentReady"); it is the
+// name the engine uses in its commit identity (02 §5).
+func DisplayName() string {
+	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+// Email returns the engine identity's email part ("<name>@localhost"); the fixed identity commits
+// the vault repository (AR-REQ-0114, 02 §5).
+func Email() string { return name + "@localhost" }
+
 // Binary returns the binary name.
 func Binary() string { return name }
 
