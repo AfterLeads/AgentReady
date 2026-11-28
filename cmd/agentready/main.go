@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/AfterLeads/AgentReady/internal/brand"
@@ -15,10 +16,16 @@ import (
 var version = "0.0.0"
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "version" {
-		fmt.Println(brand.Binary() + " " + version)
-		return
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run serves one command line and returns the exit code. Only this command writes standard output
+// and standard error; every other package is silent (02 §3).
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && args[0] == "version" {
+		fmt.Fprintln(stdout, brand.Binary()+" "+version)
+		return 0
 	}
-	fmt.Fprintln(os.Stderr, "usage: agentready version")
-	os.Exit(1)
+	fmt.Fprintf(stderr, "usage: %s version\n", brand.Binary())
+	return 1
 }
