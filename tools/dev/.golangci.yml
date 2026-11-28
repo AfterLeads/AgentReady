@@ -1,0 +1,14 @@
+version: "2"
+
+# Output to stdout/stderr and the run logger is deliberately unchecked: a broken stream must not
+# change the exit decision of the development tool. Everything else is checked.
+linters:
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Print
+        - fmt.Printf
+        - fmt.Println
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
