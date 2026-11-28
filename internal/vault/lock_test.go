@@ -89,6 +89,33 @@ func TestReleaseNeverDeletesAnotherHostsLock(t *testing.T) {
 	}
 }
 
+// A second takeover on the same day APPENDS: the first event must survive (the round-3 review
+// caught a replace-over that silently lost it).
+func TestSecondTakeoverSameDayAppends(t *testing.T) {
+	root := newVaultDirs(t)
+	for i := 0; i < 2; i++ {
+		stale := LockInfo{Pid: deadPid(t), Host: Hostname(),
+			At: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)}
+		if err := platform.AtomicWrite(lockPath(root), marshalLock(stale), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		handle, err := Acquire(root, 1)
+		if err != nil {
+			t.Fatalf("takeover %d: %v", i+1, err)
+		}
+		handle.Release()
+	}
+	takeovers := 0
+	for _, line := range eventLines(t, root) {
+		if strings.Contains(line, "lock.takeover") {
+			takeovers++
+		}
+	}
+	if takeovers != 2 {
+		t.Fatalf("two same-day takeovers must record two events, got %d: %v", takeovers, eventLines(t, root))
+	}
+}
+
 // AR-AC-05081: a lock held by a dead process is taken over with an event; a live lock causes exit 7
 // after the bounded wait.
 func TestAR_AC_05081_StaleLockTakenOverLiveLockExitsSeven(t *testing.T) {

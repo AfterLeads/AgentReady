@@ -83,7 +83,7 @@ func TestEnsureExcludeCreatesMissingFileAndRejectsBlockedPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(missing)
-	if n := strings.Count(string(data), "/.agentready/"); n != 1 {
+	if n := strings.Count(string(data), "/"+VaultDirName+"/"); n != 1 {
 		t.Fatalf("a fresh exclude must carry the entry once, got %q", string(data))
 	}
 	file := filepath.Join(t.TempDir(), "blocked")

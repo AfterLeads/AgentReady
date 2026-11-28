@@ -126,16 +126,18 @@ func Create(projectRoot string, env []string) error {
 	return CommitAll(vault, "chore(vault): create the vault", env)
 }
 
-// ensureExclude appends the /.agentready/ entry to the project's .git/info/exclude exactly once
-// (AR-REQ-0101: the vault is never tracked and never mentioned in .gitignore).
+// ensureExclude appends the vault entry to the project's .git/info/exclude exactly once
+// (AR-REQ-0101: the vault is never tracked and never mentioned in .gitignore). The entry derives
+// from the brand so a rename keeps working (AR-REQ-0117).
 func ensureExclude(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	lines := strings.Split(string(data), "\n")
+	entry := "/" + VaultDirName + "/"
 	for _, line := range lines {
-		if strings.TrimSpace(line) == "/.agentready/" {
+		if strings.TrimSpace(line) == entry {
 			return nil
 		}
 	}

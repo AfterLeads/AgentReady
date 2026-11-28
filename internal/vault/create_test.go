@@ -56,7 +56,7 @@ func TestAR_AC_01011_CreationYieldsNestedRepositoryAndExclude(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(string(exclude), "/.agentready/"); n != 1 {
+	if n := strings.Count(string(exclude), "/"+VaultDirName+"/"); n != 1 {
 		t.Fatalf("the exclude entry must appear exactly once, found %d in %q", n, string(exclude))
 	}
 	after, err := os.ReadFile(filepath.Join(proj, ".gitignore"))
@@ -71,7 +71,7 @@ func TestAR_AC_01011_CreationYieldsNestedRepositoryAndExclude(t *testing.T) {
 		t.Fatalf("re-creation must succeed: %v", err)
 	}
 	exclude, _ = os.ReadFile(filepath.Join(proj, ".git", "info", "exclude"))
-	if n := strings.Count(string(exclude), "/.agentready/"); n != 1 {
+	if n := strings.Count(string(exclude), "/"+VaultDirName+"/"); n != 1 {
 		t.Fatalf("after re-creation the exclude entry must still appear once, found %d", n)
 	}
 }
