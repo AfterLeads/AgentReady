@@ -1,0 +1,498 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Every key carries its default; omitted keys take it (03 §2).",
+  "properties": {
+    "adapters": {
+      "additionalProperties": false,
+      "properties": {
+        "installed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "approval": {
+      "additionalProperties": false,
+      "properties": {
+        "channels": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "expiry_hours": {
+          "type": "integer"
+        },
+        "granularity": {
+          "type": "string"
+        },
+        "phase_gate": {
+          "type": "string"
+        },
+        "require_human_test": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "budgets": {
+      "additionalProperties": false,
+      "properties": {
+        "changed_files": {
+          "type": "integer"
+        },
+        "changed_lines": {
+          "type": "integer"
+        },
+        "commands": {
+          "type": "integer"
+        },
+        "minutes": {
+          "type": "integer"
+        },
+        "mode": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "deps": {
+      "additionalProperties": false,
+      "properties": {
+        "licences": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "preapproved": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "docs": {
+      "additionalProperties": false,
+      "properties": {
+        "globs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "dod": {
+      "additionalProperties": false,
+      "properties": {
+        "forbid_new_skips": {
+          "type": "boolean"
+        },
+        "placeholders": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "env": {
+      "additionalProperties": false,
+      "properties": {
+        "tools": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "pin": {
+                "type": "string"
+              },
+              "version_cmd": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "gate_profiles": {
+      "additionalProperties": false,
+      "properties": {
+        "feature": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "merge": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "phase": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "task": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "gates": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "type": "string"
+              },
+              "min": {
+                "type": "integer"
+              },
+              "ratchet": {
+                "type": "boolean"
+              },
+              "report": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isolated": {
+            "type": "boolean"
+          },
+          "parser": {
+            "type": "string"
+          },
+          "report": {
+            "type": "string"
+          },
+          "run": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "timeout_seconds": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "git": {
+      "additionalProperties": false,
+      "properties": {
+        "branch_pattern": {
+          "type": "string"
+        },
+        "commit": {
+          "additionalProperties": false,
+          "properties": {
+            "header_max": {
+              "type": "integer"
+            },
+            "regex": {
+              "type": "string"
+            },
+            "signoff": {
+              "type": "boolean"
+            },
+            "style": {
+              "type": "string"
+            },
+            "trailer": {
+              "type": "string"
+            },
+            "types": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "merge": {
+          "additionalProperties": false,
+          "properties": {
+            "after_merge": {
+              "type": "string"
+            },
+            "mode": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "protected_branches": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "push": {
+          "type": "string"
+        },
+        "remote": {
+          "type": "string"
+        },
+        "tags": {
+          "additionalProperties": false,
+          "properties": {
+            "phase": {
+              "type": "string"
+            },
+            "release": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "guard": {
+      "additionalProperties": false,
+      "properties": {
+        "allowlist_only": {
+          "type": "boolean"
+        },
+        "network": {
+          "type": "string"
+        },
+        "protected_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unknown_command": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "limits": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint_minutes": {
+          "type": "integer"
+        },
+        "lease_minutes": {
+          "type": "integer"
+        },
+        "lock_wait_seconds": {
+          "type": "integer"
+        },
+        "review_rounds": {
+          "type": "integer"
+        },
+        "same_failure_repeats": {
+          "type": "integer"
+        },
+        "task_attempts": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "memory": {
+      "additionalProperties": false,
+      "properties": {
+        "budgets": {
+          "additionalProperties": false,
+          "properties": {
+            "entry_chars": {
+              "type": "integer"
+            },
+            "file_lines": {
+              "type": "integer"
+            },
+            "index_lines": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "context_budget_lines": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "planning": {
+      "additionalProperties": false,
+      "properties": {
+        "elaboration_approval": {
+          "type": "string"
+        },
+        "min_completeness": {
+          "type": "integer"
+        },
+        "requirement_style": {
+          "type": "string"
+        },
+        "task_horizon_phases": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "privacy": {
+      "additionalProperties": false,
+      "properties": {
+        "agents_md": {
+          "type": "string"
+        },
+        "public_titles": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "profile": {
+      "type": "string"
+    },
+    "project": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "projects": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "types": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "review": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "model_diversity": {
+          "type": "string"
+        },
+        "required_lenses": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "security_globs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "schema_version": {
+      "type": "integer"
+    },
+    "scope": {
+      "additionalProperties": false,
+      "properties": {
+        "enforcement": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "tests": {
+      "additionalProperties": false,
+      "properties": {
+        "criterion_pattern": {
+          "type": "string"
+        },
+        "globs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "triggers": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "worktrees": {
+      "additionalProperties": false,
+      "properties": {
+        "cleanup": {
+          "type": "string"
+        },
+        "location": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "title": "AgentReady configuration",
+  "type": "object"
+}

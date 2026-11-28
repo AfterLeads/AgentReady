@@ -93,9 +93,12 @@ func (c checker) runCheck(log io.Writer) int {
 		fmt.Fprintln(log, "check: architecture ok")
 	}
 
-	// generated files current — the generator arrives with the reference documentation; nothing to
-	// generate yet.
-	fmt.Fprintln(log, "check: generated files ok (no generator outputs defined yet)")
+	// generated files current — gen regenerates them and the check compares.
+	if ok, detail := generatedCurrent(); ok {
+		fmt.Fprintln(log, "check: generated files ok")
+	} else {
+		fail("generated files: %s", detail)
+	}
 
 	if failed {
 		fmt.Fprintln(log, "check: FAILED")

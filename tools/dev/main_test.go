@@ -8,8 +8,8 @@ import (
 
 func TestDispatchServesGenAndRefusesUnknownCommands(t *testing.T) {
 	var log bytes.Buffer
-	if code := dispatch([]string{"gen"}, &log); code != 0 || !strings.Contains(log.String(), "gen: nothing to generate yet") {
-		t.Fatalf("gen must exit 0 with its note, log:\n%s", log.String())
+	if code := dispatch([]string{"gen"}, &log); code != 0 || !strings.Contains(log.String(), "gen:") {
+		t.Fatalf("gen must exit 0 with its report, log:\n%s", log.String())
 	}
 	log.Reset()
 	if code := dispatch([]string{"nope"}, &log); code != 2 || !strings.Contains(log.String(), "usage:") {
