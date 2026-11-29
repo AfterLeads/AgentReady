@@ -76,7 +76,7 @@ func TestAR_AC_04011_AppendCarriesSequenceTimestampAndChain(t *testing.T) {
 	}
 }
 
-func TestVerifyDetectsChainBreaksAndToleratesTornTail(t *testing.T) {
+func TestAR_AC_04141_TornTailRepairedAndChainVerified(t *testing.T) {
 	st, root := newStore(t)
 	if _, err := st.Append(sampleEvent()); err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func TestVerifyDetectsChainBreaksAndToleratesTornTail(t *testing.T) {
 	}
 }
 
-func TestIdempotentAppendReplaysNoEvent(t *testing.T) {
+func TestAR_AC_04131_ReplayedKeyReturnsOriginalWithoutAppending(t *testing.T) {
 	st, root := newStore(t)
 	first, err := st.Append(sampleEvent())
 	if err != nil {
