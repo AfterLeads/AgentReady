@@ -6,3 +6,5 @@
 total=80
 github.com/AfterLeads/AgentReady/internal/platform=80
 github.com/AfterLeads/AgentReady/internal/vault=80
+github.com/AfterLeads/AgentReady/internal/config=80
+github.com/AfterLeads/AgentReady/internal/core=80

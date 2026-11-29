@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/AfterLeads/AgentReady/internal/brand"
+	"github.com/AfterLeads/AgentReady/internal/core"
 	"github.com/AfterLeads/AgentReady/internal/platform"
 )
 
@@ -92,21 +93,33 @@ func Acquire(root string, waitSeconds int) (*LockHandle, error) {
 		if !os.IsExist(err) {
 			return nil, err
 		}
-		// 2. The lock exists. Ours from a takeover of this very call? Then we hold it.
+		// 2. The lock exists: stale or live?
 		holder, err := ReadLock(root)
 		if err != nil || holder == nil {
 			// unreadable or vanished between the attempts: retry on the next tick
-		} else if holder.Pid == ours.Pid && holder.Host == ours.Host {
-			return &LockHandle{root: root}, nil
 		} else if stale(holder, waitSeconds) {
-			// 3. Stale: record the takeover event and replace the lock with our information.
+			// 3. Stale: claim it atomically by renaming it aside — only one concurrent taker's
+			// rename can succeed; a rename that hits a recreated or open file sends us back to the
+			// wait. Record the event, remove the claim, and race the exclusive create
+			// (fault point: vault.lock.create).
+			claim := lockPath(root) + fmt.Sprintf(".taken-%d", os.Getpid())
+			if err := os.Rename(lockPath(root), claim); err != nil {
+				if time.Now().After(deadline) {
+					return nil, &Error{Code: core.ExitLockHeld, Op: "acquire the vault lock",
+						Msg: fmt.Sprintf("the stale lock could not be claimed (waited %d s)", waitSeconds)}
+				}
+				time.Sleep(250 * time.Millisecond)
+				continue
+			}
 			if err := appendTakeoverEvent(root, holder); err != nil {
+				_ = os.Remove(claim)
 				return nil, err
 			}
-			if err := platform.AtomicWritePoint("vault.lock.takeover.replace", lockPath(root), marshalLock(ours), 0o600); err != nil {
-				return nil, err
+			if err := os.Remove(claim); err != nil && !os.IsNotExist(err) {
+				// best effort: the claim file is ours and closed; a leftover cannot block anyone
+				_ = os.Remove(claim)
 			}
-			continue // step 2 accepts our ownership on the next pass
+			continue
 		}
 		// 4. Live: wait out the bound, then refuse with exit 7. An unreadable holder (corrupt or
 		// vanishing lock) must never be dereferenced — the refusal names the fact instead.
@@ -138,7 +151,9 @@ func stale(holder *LockInfo, waitSeconds int) bool {
 
 // appendTakeoverEvent records the lock.takeover event (03 §5.1 envelope; the eventlog feature owns
 // seq, prev and hash and repairs them — the sequencing default is recorded in Q-006). The event is
-// APPENDED to the day's file: a second takeover on the same day must not lose the first event.
+// APPENDED to the day's file: a second takeover on the same day must not lose the first event. Two
+// takeovers in the same instant rename the same file — the loser re-reads (keeping the winner's
+// line) and retries, so events accumulate and no takeover aborts on its record.
 func appendTakeoverEvent(root string, holder *LockInfo) error {
 	now := time.Now().UTC()
 	day := filepath.Join(root, "state", "events", now.Format("2006"), now.Format("01"), now.Format("02"))
@@ -148,12 +163,20 @@ func appendTakeoverEvent(root string, holder *LockInfo) error {
 	event := fmt.Sprintf(`{"v":1,"ts":%q,"type":"lock.takeover","data":{"stolen_pid":%d,"stolen_host":%q,"taken_at":%q}}`+"\n",
 		now.Format(time.RFC3339Nano), holder.Pid, holder.Host, now.Format(time.RFC3339Nano))
 	name := filepath.Join(day, now.Format("2006-01-02")+".jsonl")
-	data, err := os.ReadFile(name)
-	if err != nil && !os.IsNotExist(err) {
-		return err
+	var lastErr error
+	for attempt := 0; attempt < 10; attempt++ {
+		data, err := os.ReadFile(name)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err = platform.AtomicWritePoint("vault.lock.takeover.event", name,
+			platform.NormaliseText(append(data, []byte(event)...)), 0o600); err == nil {
+			return nil
+		}
+		lastErr = err
+		time.Sleep(20 * time.Millisecond)
 	}
-	return platform.AtomicWritePoint("vault.lock.takeover.event", name,
-		platform.NormaliseText(append(data, []byte(event)...)), 0o600)
+	return lastErr
 }
 
 // LockHandle owns an acquired lock; Release removes the lock file.
