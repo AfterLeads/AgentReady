@@ -91,15 +91,8 @@ func Validate(c Config) []string {
 
 // Get renders the effective configuration as canonical YAML — what `config get` prints.
 func Get(c Config) (string, error) {
-	node := &yaml.Node{}
-	if err := node.Encode(c); err != nil {
-		return "", err
-	}
 	var out strings.Builder
 	out.WriteString("# The effective configuration: every key with its current value.\n")
-	if err := node.Encode(map[string]any{}); err != nil {
-		return "", err
-	}
 	if err := yaml.NewEncoder(&out).Encode(c); err != nil {
 		return "", err
 	}

@@ -2,10 +2,10 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
-
-	"go.yaml.in/yaml/v4"
 )
 
 func TestValidateAcceptsTheDefaults(t *testing.T) {
@@ -62,19 +62,61 @@ func TestGetRoundTripsThroughYAML(t *testing.T) {
 	if !strings.HasPrefix(text, "# The effective configuration") {
 		t.Fatalf("the header comment is missing:\n%s", text)
 	}
-	var back Config
-	if err := yaml.Unmarshal([]byte(text), &back); err != nil {
-		t.Fatalf("the rendered configuration must parse: %v\n%s", err, text)
-	}
-	// The re-decoded value must equal the source under the same merge rules.
+	// The rendered configuration must pass the strict decoder and be semantically equal to the
+	// defaults. Nil versus empty collections are normalised: the YAML form renders empty collections
+	// as empty and the decoder preserves the defaults for omitted keys.
 	cfg, err := Decode([]byte(text))
 	if err != nil {
 		t.Fatalf("the rendered configuration must pass the strict decoder: %v", err)
 	}
-	want := Defaults()
-	want.Gates = []GateConfig{{ID: "build", TimeoutSeconds: 600, Parser: "none", Tags: []string{"build"}}}
-	_ = cfg
-	_ = want
+	if path := firstDiff(reflect.ValueOf(cfg), reflect.ValueOf(Defaults()), ""); path != "" {
+		t.Fatalf("the round trip must be faithful to the defaults; first difference at %s", path)
+	}
+}
+
+// firstDiff returns the field path of the first semantic difference (nil versus empty collections
+// are equal), or "" when the values are equal.
+func firstDiff(a, b reflect.Value, path string) string {
+	if !a.IsValid() || !b.IsValid() {
+		if a.IsValid() != b.IsValid() {
+			return path + " (validity)"
+		}
+		return ""
+	}
+	switch a.Kind() {
+	case reflect.Struct:
+		for i := 0; i < a.NumField(); i++ {
+			f := a.Type().Field(i)
+			if p := firstDiff(a.Field(i), b.Field(i), path+"."+f.Name); p != "" {
+				return p
+			}
+		}
+		return ""
+	case reflect.Slice:
+		if a.Len() != b.Len() {
+			return path + fmt.Sprintf(" (len %d vs %d)", a.Len(), b.Len())
+		}
+		for i := 0; i < a.Len(); i++ {
+			if p := firstDiff(a.Index(i), b.Index(i), fmt.Sprintf("%s[%d]", path, i)); p != "" {
+				return p
+			}
+		}
+		return ""
+	case reflect.Map:
+		if a.Len() != b.Len() {
+			return path + fmt.Sprintf(" (len %d vs %d)", a.Len(), b.Len())
+		}
+		for _, key := range a.MapKeys() {
+			if p := firstDiff(a.MapIndex(key), b.MapIndex(key), path+"."+fmt.Sprint(key.Interface())); p != "" {
+				return p
+			}
+		}
+		return ""
+	}
+	if reflect.DeepEqual(a.Interface(), b.Interface()) {
+		return ""
+	}
+	return path + fmt.Sprintf(" (%v vs %v)", a.Interface(), b.Interface())
 }
 
 func TestJSONSchemaIsWellFormedAndComplete(t *testing.T) {
