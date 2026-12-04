@@ -77,8 +77,11 @@ func Acquire(root string, waitSeconds int) (*LockHandle, error) {
 }
 
 // AcquireWith is Acquire with the source of the takeover key's randomness injected (02 §3: tests
-// inject fakes).
+// inject fakes); none given, the system's own is used.
 func AcquireWith(root string, waitSeconds int, random core.Random) (*LockHandle, error) {
+	if random == nil {
+		random = core.SystemRandom{}
+	}
 	deadline := time.Now().Add(time.Duration(waitSeconds) * time.Second)
 	ours := LockInfo{Pid: os.Getpid(), Host: Hostname(), At: time.Now().UTC().Format(time.RFC3339Nano)}
 	for {

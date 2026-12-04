@@ -277,3 +277,18 @@ func TestTakeoverKeysFromTheSystemSourceAreUnique(t *testing.T) {
 		t.Fatalf("three takeovers must record three keyed lines, got %d: %v", len(keys), eventLines(t, root))
 	}
 }
+
+// No source given is the system's own: the takeover still gets a key of the usual shape.
+func TestATakeoverWithoutAnInjectedSourceUsesTheSystemOne(t *testing.T) {
+	root := newVaultDirs(t)
+	takeOver(t, root, func(root string, wait int) (*LockHandle, error) {
+		return AcquireWith(root, wait, nil)
+	})
+	var event takeoverEvent
+	if err := json.Unmarshal([]byte(eventLines(t, root)[0]), &event); err != nil {
+		t.Fatalf("the line must be one JSON object: %v", err)
+	}
+	if !takeoverKeyPattern.MatchString(event.Key) {
+		t.Fatalf("the key must come from the system's source, got %q", event.Key)
+	}
+}
