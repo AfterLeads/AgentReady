@@ -122,8 +122,9 @@ func auditCopies(t *testing.T, file string) []string {
 	return copies
 }
 
-// takeoverLine is the line the vault lock writes when it takes a stale lock over — the format of
-// internal/vault/lock.go (appendTakeoverEvent): no seq, no prev, no hash, no key.
+// takeoverLine is the line the vault lock wrote before it gave its takeover events a key (Q-009) —
+// the format of internal/vault/lock.go (appendTakeoverEvent) until then: no seq, no prev, no hash,
+// no key. A vault that holds such files still brings them to the log.
 func takeoverLine(pid int, at time.Time) string {
 	return fmt.Sprintf(`{"v":1,"ts":%q,"type":"lock.takeover","data":{"stolen_pid":%d,"stolen_host":%q,"taken_at":%q}}`,
 		at.Format(time.RFC3339Nano), pid, "host-a", at.Format(time.RFC3339Nano))
@@ -365,8 +366,9 @@ func TestAR_AC_04131_ReplayedKeyReturnsOriginalWithoutAppending(t *testing.T) {
 	}
 }
 
-// The takeover lines the vault lock writes (Q-006) are re-chained on the next write. This is the
-// shape the lock really writes: a line without seq, prev or hash, inside the day DIRECTORY.
+// The takeover lines the vault lock wrote before it gave them a key (Q-006) are re-chained on the
+// next write. This is the shape the lock really wrote: a line without seq, prev or hash, inside the
+// day DIRECTORY.
 func TestLegacyTakeoverLinesAreReChainedOnTheNextWrite(t *testing.T) {
 	st, root, _ := newStore(t)
 	line := takeoverLine(4242, dayOne)
@@ -1520,5 +1522,80 @@ func TestASpecialEntryInTheEventsTreeIsRefused(t *testing.T) {
 	}
 	if _, err := os.Stat(segment(root, "29")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a refused append must write no segment, stat returned %v", err)
+	}
+}
+
+// keyedTakeoverLine is the line the vault lock writes since it gives its takeover events a key
+// (Q-009): the line it always wrote, and the key behind it.
+func keyedTakeoverLine(pid int, at time.Time, key string) string {
+	return fmt.Sprintf(`{"v":1,"ts":%q,"type":"lock.takeover","data":{"stolen_pid":%d,"stolen_host":%q,"taken_at":%q},"key":%q}`,
+		at.Format(time.RFC3339Nano), pid, "host-a", at.Format(time.RFC3339Nano), key)
+}
+
+// Two takeover lines alike in every field but their key stay two events (Q-009): the log moves a
+// line that carries a key under that key, and only a line without one by its bytes.
+func TestTakeoverLinesWithKeysOfTheirOwnStayTwoEvents(t *testing.T) {
+	st, root, _ := newStore(t)
+	takeoverFile(t, root, dayOne, keyedTakeoverLine(4242, dayOne, "lock.takeover:one"))
+	if _, err := st.Append(Event{Type: "task.step.completed", Key: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	// The lock's next file of the day: a takeover alike in every field, another key.
+	takeoverFile(t, root, dayOne, keyedTakeoverLine(4242, dayOne, "lock.takeover:two"))
+	if _, err := st.Append(Event{Type: "task.step.completed", Key: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := logKeys(t, st); len(got) != 4 || got[0] != "lock.takeover:one" || got[2] != "lock.takeover:two" ||
+		got[1] != "first" || got[3] != "second" {
+		t.Fatalf("each keyed line must be in the log once, under its own key, got %v", got)
+	}
+	events, _, err := st.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if events[0].Data["stolen_pid"] != events[2].Data["stolen_pid"] || events[0].Ts != events[2].Ts {
+		t.Fatalf("the two events must carry what the lock wrote in each, got %+v and %+v", events[0], events[2])
+	}
+	if err := st.Verify(); err != nil {
+		t.Fatalf("the chain must verify, %v", err)
+	}
+}
+
+// A keyed line the lock carried into its next file — it read the file before the migration
+// renamed it away — is still one event, recognised by its key.
+func TestACarriedLineWithAKeyIsMovedOnce(t *testing.T) {
+	st, root, _ := newStore(t)
+	takeoverFile(t, root, dayOne, keyedTakeoverLine(4242, dayOne, "lock.takeover:one"))
+	if _, err := st.Append(Event{Type: "task.step.completed", Key: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	takeoverFile(t, root, dayOne,
+		keyedTakeoverLine(4242, dayOne, "lock.takeover:one"), keyedTakeoverLine(5151, dayOne, "lock.takeover:two"))
+	if _, err := st.Append(Event{Type: "task.step.completed", Key: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := logKeys(t, st); len(got) != 4 || got[0] != "lock.takeover:one" || got[2] != "lock.takeover:two" ||
+		got[1] != "first" || got[3] != "second" {
+		t.Fatalf("the carried line must be in the log once, got %v", got)
+	}
+	if err := st.Verify(); err != nil {
+		t.Fatalf("the chain must verify, %v", err)
+	}
+}
+
+// A line without a key is another record than a line with one, whatever their bytes otherwise:
+// an older lock wrote the first, and its record is recognised by its bytes alone.
+func TestAKeylessLineIsNotTheKeyedLineItLooksLike(t *testing.T) {
+	st, root, _ := newStore(t)
+	takeoverFile(t, root, dayOne,
+		takeoverLine(4242, dayOne), keyedTakeoverLine(4242, dayOne, "lock.takeover:one"))
+	if _, err := st.Append(Event{Type: "task.step.completed", Key: "after"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := logKeys(t, st); len(got) != 3 || !strings.HasPrefix(got[0], "legacy:") || got[1] != "lock.takeover:one" {
+		t.Fatalf("the keyless line and the keyed line must be two events, got %v", got)
+	}
+	if err := st.Verify(); err != nil {
+		t.Fatalf("the chain must verify, %v", err)
 	}
 }

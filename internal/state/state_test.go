@@ -4,13 +4,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/AfterLeads/AgentReady/internal/eventlog"
+	"github.com/AfterLeads/AgentReady/internal/vault"
 )
 
 type fixedClock struct{ t time.Time }
@@ -40,8 +44,8 @@ func seed(t *testing.T, st *eventlog.Store, keys ...string) {
 	}
 }
 
-// takeoverLine is the line the vault lock writes on a takeover (internal/vault/lock.go): no seq,
-// no prev, no hash.
+// takeoverLine is the line the vault lock wrote before it gave its takeover events a key (Q-009;
+// internal/vault/lock.go): no seq, no prev, no hash.
 func takeoverLine(pid int, at time.Time) string {
 	return fmt.Sprintf(`{"v":1,"ts":%q,"type":"lock.takeover","data":{"stolen_pid":%d,"stolen_host":%q,"taken_at":%q}}`,
 		at.Format(time.RFC3339Nano), pid, "host-a", at.Format(time.RFC3339Nano))
@@ -67,6 +71,16 @@ func logEvents(t *testing.T, st *eventlog.Store) []eventlog.Event {
 		t.Fatal(err)
 	}
 	return events
+}
+
+// readFile returns a file as text, failing the test when it cannot be read.
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func takeovers(snap Snapshot) int64 {
@@ -468,3 +482,80 @@ func TestASnapshotFileWithBytesBehindItIsRebuilt(t *testing.T) {
 		}
 	}
 }
+
+// The line the vault lock really writes carries a key of its own (Q-009), and the log moves it
+// under that key: the takeover the lock records is in the log exactly once, as the event with the
+// lock's key, and the projection counts it.
+func TestATakeoverTheLockRecordsIsInTheLogUnderItsKey(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "proj", vault.VaultDirName)
+	if err := os.MkdirAll(filepath.Join(root, "state", "events"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A lock that names a process which has already exited.
+	exited := exec.Command("true")
+	if runtime.GOOS == "windows" {
+		exited = exec.Command("cmd", "/c", "exit")
+	}
+	if err := exited.Run(); err != nil {
+		t.Fatal(err)
+	}
+	stale := vault.LockInfo{Pid: exited.Process.Pid, Host: vault.Hostname(),
+		At: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)}
+	staleBytes, err := json.Marshal(stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "state", "lock"), staleBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	handle, err := vault.Acquire(root, 1)
+	if err != nil {
+		t.Fatalf("the stale lock must be taken over: %v", err)
+	}
+	handle.Release()
+
+	// The lock left one line where it always did, and the line carries a key of the lock's shape.
+	files, err := filepath.Glob(filepath.Join(root, "state", "events", "*", "*", "*", "*.jsonl"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("the takeover must leave one file of its own, got %v %v", files, err)
+	}
+	lines := strings.Split(strings.TrimSpace(readFile(t, files[0])), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("the lock's file must hold the one takeover line, got %v", lines)
+	}
+	var written struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &written); err != nil {
+		t.Fatalf("the line must be one JSON object: %v", err)
+	}
+	if !lockTakeoverKey.MatchString(written.Key) {
+		t.Fatalf("the lock's line must carry a key of its own, got %q", written.Key)
+	}
+
+	// The next write moves the line into the log under the key the lock gave it.
+	store := &eventlog.Store{Dir: root, ProjectDir: root, Clock: fixedClock{day}}
+	s := New(root, DefaultReducers())
+	if before, err := s.Load(store); err != nil || takeovers(before) != 0 {
+		t.Fatalf("the lock's file is not part of the log until the next write, got %+v %v", before, err)
+	}
+	if _, err := store.Append(eventlog.Event{Type: "task.step.completed", Key: "after"}); err != nil {
+		t.Fatal(err)
+	}
+	events := logEvents(t, store)
+	if len(events) != 2 || events[0].Type != "lock.takeover" || events[0].Key != written.Key || events[1].Key != "after" {
+		t.Fatalf("the takeover must be in the log once, under its own key, got %+v", events)
+	}
+	if err := store.Verify(); err != nil {
+		t.Fatalf("the chain must verify, %v", err)
+	}
+	after, err := s.Load(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if takeovers(after) != 1 {
+		t.Fatalf("the projection must count the takeover once, got %+v", after)
+	}
+}
+
+var lockTakeoverKey = regexp.MustCompile(`^lock\.takeover:[0-9a-f]{32}$`)

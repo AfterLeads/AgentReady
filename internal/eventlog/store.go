@@ -422,8 +422,9 @@ func repairTails(segments []string) error {
 // every event line joins the daily segment at the end of the chain and the file is renamed aside,
 // kept for audit — events are never deleted (03 §9). A file is claimed before anything is
 // appended, so the lock's writer can start a new file at the same path at any time; every moved
-// line carries a key derived from its own bytes, so a migration a crash interrupted completes when
-// repeated without duplicating or losing a line (AR-REQ-0413, AR-REQ-0511).
+// line carries a key — its own where it has one, else one derived from its bytes — so a migration
+// a crash interrupted completes when repeated without duplicating or losing a line (AR-REQ-0413,
+// AR-REQ-0511).
 func (s Store) absorb(t eventsTree) error {
 	if len(t.pending) == 0 && len(t.legacy) == 0 {
 		return nil
@@ -514,8 +515,10 @@ func takeoverLines(path string) ([]movedLine, error) {
 
 // finish moves the lines of one claimed takeover file to the segment at the end of the chain,
 // without their chain (the chain pass joins them, AR-REQ-0401), skipping the ones already in the
-// log; then the file takes its audit name. A refusal or a kill on the way leaves the file claimed,
-// and the next write repeats exactly this step.
+// log; then the file takes its audit name. A line that carries a key of its own moves under it
+// (Q-009); one without — the lock wrote so before it gave its takeover events a key — under a key
+// derived from its bytes. A refusal or a kill on the way leaves the file claimed, and the next
+// write repeats exactly this step.
 func finish(claimed, audit, target string, present map[string]bool) error {
 	lines, err := takeoverLines(claimed)
 	if err != nil {
@@ -523,9 +526,12 @@ func finish(claimed, audit, target string, present map[string]bool) error {
 	}
 	seen := map[string]int{}
 	for _, line := range lines {
-		key := legacyKey(line.text, seen)
+		key := line.event.Key
+		if key == "" {
+			key = legacyKey(line.text, seen)
+		}
 		if present[key] {
-			continue // written before a crash: already in the log
+			continue // written before a crash, or carried into this file: already in the log
 		}
 		line.event.Key = key
 		if err := appendLine("eventlog.absorb.line", target, line.event); err != nil {
@@ -550,10 +556,10 @@ func finish(claimed, audit, target string, present map[string]bool) error {
 	return nil
 }
 
-// legacyKey is the idempotency key of a moved takeover line: the digest of the line's own bytes
-// and, for an identical line repeated in one file, its occurrence. The bytes are all a line
-// carries across files, so the key survives a crash and is the same when the lock's writer carries
-// an already moved line into its next file.
+// legacyKey is the idempotency key of a moved takeover line that carries none: the digest of the
+// line's own bytes and, for an identical line repeated in one file, its occurrence. The bytes are
+// all such a line carries across files, so the key survives a crash and is the same when the lock's
+// writer carries an already moved line into its next file.
 func legacyKey(line string, seen map[string]int) string {
 	n := seen[line]
 	seen[line] = n + 1
