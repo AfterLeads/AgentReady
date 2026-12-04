@@ -83,8 +83,8 @@ func TestSystemRandomGivesBytesThatDiffer(t *testing.T) {
 	if allZero(first) {
 		t.Fatal("a draw gave nothing but zero bytes")
 	}
-	if len(random.Bytes(0)) != 0 {
-		t.Fatal("no bytes asked for, none given")
+	if len(random.Bytes(0)) != 0 || len(random.Bytes(-1)) != 0 {
+		t.Fatal("no bytes asked for, none given — for a negative count too")
 	}
 }
 

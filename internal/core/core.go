@@ -58,9 +58,12 @@ type Random interface {
 // SystemRandom is the production source: the operating system's cryptographic generator.
 type SystemRandom struct{}
 
-// Bytes returns n cryptographically secure random bytes. crypto/rand.Read fills them entirely or
-// terminates the program; it returns no error to handle.
+// Bytes returns n cryptographically secure random bytes — none asked for, none given.
+// crypto/rand.Read fills them entirely or terminates the program; it returns no error to handle.
 func (SystemRandom) Bytes(n int) []byte {
+	if n < 0 {
+		n = 0
+	}
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return b
