@@ -417,8 +417,8 @@ func TestLegacyTakeoverLinesAreReChainedOnTheNextWrite(t *testing.T) {
 	}
 }
 
-// A takeover of an earlier day moves into THAT day's segment, not into the day of the write: the
-// segments stay a diary of when things happened.
+// A takeover of an earlier day moves into THAT day's segment, not into the day of the write: as
+// long as the log holds no later day, the segments stay a diary of when things happened.
 func TestATakeoverFileOfAnEarlierDayMigratesIntoThatDay(t *testing.T) {
 	st, root, _ := newStore(t)
 	earlier := dayOne.Add(-24 * time.Hour)
