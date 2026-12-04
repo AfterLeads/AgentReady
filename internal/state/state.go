@@ -23,7 +23,8 @@ type Reducer func(data map[string]any, e eventlog.Event)
 
 // Snapshot is the persisted projection (03 §6): how many events of the log it covers, the hash of
 // the last of them, and the reduced data. The chain numbers the events in log order, so the count
-// is the sequence of the last event covered.
+// is the sequence of the last event covered once that event is chained; a line that is not chained
+// yet is counted all the same and shows no hash.
 type Snapshot struct {
 	V        int            `json:"v"`
 	LastSeq  int64          `json:"last_seq"`
