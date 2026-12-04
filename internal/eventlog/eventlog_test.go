@@ -1224,3 +1224,25 @@ func TestALineThatIsNotOneEventIsNotAnEvent(t *testing.T) {
 		t.Fatalf("the chain must run over the event lines only, %v", err)
 	}
 }
+
+// Nothing may follow an event's object in its line, whatever the object's length. A JSON decoder
+// reads in blocks, and an object ending exactly where a block ends — at 512 bytes, for one — hides
+// from its read-ahead whatever stands behind it. The line is therefore checked as a whole.
+func TestNothingMayFollowAnEventObjectWhateverItsLength(t *testing.T) {
+	const head = `{"v":1,"type":"x","pad":"`
+	for size := 480; size <= 1600; size++ {
+		object := head + strings.Repeat("a", size-len(head)-2) + `"}`
+		var e Event
+		if !decodeEvent(object, &e) {
+			t.Fatalf("an object of %d bytes is an event", size)
+		}
+		for name, behind := range map[string]string{
+			"a second value": `{"v":1,"type":"y"}`,
+			"stray bytes":    ` trailing`,
+		} {
+			if decodeEvent(object+behind, &e) {
+				t.Fatalf("an object of %d bytes with %s behind it is not an event", size, name)
+			}
+		}
+	}
+}

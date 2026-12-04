@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -21,17 +20,20 @@ import (
 )
 
 // decodeEvent parses one line of the log into an event and reports whether the line is one:
-// exactly one JSON object, carrying a type, with nothing after it. A torn line, an empty object or
-// a line that holds two values is not an event. Numbers stay as written (json.Number): an integer
-// keeps every digit, so the hash covers all of it (03 §7).
+// exactly one JSON value — an object — carrying a type, with nothing but space around it. A torn
+// line, an empty object or a line that holds two values is not an event. Numbers stay as written
+// (json.Number): an integer keeps every digit, so the hash covers all of it (03 §7).
 func decodeEvent(line string, e *Event) bool {
-	decoder := json.NewDecoder(strings.NewReader(line))
+	data := []byte(line)
+	if !json.Valid(data) {
+		return false // not one whole value: torn, or more than one
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	if err := decoder.Decode(e); err != nil || e.Type == "" {
 		return false
 	}
-	rest, err := io.ReadAll(decoder.Buffered())
-	return err == nil && len(bytes.TrimSpace(rest)) == 0
+	return true
 }
 
 // Store is the worklog of one vault: the daily segments under state/events and the chain state.
