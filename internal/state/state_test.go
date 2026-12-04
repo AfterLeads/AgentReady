@@ -1,6 +1,8 @@
 package state
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,6 +16,8 @@ import (
 type fixedClock struct{ t time.Time }
 
 func (c fixedClock) Now() time.Time { return c.t }
+
+var day = time.Date(2026, 11, 29, 8, 0, 0, 0, time.UTC)
 
 // newFixture prepares a vault-like directory with an event store and the default reducers.
 func newFixture(t *testing.T) (*eventlog.Store, *State, string) {
@@ -36,6 +40,40 @@ func seed(t *testing.T, st *eventlog.Store, keys ...string) {
 	}
 }
 
+// takeoverLine is the line the vault lock writes on a takeover (internal/vault/lock.go): no seq,
+// no prev, no hash.
+func takeoverLine(pid int, at time.Time) string {
+	return fmt.Sprintf(`{"v":1,"ts":%q,"type":"lock.takeover","data":{"stolen_pid":%d,"stolen_host":%q,"taken_at":%q}}`,
+		at.Format(time.RFC3339Nano), pid, "host-a", at.Format(time.RFC3339Nano))
+}
+
+// takeoverFile writes the lock's file where the lock puts it (Q-006): inside the day directory.
+func takeoverFile(t *testing.T, root string, lines ...string) string {
+	t.Helper()
+	name := filepath.Join(root, "state", "events", "2026", "11", "29", "2026-11-29.jsonl")
+	if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+func logEvents(t *testing.T, st *eventlog.Store) []eventlog.Event {
+	t.Helper()
+	events, _, err := st.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return events
+}
+
+func takeovers(snap Snapshot) int64 {
+	n, _ := snap.Data["takeovers"].(int64)
+	return n
+}
+
 // AR-AC-05061: deleting the snapshot and rebuilding yields an identical snapshot; a snapshot behind
 // or ahead of the log is repaired on load.
 func TestAR_AC_05061_RebuildIdenticalBehindAndAheadRepaired(t *testing.T) {
@@ -49,7 +87,7 @@ func TestAR_AC_05061_RebuildIdenticalBehindAndAheadRepaired(t *testing.T) {
 	if first.LastSeq != 3 {
 		t.Fatalf("the snapshot must sit at seq 3, got %d", first.LastSeq)
 	}
-	if first.Data["takeovers"] != int64(3) {
+	if takeovers(first) != 3 {
 		t.Fatalf("the reducer must have counted three takeovers, got %v", first.Data["takeovers"])
 	}
 
@@ -65,9 +103,10 @@ func TestAR_AC_05061_RebuildIdenticalBehindAndAheadRepaired(t *testing.T) {
 		t.Fatalf("the rebuild must be identical:\n%+v\n%+v", rebuilt, first)
 	}
 
-	// A snapshot behind the log catches up.
+	// A snapshot behind the log — the state after the first event, hash included — catches up.
 	behind := first
 	behind.LastSeq = 1
+	behind.LastHash = logEvents(t, st)[0].Hash
 	behind.Data = map[string]any{"takeovers": int64(1), "unknown_events": int64(0)}
 	if err := Save(root, &behind); err != nil {
 		t.Fatal(err)
@@ -101,7 +140,7 @@ func TestLoadWithoutEventsYieldsTheZeroSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.LastSeq != 0 || snap.LastHash != "" || snap.Data["takeovers"] != int64(0) {
+	if snap.LastSeq != 0 || snap.LastHash != "" || takeovers(snap) != 0 {
 		t.Fatalf("an empty log yields the zero snapshot, got %+v", snap)
 	}
 }
@@ -113,10 +152,7 @@ func TestSnapshotCarriesTheChainHead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, _, err := st.ReadAll()
-	if err != nil {
-		t.Fatal(err)
-	}
+	events := logEvents(t, st)
 	if snap.LastHash != events[len(events)-1].Hash {
 		t.Fatal("the snapshot must pin the log's chain head")
 	}
@@ -128,6 +164,145 @@ func TestSnapshotCarriesTheChainHead(t *testing.T) {
 	for _, key := range []string{`"v": 1`, `"last_seq": 1`, `"last_hash"`, `"takeovers"`} {
 		if !strings.Contains(string(data), key) {
 			t.Fatalf("the snapshot JSON lacks %s: %s", key, string(data))
+		}
+	}
+}
+
+// A snapshot is the log's state at its own head only if its last hash is the hash of the event at
+// its last sequence. One that says otherwise — however it got there — is rebuilt, never replayed
+// on top of (AR-REQ-0506).
+func TestAnIncoherentSnapshotIsRebuiltFromTheLog(t *testing.T) {
+	st, s, root := newFixture(t)
+	seed(t, st, "t1", "t2", "t3")
+	events := logEvents(t, st)
+	third := events[2].Hash
+
+	for name, mixed := range map[string]Snapshot{
+		"the hash of a later event": {V: 1, LastSeq: 1, LastHash: third,
+			Data: map[string]any{"takeovers": int64(3), "unknown_events": int64(0)}},
+		"a negative sequence": {V: 1, LastSeq: -1, LastHash: third,
+			Data: map[string]any{"takeovers": int64(3), "unknown_events": int64(0)}},
+	} {
+		if err := Save(root, &mixed); err != nil {
+			t.Fatal(err)
+		}
+		repaired, err := s.Load(st)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if repaired.LastSeq != 3 || repaired.LastHash != third {
+			t.Fatalf("%s: the snapshot must be rebuilt to the log's head, got %+v", name, repaired)
+		}
+		if takeovers(repaired) != 3 {
+			t.Fatalf("%s: the log must not be replayed on top of the snapshot, got %v takeovers", name, repaired.Data["takeovers"])
+		}
+	}
+
+	// A snapshot that covers no event carries no hash. Replaying the log on top of its data
+	// would keep whatever that data says: it is rebuilt instead.
+	stale := Snapshot{V: 1, LastSeq: 0, LastHash: third,
+		Data: map[string]any{"takeovers": int64(7), "unknown_events": int64(0)}}
+	if err := Save(root, &stale); err != nil {
+		t.Fatal(err)
+	}
+	repaired, err := s.Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repaired.LastSeq != 3 || takeovers(repaired) != 3 {
+		t.Fatalf("a snapshot with a hash but no event must be rebuilt, got %+v", repaired)
+	}
+}
+
+// The event a snapshot stopped at can change: a line the log holds without its chain — a takeover
+// line between its move and the write that chains it — receives that chain later. The snapshot's
+// last hash then is no longer the hash of that event, and the snapshot is rebuilt instead of
+// trusted. Until then the line is folded once, however often the log is loaded.
+func TestASnapshotWhoseHeadChangedIsRebuilt(t *testing.T) {
+	st, s, root := newFixture(t)
+	seed(t, st, "t1")
+	// A line the log holds unchained, at its end.
+	segment := filepath.Join(root, "state", "events", "2026", "11", "29.jsonl")
+	f, err := os.OpenFile(segment, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(takeoverLine(5151, day) + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	before, err := s.Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.LastSeq != 2 || before.LastHash != "" || takeovers(before) != 2 {
+		t.Fatalf("the unchained line is folded as the second event, got %+v", before)
+	}
+	again, err := s.Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(again, before) {
+		t.Fatalf("a line without a sequence must not make the next load replay the log:\n%+v\n%+v", again, before)
+	}
+
+	// The next write chains the line: the head the snapshot stopped at is another event now.
+	seed(t, st, "t3")
+	after, err := s.Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := logEvents(t, st)
+	if after.LastSeq != 3 || after.LastHash != events[2].Hash || takeovers(after) != 3 {
+		t.Fatalf("the snapshot must be rebuilt to the re-chained head, got %+v", after)
+	}
+	persisted, err := readSnapshot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted == nil || persisted.LastHash != events[2].Hash {
+		t.Fatalf("the rebuilt snapshot must be persisted, got %+v", persisted)
+	}
+}
+
+// The takeover file the vault lock writes (Q-006) joins the log on the next write. Until then it
+// is not part of the log; from then on its events are counted once, on every load — never again
+// on top of what the snapshot already folded.
+func TestATakeoverFileIsCountedExactlyOnceAcrossLoads(t *testing.T) {
+	st, s, _ := newFixture(t)
+	takeoverFile(t, st.Dir, takeoverLine(4242, day), takeoverLine(5151, day.Add(time.Second)))
+
+	before, err := s.Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.LastSeq != 0 || takeovers(before) != 0 {
+		t.Fatalf("a pending takeover file is not part of the log yet, got %+v", before)
+	}
+	seed(t, st, "t1") // the next write moves the file in, chains its lines and appends
+	after, err := s.Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.LastSeq != 3 || takeovers(after) != 3 {
+		t.Fatalf("the two moved lines and the new event must be folded, got %+v", after)
+	}
+	again, err := s.Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(again, after) {
+		t.Fatalf("the moved lines must be counted once across loads:\n%+v\n%+v", again, after)
+	}
+	// The numbers of a moved event are integers in the snapshot: straight after the rebuild and
+	// after the reload, one type either way.
+	for _, snap := range []Snapshot{after, again} {
+		last, _ := snap.Data["last_takeover"].(map[string]any)
+		if pid, ok := last["stolen_pid"].(int64); !ok || pid != 4242 {
+			t.Fatalf("a moved number must be an integer in the snapshot, got %v (%T)", last["stolen_pid"], last["stolen_pid"])
 		}
 	}
 }
@@ -161,7 +336,7 @@ func TestRebuildPersistsTheSameSnapshotAsLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rebuilt.LastSeq != 2 || rebuilt.Data["takeovers"] != int64(2) {
+	if rebuilt.LastSeq != 2 || takeovers(rebuilt) != 2 {
 		t.Fatalf("the rebuild must fold the whole log, got %+v", rebuilt)
 	}
 	persisted, err := readSnapshot(root)
@@ -202,5 +377,16 @@ func TestNormaliseNumbersKeepsNonIntegralValues(t *testing.T) {
 	if got := normaliseNumbers(map[string]any{"ratio": 1.5, "count": 2.0, "nested": map[string]any{"ok": 3.0}}); !reflect.DeepEqual(
 		got, map[string]any{"ratio": 1.5, "count": int64(2), "nested": map[string]any{"ok": int64(3)}}) {
 		t.Fatalf("unexpected normalisation: %+v", got)
+	}
+	// A number read as written becomes an integer when it fits, and stays as written when it does
+	// not — it is never turned into a value that cannot hold it.
+	if got := normaliseNumbers(map[string]any{"pid": json.Number("4242"), "huge": json.Number("9223372036854775808")}); !reflect.DeepEqual(
+		got, map[string]any{"pid": int64(4242), "huge": json.Number("9223372036854775808")}) {
+		t.Fatalf("unexpected normalisation of written numbers: %+v", got)
+	}
+	// A list is normalised as deeply as a map.
+	if got := normaliseNumbers(map[string]any{"pids": []any{json.Number("7"), 1.5}}); !reflect.DeepEqual(
+		got, map[string]any{"pids": []any{int64(7), 1.5}}) {
+		t.Fatalf("unexpected normalisation of a list: %+v", got)
 	}
 }

@@ -1,11 +1,16 @@
 package eventlog
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,7 +18,13 @@ import (
 	"github.com/AfterLeads/AgentReady/internal/platform"
 )
 
-func jsonUnmarshal(line string, e *Event) error { return json.Unmarshal([]byte(line), e) }
+// decodeEvent parses one line of the log. Numbers stay as written (json.Number): an integer keeps
+// every digit, so the hash covers all of it (03 §7).
+func decodeEvent(line string, e *Event) error {
+	decoder := json.NewDecoder(strings.NewReader(line))
+	decoder.UseNumber()
+	return decoder.Decode(e)
+}
 
 // Store is the worklog of one vault: the daily segments under state/events and the chain state.
 // The clock is injected (02 §3); production uses core.SystemClock. ProjectDir is the project root
@@ -33,9 +44,11 @@ func (s Store) clock() core.Clock {
 
 // segmentPath is the daily segment of t (03 §5.1): state/events/YYYY/MM/DD.jsonl.
 func (s Store) segmentPath(t time.Time) string {
-	return filepath.Join(s.Dir, "state", "events", t.UTC().Format("2006"), t.UTC().Format("01"),
+	return filepath.Join(s.eventsDir(), t.UTC().Format("2006"), t.UTC().Format("01"),
 		t.UTC().Format("02")+".jsonl")
 }
+
+func (s Store) eventsDir() string { return filepath.Join(s.Dir, "state", "events") }
 
 // gitPosition captures where the transition happens — in the PROJECT, never in the vault's own
 // repository; outside a repository the fields stay empty.
@@ -54,76 +67,193 @@ func gitPosition(projectDir string) GitPosition {
 	return pos
 }
 
-// ReadAll loads every valid event across the segments in chain order. A torn final line (a crash
-// between the write and the flush, AR-REQ-0414) is tolerated and reported as repaired; legacy lines
-// without seq/prev/hash (Q-006) are passed through as they were written.
+// eventsTree is the classified events tree of one vault (03 §5.1): the daily segments in
+// chronological order, the takeover files the vault lock writes in its own layout (Q-006), and the
+// files a crash left in the middle of their migration.
+type eventsTree struct {
+	segments []string // state/events/YYYY/MM/DD.jsonl
+	legacy   []string // state/events/YYYY/MM/DD/YYYY-MM-DD.jsonl, waiting for the next write
+	pending  []string // … .jsonl.migrating: claimed by a migration that did not finish
+}
+
+const (
+	migratingSuffix = ".migrating" // takes over the name of a claimed takeover file
+	migratedSuffix  = ".migrated"  // ends the name of its audit copy
+	claimedMarker   = ".jsonl" + migratingSuffix
+)
+
+// tree classifies the events tree. An unreadable tree is an error, never an empty log; a file
+// that ends in .jsonl but is neither a daily segment nor a takeover file is refused for the same
+// reason (fail-closed): nothing that might hold events is skipped silently.
+func (s Store) tree() (eventsTree, error) {
+	var t eventsTree
+	eventsDir := s.eventsDir()
+	info, err := os.Stat(eventsDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return t, nil // a vault that has no events yet
+	}
+	if err != nil {
+		return t, err
+	}
+	if !info.IsDir() {
+		return t, &core.Error{Code: core.ExitConfigInvalid, Op: "read the worklog",
+			Msg: fmt.Sprintf("%s is not a directory", eventsDir)}
+	}
+	err = filepath.WalkDir(eventsDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		return classify(&t, eventsDir, path)
+	})
+	if err != nil {
+		return eventsTree{}, err
+	}
+	sort.Strings(t.segments)
+	sort.Strings(t.legacy)
+	sort.Strings(t.pending)
+	return t, nil
+}
+
+// classify sorts one file of the events tree into its kind. Only a calendar day written the way
+// every producer writes it (2006/01/02) makes a daily segment or a takeover file; the other files
+// of a day directory — renamed audit copies, temporary files — are not log input.
+func classify(t *eventsTree, eventsDir, path string) error {
+	rel, err := filepath.Rel(eventsDir, path)
+	if err != nil {
+		return err
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if len(parts) == 3 && strings.HasSuffix(parts[2], ".jsonl") &&
+		isDate(parts[0], parts[1], strings.TrimSuffix(parts[2], ".jsonl")) {
+		t.segments = append(t.segments, path)
+		return nil
+	}
+	if len(parts) == 4 && isDate(parts[0], parts[1], parts[2]) {
+		switch name := parts[3]; {
+		case strings.HasSuffix(name, ".jsonl"):
+			t.legacy = append(t.legacy, path)
+		case isClaimedName(name):
+			t.pending = append(t.pending, path)
+		}
+		return nil
+	}
+	if strings.HasSuffix(path, ".jsonl") {
+		return &core.Error{Code: core.ExitConfigInvalid, Op: "read the worklog",
+			Msg: fmt.Sprintf("%s is neither a daily segment (state/events/YYYY/MM/DD.jsonl) nor a takeover file; move it out of the events tree",
+				filepath.ToSlash(rel))}
+	}
+	return nil
+}
+
+// isDate reports whether three directory names are a calendar day in the zero-padded form every
+// producer writes (2006/01/02).
+func isDate(year, month, day string) bool {
+	if len(year) != 4 || len(month) != 2 || len(day) != 2 {
+		return false
+	}
+	_, err := time.Parse("2006-01-02", year+"-"+month+"-"+day)
+	return err == nil
+}
+
+// isClaimedName reports whether a file name is that of a takeover file a migration claimed: it
+// ends in the migrating suffix, or in that suffix and a number when the plain name was taken.
+func isClaimedName(name string) bool {
+	at := strings.LastIndex(name, claimedMarker)
+	if at < 0 {
+		return false
+	}
+	rest := name[at+len(claimedMarker):]
+	if rest == "" {
+		return true
+	}
+	number, ok := strings.CutPrefix(rest, ".")
+	return ok && number != "" && strings.IndexFunc(number, func(r rune) bool { return r < '0' || r > '9' }) < 0
+}
+
+// ReadAll loads every valid event of the daily segments in chain order. A torn final line (a
+// crash between the write and the flush, AR-REQ-0414) is skipped and reported: the next write
+// truncates it, wherever in the log it lies. Takeover files waiting for the migration are not
+// part of the log until the next write moves them in.
 func (s Store) ReadAll() ([]Event, bool, error) {
-	var events []Event
-	repaired := false
-	days, err := s.segmentDays()
+	t, err := s.tree()
 	if err != nil {
 		return nil, false, err
 	}
-	for _, day := range days {
-		data, err := os.ReadFile(day)
+	return readSegments(t.segments)
+}
+
+// readSegments reads events in file order; repaired reports a segment whose final line is torn.
+func readSegments(segments []string) ([]Event, bool, error) {
+	var events []Event
+	torn := false
+	for _, segment := range segments {
+		data, err := os.ReadFile(segment)
 		if err != nil {
 			return nil, false, err
 		}
 		text := string(data)
-		torn := false
-		if text != "" && !strings.HasSuffix(text, "\n") {
-			torn = true
-		}
-		for _, line := range strings.Split(text, "\n") {
-			if strings.TrimSpace(line) == "" {
-				continue
-			}
+		torn = torn || (text != "" && !strings.HasSuffix(text, "\n"))
+		for _, line := range lines(text) {
 			var e Event
-			if err := jsonUnmarshal(line, &e); err != nil {
-				continue // a torn or unreadable line is skipped by the reader
+			if decodeEvent(line, &e) != nil {
+				continue // a torn or unreadable line is not an event
 			}
 			events = append(events, e)
 		}
-		if torn {
-			repaired = true // the next write truncates the torn tail before appending
-		}
 	}
-	return events, repaired, nil
+	return events, torn, nil
 }
 
-// segmentDays lists the segment files in chronological order.
-func (s Store) segmentDays() ([]string, error) {
-	var days []string
-	eventsDir := filepath.Join(s.Dir, "state", "events")
-	_ = filepath.WalkDir(eventsDir, func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".jsonl") {
-			days = append(days, p)
-		}
+// lines splits a segment into its lines; a final line without its newline (a torn one) is
+// returned as it is.
+func lines(text string) []string {
+	if text == "" {
 		return nil
-	})
-	sort.Strings(days)
-	return days, nil
+	}
+	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 }
 
-// tail returns the last event's sequence and hash across all segments (empty chain: seq 0, no prev).
-func (s Store) tail() (int64, string, []string, error) {
-	events, _, err := s.ReadAll()
+// Verify walks the daily segments in order and returns an error naming the first link that does
+// not hold: a wrong sequence, a prev that does not link (the first event links to the 64 zeros of
+// 03 §7) or a hash that does not cover its event. Takeover files waiting for the migration are
+// migration input, not part of the chain.
+func (s Store) Verify() error {
+	t, err := s.tree()
 	if err != nil {
-		return 0, "", nil, err
+		return err
 	}
-	if len(events) == 0 {
-		return 0, "", nil, nil
+	events, _, err := readSegments(t.segments)
+	if err != nil {
+		return err
 	}
-	last := events[len(events)-1]
-	days, err := s.segmentDays()
-	return last.Seq, last.Hash, days, err
+	prev := strings.Repeat("0", 64)
+	for i, e := range events {
+		if e.Seq != int64(i+1) {
+			return fmt.Errorf("event %d: seq %d, expected %d", i+1, e.Seq, i+1)
+		}
+		if e.Prev != prev {
+			return fmt.Errorf("event %d: prev %q does not link to %q", i+1, e.Prev, prev)
+		}
+		hash, err := hashOf(e.withoutHash())
+		if err != nil {
+			return fmt.Errorf("event %d: %v", i+1, err)
+		}
+		if e.Hash != hash {
+			return fmt.Errorf("event %d: hash %q does not cover the event (%q)", i+1, e.Hash, hash)
+		}
+		prev = e.Hash
+	}
+	return nil
 }
 
 // Append adds one event to the log: the engine produces seq, ts, git position, prev and hash
-// (GR-21). A key already present replays the original event with nothing appended (AR-REQ-0413).
-// A torn final line is repaired before the append; legacy lines without a chain (the Q-006 takeover
-// events) are re-chained in place; non-integral numbers are refused (03 §5.1); the first event's
-// prev is the 64 zeros of 03 §7.
+// (GR-21). A key already in the log replays the original event with nothing appended
+// (AR-REQ-0413). Before the event is written the log is brought up to date — torn final lines
+// are truncated, the takeover files move in and their lines join the chain (Q-006) — so the new
+// event continues the chain of everything that happened before it.
 func (s Store) Append(e Event) (Event, error) {
 	if e.Type == "" {
 		return Event{}, &core.Error{Code: core.ExitConfigInvalid, Op: "append event", Msg: "the event type is empty"}
@@ -133,51 +263,67 @@ func (s Store) Append(e Event) (Event, error) {
 	} else if ok {
 		return existing, nil
 	}
+	if err := s.repairTails(); err != nil {
+		return Event{}, err
+	}
+	if err := s.absorb(); err != nil {
+		return Event{}, err
+	}
+	seq, prev, err := s.chain()
+	if err != nil {
+		return Event{}, err
+	}
 	now := s.clock().Now()
-	seq, prev, _, err := s.tail()
-	if err != nil {
-		return Event{}, err
-	}
-
-	segment := s.segmentPath(now)
-	if err := s.repairTail(segment); err != nil {
-		return Event{}, err
-	}
-	seq, prev, err = s.rechain(segment, seq, prev)
-	if err != nil {
-		return Event{}, err
-	}
-
-	platform.Fault("eventlog.append", "before")
 	e.V = 1
 	e.Seq = seq + 1
-	e.Ts = now.Format("2006-01-02T15:04:05.000Z")
+	e.Ts = now.UTC().Format("2006-01-02T15:04:05.000Z")
 	e.Git = gitPosition(s.ProjectDir)
-	if prev == "" {
-		prev = strings.Repeat("0", 64) // the first event's prev is the 64 zeros (03 §7)
-	}
 	e.Prev = prev
-	m := e.withoutHash()
-	if err := rejectFloatingPoint(m); err != nil {
+	if err := rejectFloatingPoint(e.withoutHash()); err != nil {
 		return Event{}, err
 	}
-	hash, err := hashOf(m)
-	if err != nil {
+	if e.Hash, err = hashOf(e.withoutHash()); err != nil {
 		return Event{}, err
 	}
-	e.Hash = hash
+	if err := appendLine("eventlog.append", s.segmentPath(now), e); err != nil {
+		return Event{}, err
+	}
+	return e, nil
+}
 
-	if err := platform.MkdirAllUser(filepath.Dir(segment)); err != nil {
-		return Event{}, err
+// findByKey scans the log for an idempotency key and returns the original event.
+func (s Store) findByKey(key string) (Event, bool, error) {
+	if key == "" {
+		return Event{}, false, nil
 	}
+	events, _, err := s.ReadAll()
+	if err != nil {
+		return Event{}, false, err
+	}
+	for _, e := range events {
+		if e.Key == key {
+			return e, true, nil
+		}
+	}
+	return Event{}, false, nil
+}
+
+// appendLine writes one event as the last line of a segment and flushes it to disk. The fault
+// points are named after the caller's write (02 §5).
+func appendLine(point, segment string, e Event) error {
+	line, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	if err := platform.MkdirAllUser(filepath.Dir(segment)); err != nil {
+		return err
+	}
+	platform.Fault(point, "before")
 	f, err := os.OpenFile(segment, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
-		return Event{}, err
+		return err
 	}
-	line, err := json.Marshal(e)
-	if err == nil {
-		_, err = fmt.Fprintf(f, "%s\n", line)
-	}
+	_, err = fmt.Fprintf(f, "%s\n", line)
 	if err == nil {
 		err = f.Sync()
 	}
@@ -185,95 +331,268 @@ func (s Store) Append(e Event) (Event, error) {
 		err = cerr
 	}
 	if err != nil {
-		return Event{}, err
+		return err
 	}
-	platform.Fault("eventlog.append", "after")
-	return e, nil
+	platform.Fault(point, "after")
+	return nil
 }
 
-// repairTail truncates a torn final line of the segment (a valid prefix without its newline or an
-// unreadable tail) so the append lands on a clean boundary (AR-REQ-0414).
-func (s Store) repairTail(segment string) error {
-	data, err := os.ReadFile(segment)
-	if os.IsNotExist(err) {
-		return nil
-	}
+// repairTails truncates the torn final line of every daily segment — a crash can tear any day's
+// file, and AR-REQ-0414 repairs it on the next write wherever it lies.
+func (s Store) repairTails() error {
+	t, err := s.tree()
 	if err != nil {
 		return err
 	}
-	text := string(data)
-	if text == "" || strings.HasSuffix(text, "\n") {
-		return nil
-	}
-	trimmed := strings.TrimRight(text, "\n")
-	lines := strings.Split(trimmed, "\n")
-	kept := strings.Join(lines[:len(lines)-1], "\n")
-	if kept != "" {
-		kept += "\n"
-	}
-	return platform.AtomicWritePoint("eventlog.repair.tail", segment, []byte(kept), 0o600)
-}
-
-// rechain gives the segment's legacy lines (written without a chain before eventlog existed, Q-006)
-// their sequence, prev and hash in place, continuing from the chain head the caller passes, and
-// returns the segment's tail after the rewrite.
-func (s Store) rechain(segment string, seq int64, prev string) (int64, string, error) {
-	data, err := os.ReadFile(segment)
-	if os.IsNotExist(err) {
-		return seq, prev, nil
-	}
-	if err != nil {
-		return seq, prev, err
-	}
-	var out []string
-	changed := false
-	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
-		if strings.TrimSpace(line) == "" {
+	for _, segment := range t.segments {
+		data, err := os.ReadFile(segment)
+		if err != nil {
+			return err
+		}
+		text := string(data)
+		if text == "" || strings.HasSuffix(text, "\n") {
 			continue
 		}
-		var e Event
-		if err := jsonUnmarshal(line, &e); err != nil {
-			continue // torn remnants: the repair handled the tail
+		// everything up to the last complete line; the partial one never was an event
+		kept := text[:strings.LastIndex(text, "\n")+1]
+		if err := platform.AtomicWritePoint("eventlog.repair.tail", segment, []byte(kept), 0o600); err != nil {
+			return err
 		}
-		if e.Hash == "" {
-			e.V = 1
-			e.Seq = seq + 1
-			if prev == "" {
-				prev = strings.Repeat("0", 64) // the first event's prev is the 64 zeros (03 section 7)
-			}
-			e.Prev = prev
-			h, herr := hashOf(e.withoutHash())
-			if herr != nil {
-				return seq, prev, herr
-			}
-			e.Hash = h
-			nb, merr := json.Marshal(e)
-			if merr != nil {
-				return seq, prev, merr
-			}
-			line = string(nb)
-			changed = true
-		}
-		seq, prev = e.Seq, e.Hash
-		out = append(out, line)
 	}
-	if changed {
-		content := strings.Join(out, "\n") + "\n"
-		if err := platform.AtomicWritePoint("eventlog.rechain", segment, []byte(content), 0o600); err != nil {
-			return seq, prev, err
+	return nil
+}
+
+// absorb moves the takeover files the vault lock writes in its own layout (Q-006) into the log:
+// every event line joins the day's daily segment and the file is renamed aside, kept for audit —
+// events are never deleted (03 §9). A file is claimed before anything is appended, so the lock's
+// writer can start a new file at the same path at any time; every moved line carries a key
+// derived from its own bytes, so a migration a crash interrupted completes when repeated without
+// duplicating or losing a line (AR-REQ-0413, AR-REQ-0511).
+func (s Store) absorb() error {
+	t, err := s.tree()
+	if err != nil {
+		return err
+	}
+	if len(t.pending) == 0 && len(t.legacy) == 0 {
+		return nil
+	}
+	present, err := s.keys()
+	if err != nil {
+		return err
+	}
+	// A file a crash left claimed is finished first; then what the lock wrote since is taken over.
+	for _, claimed := range t.pending {
+		if err := finish(claimed, auditName(claimed), present); err != nil {
+			return err
+		}
+	}
+	for _, legacy := range t.legacy {
+		claimed, audit, err := freeNames(legacy)
+		if err != nil {
+			return err
+		}
+		platform.Fault("eventlog.absorb.claim", "before")
+		if err := os.Rename(legacy, claimed); err != nil {
+			return err
+		}
+		platform.Fault("eventlog.absorb.claim", "after")
+		if err := finish(claimed, audit, present); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// movedLine is one event line of a takeover file: its text and the parsed event.
+type movedLine struct {
+	text  string
+	event Event
+}
+
+// takeoverLines parses the event lines of a claimed takeover file in order — every line the file
+// holds, because nothing can add to it once it is claimed. Lines that are not events are left out;
+// the audit copy keeps them verbatim. A number that is not an integer refuses the file (03 §5.1:
+// the log carries integers or strings), naming it.
+func takeoverLines(path string) ([]movedLine, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var out []movedLine
+	for _, text := range lines(string(platform.NormaliseText(data))) {
+		var event Event
+		if decodeEvent(text, &event) != nil || event.Type == "" {
+			continue
+		}
+		if err := rejectFloatingPoint(event.withoutHash()); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		out = append(out, movedLine{text: text, event: event})
+	}
+	return out, nil
+}
+
+// finish moves the lines of one claimed takeover file to the day's daily segment, without their
+// chain (the chain pass joins them, AR-REQ-0401), skipping the ones already in the log; then the
+// file takes its audit name. A refusal or a kill on the way leaves the file claimed, and the next
+// write repeats exactly this step.
+func finish(claimed, audit string, present map[string]bool) error {
+	lines, err := takeoverLines(claimed)
+	if err != nil {
+		return err
+	}
+	day := filepath.Base(filepath.Dir(claimed))
+	segment := filepath.Join(filepath.Dir(filepath.Dir(claimed)), day+".jsonl")
+	seen := map[string]int{}
+	for _, line := range lines {
+		key := legacyKey(line.text, seen)
+		if present[key] {
+			continue // written before a crash: already in the log
+		}
+		line.event.Key = key
+		if err := appendLine("eventlog.absorb.line", segment, line.event); err != nil {
+			return err
+		}
+		present[key] = true
+	}
+	platform.Fault("eventlog.absorb.close", "before")
+	if err := os.Rename(claimed, audit); err != nil {
+		return err
+	}
+	platform.Fault("eventlog.absorb.close", "after")
+	return nil
+}
+
+// legacyKey is the idempotency key of a moved takeover line: the digest of the line's own bytes
+// and, for an identical line repeated in one file, its occurrence. The bytes are all a line
+// carries across files, so the key survives a crash and is the same when the lock's writer carries
+// an already moved line into its next file.
+func legacyKey(line string, seen map[string]int) string {
+	n := seen[line]
+	seen[line] = n + 1
+	sum := sha256.Sum256([]byte(line))
+	return fmt.Sprintf("legacy:%s:%d", hex.EncodeToString(sum[:]), n)
+}
+
+// freeNames returns the claimed and the audit name of one takeover file: the first suffix neither
+// name has taken, because audit copies are kept and a name is never reused.
+func freeNames(legacy string) (claimed, audit string, err error) {
+	for n := 0; ; n++ {
+		number := ""
+		if n > 0 {
+			number = "." + strconv.Itoa(n)
+		}
+		claimed, audit = legacy+migratingSuffix+number, legacy+migratedSuffix+number
+		taken := false
+		for _, name := range []string{claimed, audit} {
+			exists, err := fileExists(name)
+			if err != nil {
+				return "", "", err
+			}
+			taken = taken || exists
+		}
+		if !taken {
+			return claimed, audit, nil
+		}
+	}
+}
+
+// auditName is the audit name of a claimed file: the migrating suffix becomes the migrated one.
+func auditName(claimed string) string {
+	at := strings.LastIndex(claimed, migratingSuffix)
+	return claimed[:at] + migratedSuffix + claimed[at+len(migratingSuffix):]
+}
+
+func fileExists(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// chain joins the events that were never chained to the chain at their predecessor, in file
+// order, and returns the chain's head: the sequence and the hash the next event continues from.
+// The never-chained events are the takeover lines Q-006 hands over to this package. An event
+// that already carries a hash is left exactly as it is, even where it no longer agrees with its
+// predecessor: that is an integrity violation, which the engine reports (Verify) and never
+// repairs (AR-REQ-0502, 03 §7). Each changed segment is one atomic write and no write depends on
+// another, so a kill at any point leaves a state the next pass completes.
+func (s Store) chain() (int64, string, error) {
+	t, err := s.tree()
+	if err != nil {
+		return 0, "", err
+	}
+	var seq int64
+	prev := strings.Repeat("0", 64) // 03 §7: the chain starts at the 64 zeros
+	for _, segment := range t.segments {
+		data, err := os.ReadFile(segment)
+		if err != nil {
+			return 0, "", err
+		}
+		text := string(data)
+		source := lines(text)
+		joined := append([]string(nil), source...)
+		changed := false
+		for i, line := range source {
+			var e Event
+			if decodeEvent(line, &e) != nil {
+				continue // not an event line: kept as it is
+			}
+			if e.Hash == "" {
+				if err := rejectFloatingPoint(e.withoutHash()); err != nil {
+					return 0, "", err
+				}
+				e.Seq, e.Prev = seq+1, prev
+				hash, err := hashOf(e.withoutHash())
+				if err != nil {
+					return 0, "", err
+				}
+				e.Hash = hash
+				line, err := json.Marshal(e)
+				if err != nil {
+					return 0, "", err
+				}
+				joined[i], changed = string(line), true
+			}
+			seq, prev = e.Seq, e.Hash
+		}
+		if changed {
+			content := strings.Join(joined, "\n")
+			if strings.HasSuffix(text, "\n") {
+				content += "\n"
+			}
+			if err := platform.AtomicWritePoint("eventlog.rechain", segment, []byte(content), 0o600); err != nil {
+				return 0, "", err
+			}
 		}
 	}
 	return seq, prev, nil
 }
 
-// rejectFloatingPoint refuses non-integral numbers anywhere in the event — the log carries integers
-// or strings, never floating-point values (03 §5.1).
+// keys is the set of idempotency keys in the log.
+func (s Store) keys() (map[string]bool, error) {
+	events, _, err := s.ReadAll()
+	if err != nil {
+		return nil, err
+	}
+	present := map[string]bool{}
+	for _, e := range events {
+		if e.Key != "" {
+			present[e.Key] = true
+		}
+	}
+	return present, nil
+}
+
+// rejectFloatingPoint refuses a number that is not written as an integer anywhere in the event —
+// the log carries integers or strings, never floating-point values (03 §5.1).
 func rejectFloatingPoint(v any) error {
 	switch value := v.(type) {
-	case float64:
-		if value != float64(int64(value)) {
+	case json.Number:
+		if !isInteger(value) {
 			return &core.Error{Code: core.ExitConfigInvalid, Op: "append event",
-				Msg: fmt.Sprintf("the number %v is not an integer (03 §5.1: no floating-point values)", value)}
+				Msg: fmt.Sprintf("the number %s is not an integer (03 §5.1: no floating-point values)", value)}
 		}
 	case map[string]any:
 		for _, item := range value {
@@ -291,47 +610,11 @@ func rejectFloatingPoint(v any) error {
 	return nil
 }
 
-// findByKey scans the segments for an idempotency key and returns the original event.
-func (s Store) findByKey(key string) (Event, bool, error) {
-	if key == "" {
-		return Event{}, false, nil
+// isInteger reports whether a number is written as an integer literal: digits only.
+func isInteger(n json.Number) bool {
+	digits := strings.TrimPrefix(n.String(), "-")
+	if digits == "" {
+		return false
 	}
-	events, _, err := s.ReadAll()
-	if err != nil {
-		return Event{}, false, err
-	}
-	for _, e := range events {
-		if e.Key == key {
-			return e, true, nil
-		}
-	}
-	return Event{}, false, nil
-}
-
-// Verify walks the whole log in order and returns an error naming the first broken link: wrong
-// sequence, wrong prev or a hash that does not cover the event.
-func (s Store) Verify() error {
-	events, _, err := s.ReadAll()
-	if err != nil {
-		return err
-	}
-	var prevHash string
-	for i, e := range events {
-		wantSeq := int64(i + 1)
-		if e.Seq != wantSeq {
-			return fmt.Errorf("event %d: seq %d, expected %d", i+1, e.Seq, wantSeq)
-		}
-		if i > 0 && e.Prev != prevHash {
-			return fmt.Errorf("event %d: prev %q does not link to %q", i+1, e.Prev, prevHash)
-		}
-		hash, err := hashOf(e.withoutHash())
-		if err != nil {
-			return fmt.Errorf("event %d: %v", i+1, err)
-		}
-		if e.Hash != hash {
-			return fmt.Errorf("event %d: hash %q does not cover the event (%q)", i+1, e.Hash, hash)
-		}
-		prevHash = e.Hash
-	}
-	return nil
+	return strings.IndexFunc(digits, func(r rune) bool { return r < '0' || r > '9' }) < 0
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/AfterLeads/AgentReady/internal/eventlog"
 	"github.com/AfterLeads/AgentReady/internal/platform"
@@ -20,7 +21,9 @@ type State struct {
 // snapshot is a pure function of the log (AR-AC-05061).
 type Reducer func(data map[string]any, e eventlog.Event)
 
-// Snapshot is the persisted projection: the chain head it covers plus the reduced data (03 §6).
+// Snapshot is the persisted projection (03 §6): how many events of the log it covers, the hash of
+// the last of them, and the reduced data. The chain numbers the events in log order, so the count
+// is the sequence of the last event covered.
 type Snapshot struct {
 	V        int            `json:"v"`
 	LastSeq  int64          `json:"last_seq"`
@@ -28,7 +31,9 @@ type Snapshot struct {
 	Data     map[string]any `json:"data"`
 }
 
-func snapshotPath(dir string) string { return filepath.Join(dir, "state", "state.json") }
+func snapshotPath(dir string) string {
+	return filepath.Join(dir, "state", "state.json")
+}
 
 // DefaultReducers folds the event types defined so far (03 §5.2): the vault events. Unknown types
 // are counted, never guessed (02 §5).
@@ -38,13 +43,7 @@ func DefaultReducers() map[string]Reducer {
 			data["initialised"] = true
 		},
 		"lock.takeover": func(data map[string]any, e eventlog.Event) {
-			n := 0
-			if v, ok := data["takeovers"].(int64); ok {
-				n = int(v)
-			} else if v, ok := data["takeovers"].(float64); ok {
-				n = int(v)
-			}
-			data["takeovers"] = int64(n + 1)
+			bump(data, "takeovers")
 			data["last_takeover"] = map[string]any{
 				"stolen_pid": e.Data["stolen_pid"],
 				"at":         e.Ts,
@@ -58,8 +57,11 @@ func New(dir string, reducers map[string]Reducer) *State {
 	return &State{Dir: dir, Reducers: reducers}
 }
 
-// Load returns the snapshot for the log's current state: the persisted snapshot is replayed forward
-// when it is behind the log and rebuilt from scratch when it is missing or ahead (AR-REQ-0506).
+// Load returns the snapshot for the log's current state (AR-REQ-0506). The persisted snapshot is
+// replayed forward when it is behind the log. It is rebuilt from scratch when it is missing or
+// ahead of the log, and when it no longer covers the log at its head — the event it stopped at
+// has changed since, as when a line that was not chained yet received its chain. Either way the
+// result is what reducing the whole log yields (AR-AC-05061).
 func (s *State) Load(store *eventlog.Store) (Snapshot, error) {
 	events, _, err := store.ReadAll()
 	if err != nil {
@@ -69,28 +71,21 @@ func (s *State) Load(store *eventlog.Store) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	switch {
-	case persisted == nil || persisted.LastSeq > int64(len(events)):
-		// missing or ahead of the log: rebuild from scratch
-		fresh := s.reduceAll(events)
-		if err := Save(s.Dir, &fresh); err != nil {
+	if !covers(persisted, events) {
+		return s.rebuild(events)
+	}
+	// behind or exact: replay the tail beyond the events already folded
+	snap := *persisted
+	if snap.Data == nil {
+		snap.Data = map[string]any{}
+	}
+	s.applyTail(&snap, events[persisted.LastSeq:])
+	if snap.LastSeq != persisted.LastSeq {
+		if err := Save(s.Dir, &snap); err != nil {
 			return Snapshot{}, err
 		}
-		return fresh, nil
-	default:
-		// behind or exact: replay the tail beyond the persisted sequence
-		snap := *persisted
-		if snap.Data == nil {
-			snap.Data = map[string]any{}
-		}
-		s.applyTail(&snap, events[persisted.LastSeq:])
-		if snap.LastSeq != persisted.LastSeq {
-			if err := Save(s.Dir, &snap); err != nil {
-				return Snapshot{}, err
-			}
-		}
-		return snap, nil
 	}
+	return snap, nil
 }
 
 // Rebuild reconstructs the snapshot from the log alone and persists it (`state rebuild`,
@@ -100,6 +95,11 @@ func (s *State) Rebuild(store *eventlog.Store) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	return s.rebuild(events)
+}
+
+// rebuild reduces the whole log and persists the result.
+func (s *State) rebuild(events []eventlog.Event) (Snapshot, error) {
 	fresh := s.reduceAll(events)
 	if err := Save(s.Dir, &fresh); err != nil {
 		return Snapshot{}, err
@@ -113,28 +113,38 @@ func (s *State) reduceAll(events []eventlog.Event) Snapshot {
 	return snap
 }
 
-func (s *State) applyTail(snap *Snapshot, events []eventlog.Event) {
-	for _, e := range events {
-		reducer, known := s.Reducers[e.Type]
-		if !known {
-			bump(snap.Data, "unknown_events")
-			snap.LastSeq = e.Seq
-			snap.LastHash = e.Hash
-			continue
-		}
-		reducer(snap.Data, e)
-		snap.LastSeq = e.Seq
-		snap.LastHash = e.Hash
+// covers reports whether a snapshot is the log's state at its own head: its last sequence is a
+// position in the log, and its last hash is the hash of the event at that position — none at all
+// for a snapshot that covers no event.
+func covers(snap *Snapshot, events []eventlog.Event) bool {
+	if snap == nil || snap.LastSeq < 0 || snap.LastSeq > int64(len(events)) {
+		return false
 	}
+	if snap.LastSeq == 0 {
+		return snap.LastHash == ""
+	}
+	return events[snap.LastSeq-1].Hash == snap.LastHash
 }
 
-func bump(data map[string]any, key string) {
-	var n int64
-	if v, ok := data[key].(int64); ok {
-		n = v
-	} else if v, ok := data[key].(float64); ok {
-		n = int64(v)
+// applyTail folds events onto the snapshot. The last sequence counts the events folded — the
+// chain numbers them in log order — so a line at the end that is not chained yet, and carries no
+// sequence of its own, cannot send the count back.
+func (s *State) applyTail(snap *Snapshot, events []eventlog.Event) {
+	for _, e := range events {
+		if reducer, known := s.Reducers[e.Type]; known {
+			reducer(snap.Data, e)
+		} else {
+			bump(snap.Data, "unknown_events")
+		}
+		snap.LastSeq++
+		snap.LastHash = e.Hash
 	}
+	snap.Data = integerData(snap.Data)
+}
+
+// bump counts one more of key. The counters are the projection's own: always integers.
+func bump(data map[string]any, key string) {
+	n, _ := data[key].(int64)
 	data[key] = int64(n + 1)
 }
 
@@ -161,17 +171,33 @@ func readSnapshot(dir string) (*Snapshot, error) {
 		// an unreadable snapshot is rebuilt, never trusted
 		return nil, nil
 	}
-	snap.Data = normaliseNumbers(snap.Data).(map[string]any)
+	snap.Data = integerData(snap.Data)
 	return &snap, nil
 }
 
-// normaliseNumbers converts integral float64 values (a JSON round trip) into int64 recursively —
-// numbers are integers or strings, never floating-point (03 §5).
+// integerData returns the data with every number an int64. An event's numbers are read as they
+// were written (json.Number) and a reloaded snapshot's come back as float64; the snapshot must
+// carry one type either way, and the JSON round trip must never leave a floating-point value
+// behind (03 §5).
+func integerData(data map[string]any) map[string]any {
+	if out, ok := normaliseNumbers(data).(map[string]any); ok {
+		return out
+	}
+	return data
+}
+
+// normaliseNumbers converts numbers to int64 recursively — integers or strings, never
+// floating-point values (03 §5). An integer too large for int64 stays as written.
 func normaliseNumbers(v any) any {
 	switch value := v.(type) {
 	case float64:
 		if value == float64(int64(value)) {
 			return int64(value)
+		}
+		return value
+	case json.Number:
+		if n, err := strconv.ParseInt(string(value), 10, 64); err == nil {
+			return n
 		}
 		return value
 	case map[string]any:

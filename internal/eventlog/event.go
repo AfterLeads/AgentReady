@@ -1,11 +1,13 @@
 // Package eventlog is layer 1 (02 §3): the append-only, hash-chained JSONL worklog (AR-REQ-0401,
 // 03 §5). One JSON object per line in state/events/YYYY/MM/DD.jsonl. Only eventlog appends events
-// and only eventlog repairs them: legacy lines without seq/prev/hash (the takeover lines written
-// before this package existed, Q-006) are re-chained on the next write, a torn final line is
-// truncated, and the chain is verified end to end.
+// and only eventlog repairs them, and only mechanically: a torn final line is truncated, and the
+// takeover files the vault lock wrote before this package owned the log move in on the next
+// write, where their lines join the chain (Q-006). An event that already carries a hash is never
+// rewritten — an integrity violation is reported by Verify and never repaired (AR-REQ-0502).
 package eventlog
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -45,46 +47,28 @@ type GitPosition struct {
 	Dirty    bool   `json:"dirty"`
 }
 
-// withoutHash returns the event as a map without the hash field — the input of the hash.
+// withoutHash returns the event as a map without the hash field — the input of the hash. Numbers
+// come back as written (json.Number), so an integer keeps every digit of the event.
 func (e Event) withoutHash() map[string]any {
 	data, err := json.Marshal(e)
 	if err != nil {
 		return map[string]any{}
 	}
 	var m map[string]any
-	if err := json.Unmarshal(data, &m); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&m); err != nil {
 		return map[string]any{}
 	}
 	delete(m, "hash")
 	return m
 }
 
-// canonicalJSON renders a map deterministically: sorted keys, no insignificant whitespace, no
-// floating-point values (03 §5).
+// canonicalJSON renders a map deterministically: sorted keys, no insignificant whitespace and the
+// numbers as written (03 §7). An integer is exact because every number of an event is kept as its
+// digits (json.Number) — never turned into a floating-point value.
 func canonicalJSON(m map[string]any) ([]byte, error) {
-	return json.Marshal(normalised(m))
-}
-
-// normalised sorts map keys recursively by re-marshalling through ordered maps.
-func normalised(m map[string]any) map[string]any {
-	// json.Marshal already sorts map keys deterministically; the pass normalises nested values
-	// (floats that are integral become integers).
-	out := map[string]any{}
-	for k, v := range m {
-		switch value := v.(type) {
-		case map[string]any:
-			out[k] = normalised(value)
-		case float64:
-			if value == float64(int64(value)) {
-				out[k] = int64(value)
-			} else {
-				out[k] = value
-			}
-		default:
-			out[k] = v
-		}
-	}
-	return out
+	return json.Marshal(m)
 }
 
 // hashOf computes the sha256 chain hash of the canonical form.
