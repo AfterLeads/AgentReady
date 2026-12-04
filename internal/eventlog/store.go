@@ -1,11 +1,13 @@
 package eventlog
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,12 +20,18 @@ import (
 	"github.com/AfterLeads/AgentReady/internal/platform"
 )
 
-// decodeEvent parses one line of the log. Numbers stay as written (json.Number): an integer keeps
-// every digit, so the hash covers all of it (03 §7).
-func decodeEvent(line string, e *Event) error {
+// decodeEvent parses one line of the log into an event and reports whether the line is one:
+// exactly one JSON object, carrying a type, with nothing after it. A torn line, an empty object or
+// a line that holds two values is not an event. Numbers stay as written (json.Number): an integer
+// keeps every digit, so the hash covers all of it (03 §7).
+func decodeEvent(line string, e *Event) bool {
 	decoder := json.NewDecoder(strings.NewReader(line))
 	decoder.UseNumber()
-	return decoder.Decode(e)
+	if err := decoder.Decode(e); err != nil || e.Type == "" {
+		return false
+	}
+	rest, err := io.ReadAll(decoder.Buffered())
+	return err == nil && len(bytes.TrimSpace(rest)) == 0
 }
 
 // Store is the worklog of one vault: the daily segments under state/events and the chain state.
@@ -198,7 +206,7 @@ func readSegments(segments []string) ([]Event, bool, error) {
 		torn = torn || (text != "" && !strings.HasSuffix(text, "\n"))
 		for _, line := range lines(text) {
 			var e Event
-			if decodeEvent(line, &e) != nil {
+			if !decodeEvent(line, &e) {
 				continue // a torn or unreadable line is not an event
 			}
 			events = append(events, e)
@@ -421,7 +429,7 @@ func takeoverLines(path string) ([]movedLine, error) {
 	var out []movedLine
 	for _, text := range lines(string(platform.NormaliseText(data))) {
 		var event Event
-		if decodeEvent(text, &event) != nil || event.Type == "" {
+		if !decodeEvent(text, &event) {
 			continue
 		}
 		if err := rejectFloatingPoint(event.withoutHash()); err != nil {
@@ -536,7 +544,7 @@ func (s Store) chain() (int64, string, error) {
 		changed := false
 		for i, line := range source {
 			var e Event
-			if decodeEvent(line, &e) != nil {
+			if !decodeEvent(line, &e) {
 				continue // not an event line: kept as it is
 			}
 			if e.Hash == "" {

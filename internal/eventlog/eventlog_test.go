@@ -474,8 +474,8 @@ func TestAnInterruptedMigrationCompletesWhenRepeated(t *testing.T) {
 	}
 	// What the killed migration left behind: the first line in the day's segment, without its chain.
 	var e Event
-	if err := decodeEvent(first, &e); err != nil {
-		t.Fatal(err)
+	if !decodeEvent(first, &e) {
+		t.Fatal("the line must parse as one event")
 	}
 	e.Key = legacyKey(first, map[string]int{})
 	if err := appendLine("eventlog.absorb.line", segment(root, "29"), e); err != nil {
@@ -583,8 +583,8 @@ func TestTheFirstEventMustLinkToTheZeros(t *testing.T) {
 	}
 	path := segment(root, "29")
 	var first Event
-	if err := decodeEvent(readFile(t, path), &first); err != nil {
-		t.Fatal(err)
+	if !decodeEvent(readFile(t, path), &first) {
+		t.Fatal("the line must parse as one event")
 	}
 	first.Prev = "sha256:" + strings.Repeat("ab", 32)
 	hash, err := hashOf(first.withoutHash())
@@ -614,8 +614,8 @@ func TestASelfConsistentEventWithAWrongSequenceDoesNotVerify(t *testing.T) {
 	path := segment(root, "29")
 	parts := strings.Split(strings.TrimSuffix(readFile(t, path), "\n"), "\n")
 	var second Event
-	if err := decodeEvent(parts[1], &second); err != nil {
-		t.Fatal(err)
+	if !decodeEvent(parts[1], &second) {
+		t.Fatal("the line must parse as one event")
 	}
 	second.Seq = 5
 	hash, err := hashOf(second.withoutHash())
@@ -891,8 +891,8 @@ func TestAStrippedHashDoesNotGetLaterEventsResigned(t *testing.T) {
 	path := segment(root, "29")
 	parts := strings.Split(strings.TrimSuffix(readFile(t, path), "\n"), "\n")
 	var stripped Event
-	if err := decodeEvent(parts[0], &stripped); err != nil {
-		t.Fatal(err)
+	if !decodeEvent(parts[0], &stripped) {
+		t.Fatal("the line must parse as one event")
 	}
 	stripped.Hash = "" // the hash is removed; seq and prev stay
 	strippedLine, err := json.Marshal(stripped)
@@ -1015,4 +1015,36 @@ func TestSegmentsSplitByDayAndTheChainContinues(t *testing.T) {
 func sum256(data []byte) string {
 	digest := sha256.Sum256(data)
 	return "sha256:" + hex.EncodeToString(digest[:])
+}
+
+// A line is an event only if it is exactly one JSON object with a type and nothing after it. A
+// torn line, an empty object, a null, a line holding two values or trailing bytes is not an
+// event: the log does not read it and does not chain it; the chain pass leaves it as it is.
+func TestALineThatIsNotOneEventIsNotAnEvent(t *testing.T) {
+	st, root, _ := newStore(t)
+	if _, err := st.Append(Event{Type: "task.step.completed", Key: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	path := segment(root, "29")
+	notEvents := []string{`{}`, `null`, `{"v":1,"type":"x"}{"v":1,"type":"y"}`, `{"v":1,"type":"x"} trailing`}
+	writeFile(t, path, readFile(t, path)+strings.Join(notEvents, "\n")+"\n"+takeoverLine(4242, dayOne)+"\n")
+	if _, _, err := st.chain(); err != nil {
+		t.Fatal(err)
+	}
+	after := strings.Split(strings.TrimSuffix(readFile(t, path), "\n"), "\n")
+	if len(after) != 6 {
+		t.Fatalf("the segment must keep its six lines, got %d: %q", len(after), after)
+	}
+	for i, line := range notEvents {
+		if after[i+1] != line {
+			t.Fatalf("a line that is not an event must stay as it is, line %d: got %q", i+2, after[i+1])
+		}
+	}
+	events, _, err := st.ReadAll()
+	if err != nil || len(events) != 2 || events[0].Key != "a" || events[1].Type != "lock.takeover" {
+		t.Fatalf("only the two event lines must be read, got %+v %v", events, err)
+	}
+	if err := st.Verify(); err != nil {
+		t.Fatalf("the chain must run over the event lines only, %v", err)
+	}
 }

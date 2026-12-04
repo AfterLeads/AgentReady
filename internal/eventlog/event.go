@@ -15,7 +15,8 @@ import (
 )
 
 // Event is one worklog entry. The agent supplies type, actor, subject, data and the idempotency
-// key; the engine produces seq, ts, git, prev and hash (GR-21).
+// key; the engine produces seq, ts, git, prev and hash (GR-21). Numbers of an event read from the
+// log come back as they were written (json.Number): an integer keeps every digit.
 type Event struct {
 	V       int            `json:"v"`
 	Seq     int64          `json:"seq"`
