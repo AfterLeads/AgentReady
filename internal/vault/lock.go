@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -72,6 +73,12 @@ func ReadLock(root string) (*LockInfo, error) {
 // process on this host, or a foreign-host lock older than the wait bound — is taken over with a
 // lock.takeover event; a live lock is waited for up to waitSeconds and then refused with exit 7.
 func Acquire(root string, waitSeconds int) (*LockHandle, error) {
+	return AcquireWith(root, waitSeconds, core.SystemRandom{})
+}
+
+// AcquireWith is Acquire with the source of the takeover key's randomness injected (02 §3: tests
+// inject fakes).
+func AcquireWith(root string, waitSeconds int, random core.Random) (*LockHandle, error) {
 	deadline := time.Now().Add(time.Duration(waitSeconds) * time.Second)
 	ours := LockInfo{Pid: os.Getpid(), Host: Hostname(), At: time.Now().UTC().Format(time.RFC3339Nano)}
 	for {
@@ -111,7 +118,7 @@ func Acquire(root string, waitSeconds int) (*LockHandle, error) {
 				time.Sleep(250 * time.Millisecond)
 				continue
 			}
-			if err := appendTakeoverEvent(root, holder); err != nil {
+			if err := appendTakeoverEvent(root, holder, random); err != nil {
 				_ = os.Remove(claim)
 				return nil, err
 			}
@@ -154,14 +161,18 @@ func stale(holder *LockInfo, waitSeconds int) bool {
 // APPENDED to the day's file: a second takeover on the same day must not lose the first event. Two
 // takeovers in the same instant rename the same file — the loser re-reads (keeping the winner's
 // line) and retries, so events accumulate and no takeover aborts on its record.
-func appendTakeoverEvent(root string, holder *LockInfo) error {
+//
+// The line carries an idempotency key of its own (Q-009): the log moves it under that key, so two
+// takeovers alike in every other field stay two events. One takeover keeps one key through every
+// retry of the write.
+func appendTakeoverEvent(root string, holder *LockInfo, random core.Random) error {
 	now := time.Now().UTC()
 	day := filepath.Join(root, "state", "events", now.Format("2006"), now.Format("01"), now.Format("02"))
 	if err := platform.MkdirAllUser(day); err != nil {
 		return err
 	}
-	event := fmt.Sprintf(`{"v":1,"ts":%q,"type":"lock.takeover","data":{"stolen_pid":%d,"stolen_host":%q,"taken_at":%q}}`+"\n",
-		now.Format(time.RFC3339Nano), holder.Pid, holder.Host, now.Format(time.RFC3339Nano))
+	event := fmt.Sprintf(`{"v":1,"ts":%q,"type":"lock.takeover","data":{"stolen_pid":%d,"stolen_host":%q,"taken_at":%q},"key":%q}`+"\n",
+		now.Format(time.RFC3339Nano), holder.Pid, holder.Host, now.Format(time.RFC3339Nano), takeoverKey(random))
 	name := filepath.Join(day, now.Format("2006-01-02")+".jsonl")
 	var lastErr error
 	for attempt := 0; attempt < 10; attempt++ {
@@ -177,6 +188,13 @@ func appendTakeoverEvent(root string, holder *LockInfo) error {
 		time.Sleep(20 * time.Millisecond)
 	}
 	return lastErr
+}
+
+// takeoverKey is the idempotency key of one takeover: the event's name over 128 random bits in
+// hexadecimal. Nothing derives it from the takeover's own fields — two takeovers can be alike in
+// every one of them — so only the source can tell it from another key.
+func takeoverKey(random core.Random) string {
+	return "lock.takeover:" + hex.EncodeToString(random.Bytes(16))
 }
 
 // LockHandle owns an acquired lock; Release removes the lock file.
