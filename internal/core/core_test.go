@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 	"time"
@@ -66,4 +67,32 @@ func TestResolveAliasResolvesAliasesAndCanonicalIDs(t *testing.T) {
 	if _, ok := ResolveAlias(index, "AR-REQ-9999"); ok {
 		t.Fatal("an unknown identifier is not found")
 	}
+}
+
+// The source gives as many bytes as asked for, and not the same twice: a key made from them is
+// what tells two events apart that are alike in every other field.
+func TestSystemRandomGivesBytesThatDiffer(t *testing.T) {
+	var random Random = SystemRandom{}
+	first, second := random.Bytes(16), random.Bytes(16)
+	if len(first) != 16 || len(second) != 16 {
+		t.Fatalf("sixteen bytes are asked for, got %d and %d", len(first), len(second))
+	}
+	if bytes.Equal(first, second) {
+		t.Fatalf("two draws gave the same bytes: %x", first)
+	}
+	if allZero(first) {
+		t.Fatal("a draw gave nothing but zero bytes")
+	}
+	if len(random.Bytes(0)) != 0 {
+		t.Fatal("no bytes asked for, none given")
+	}
+}
+
+func allZero(b []byte) bool {
+	for _, x := range b {
+		if x != 0 {
+			return false
+		}
+	}
+	return true
 }
