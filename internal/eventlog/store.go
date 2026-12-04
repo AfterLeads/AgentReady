@@ -159,6 +159,12 @@ func classify(t *eventsTree, eventsDir, path string) error {
 	return nil
 }
 
+// refusal is the fail-closed error of the worklog: exit code 3, the operation named, and what was
+// refused — a path of the events tree and what to do with it.
+func refusal(op, format string, args ...any) error {
+	return &core.Error{Code: core.ExitConfigInvalid, Op: op, Msg: fmt.Sprintf(format, args...)}
+}
+
 // isDate reports whether three directory names are a calendar day in the zero-padded form every
 // producer writes (2006/01/02).
 func isDate(year, month, day string) bool {
@@ -489,6 +495,15 @@ func finish(claimed, audit, target string, present map[string]bool) error {
 			return err
 		}
 		present[key] = true
+	}
+	// A name is never reused and an audit copy is never replaced: should one hold the audit name
+	// all the same, the file stays claimed and the error names both, for a human to tell apart.
+	if exists, err := fileExists(audit); err != nil {
+		return err
+	} else if exists {
+		return refusal("move a takeover file",
+			"%s already holds an audit copy and a name is never reused; move one of the two out of the events tree, the other being %s",
+			audit, claimed)
 	}
 	platform.Fault("eventlog.absorb.close", "before")
 	if err := os.Rename(claimed, audit); err != nil {

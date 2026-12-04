@@ -1246,3 +1246,56 @@ func TestNothingMayFollowAnEventObjectWhateverItsLength(t *testing.T) {
 		}
 	}
 }
+
+// The file a migration closes takes a name no audit copy holds. Should one be there all the same —
+// only an outside hand makes it — the migration stops with the file still claimed and both files
+// as they are: an audit copy is never replaced. Its line is in the log once, and the next write
+// completes the migration when the conflict is gone.
+func TestTheCloseOfAMigrationNeverReplacesAnAuditCopy(t *testing.T) {
+	st, root, _ := newStore(t)
+	line := takeoverLine(4242, dayOne)
+	file := takeoverFile(t, root, dayOne, line)
+	claimed, audit, err := freeNames(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(file, claimed); err != nil {
+		t.Fatal(err)
+	}
+	kept := takeoverLine(1111, dayOne) + "\n"
+	writeFile(t, audit, kept) // the conflict: an audit copy under the name the close would take
+	for attempt := 1; attempt <= 2; attempt++ {
+		_, err := st.Append(Event{Type: "task.step.completed", Key: "after"})
+		var ce *core.Error
+		if !errors.As(err, &ce) || ce.ExitCode() != core.ExitConfigInvalid || !strings.Contains(err.Error(), filepath.Base(audit)) {
+			t.Fatalf("write %d: the close must refuse to replace the audit copy, naming it, got %v", attempt, err)
+		}
+	}
+	if got := readFile(t, audit); got != kept {
+		t.Fatalf("the audit copy must stay as it is, got %q", got)
+	}
+	if got := readFile(t, claimed); got != line+"\n" {
+		t.Fatalf("the claimed file must wait as it is, got %q", got)
+	}
+	if got := logKeys(t, st); len(got) != 1 || !strings.HasPrefix(got[0], "legacy:") {
+		t.Fatalf("the line must be in the log once, and a refused write must add nothing, got %v", got)
+	}
+
+	// The conflict gone — the copy moved out of the events tree, as the error says — the next
+	// write completes the migration.
+	if err := os.Rename(audit, filepath.Join(root, "state", "audit-copy-kept.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Append(Event{Type: "task.step.completed", Key: "after"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := logKeys(t, st); len(got) != 2 || got[1] != "after" {
+		t.Fatalf("the migration must complete without a duplicate, got %v", got)
+	}
+	if err := st.Verify(); err != nil {
+		t.Fatalf("the chain must verify, %v", err)
+	}
+	if _, err := os.Stat(claimed); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the claimed file must have taken its audit name, stat returned %v", err)
+	}
+}
