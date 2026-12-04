@@ -972,14 +972,16 @@ func TestASegmentThatIsOnlyATornLineIsEmptiedAndContinues(t *testing.T) {
 
 // A file that ends in .jsonl but is neither a daily segment nor a takeover file may hold events.
 // It is refused by name on every path — never skipped silently, so that nothing unreadable looks
-// like an empty log.
+// like an empty log. The letter case of the ending makes no difference.
 func TestAnUnexpectedJsonlFileInTheEventsTreeIsRefused(t *testing.T) {
 	for _, rel := range []string{
-		"notes.jsonl",          // directly under the events directory
-		"2026-11-29.jsonl",     // a date, but not the layout of a segment
-		"2026/13/01.jsonl",     // no calendar day
-		"2026/1/29.jsonl",      // a day, but not zero-padded as every producer writes it
-		"2026/11/29/x/y.jsonl", // below a day directory
+		"notes.jsonl",                 // directly under the events directory
+		"2026-11-29.jsonl",            // a date, but not the layout of a segment
+		"2026/13/01.jsonl",            // no calendar day
+		"2026/1/29.jsonl",             // a day, but not zero-padded as every producer writes it
+		"2026/11/29/x/y.jsonl",        // below a day directory
+		"NOTES.JSONL",                 // ending in .jsonl in another letter case
+		"2026/11/29/2026-11-29.JSONL", // the same inside a day directory
 	} {
 		st, root, _ := newStore(t)
 		stray := filepath.Join(root, "state", "events", filepath.FromSlash(rel))
@@ -1400,6 +1402,84 @@ func TestAJunctionInTheEventsTreeIsRefused(t *testing.T) {
 		}
 		if _, err := os.Stat(segment(root, "29")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s: a refused append must write no segment, stat returned %v", name, err)
+		}
+	}
+}
+
+// A file of a day directory named like what the migration makes of a takeover file — claimed, or
+// kept as an audit copy — without being exactly that is refused: a claimed file whose name went
+// wrong holds events that would never move, and nothing else is left behind it. The exact names
+// stay what they are, and what an atomic write leaves behind is not log input either way.
+func TestAFileNamedLikeAMigrationArtefactIsRefused(t *testing.T) {
+	day := "2026/11/29/"
+	for _, name := range []string{
+		"2026-11-29.jsonl.migrating.bogus",
+		"2026-11-29.jsonl.migrating.x1",
+		"2026-11-29.jsonl.migrating.1.2",
+		"2026-11-29.jsonl.migrated.bogus",
+		"2026-11-29.JSONL.MIGRATING",
+	} {
+		st, root, _ := newStore(t)
+		stray := filepath.Join(root, "state", "events", filepath.FromSlash(day+name))
+		if err := os.MkdirAll(filepath.Dir(stray), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, stray, takeoverLine(4242, dayOne)+"\n")
+		for call, read := range map[string]func() error{
+			"ReadAll": func() error { _, _, err := st.ReadAll(); return err },
+			"Verify":  st.Verify,
+			"Append":  func() error { _, err := st.Append(Event{Type: "task.step.completed", Key: "k"}); return err },
+		} {
+			err := read()
+			var ce *core.Error
+			if !errors.As(err, &ce) || ce.ExitCode() != core.ExitConfigInvalid {
+				t.Fatalf("%s: %s must refuse the file with the invalid-vault code, got %v", name, call, err)
+			}
+			if !strings.Contains(err.Error(), name) {
+				t.Fatalf("%s: %s must name the file, got %v", name, call, err)
+			}
+		}
+	}
+
+	// The exact names are not refused: a claimed file waits for the next write, an audit copy is
+	// kept and never read, and the temporary file of an atomic write is left alone — wherever an
+	// event line sits in them, none is read before its time. Beside a kept audit copy the claimed
+	// file carries the next free number, as the migration gives it.
+	st, root, _ := newStore(t)
+	month := filepath.Join(root, "state", "events", "2026", "11")
+	dayDir := filepath.Join(month, "29")
+	if err := os.MkdirAll(dayDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	line := takeoverLine(4242, dayOne) + "\n"
+	kept := map[string]string{
+		filepath.Join(dayDir, "2026-11-29.jsonl.migrated"): takeoverLine(1111, dayOne) + "\n",
+		filepath.Join(dayDir, ".2026-11-29.jsonl.tmp-1"):   line,
+		filepath.Join(month, ".29.jsonl.tmp-1"):            line,
+	}
+	for path, content := range kept {
+		writeFile(t, path, content)
+	}
+	claimed := filepath.Join(dayDir, "2026-11-29.jsonl.migrating.1")
+	writeFile(t, claimed, line)
+	if got := logKeys(t, st); len(got) != 0 {
+		t.Fatalf("none of these files is read before the next write, got %v", got)
+	}
+	if _, err := st.Append(Event{Type: "task.step.completed", Key: "after"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := logKeys(t, st); len(got) != 2 || !strings.HasPrefix(got[0], "legacy:") || got[1] != "after" {
+		t.Fatalf("only the claimed file's line must move, in the next write, got %v", got)
+	}
+	if _, err := os.Stat(claimed); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the claimed file must have taken its audit name, stat returned %v", err)
+	}
+	if got := readFile(t, filepath.Join(dayDir, "2026-11-29.jsonl.migrated.1")); got != line {
+		t.Fatalf("the audit copy of the claimed file must hold the file as it was, got %q", got)
+	}
+	for path, content := range kept {
+		if got := readFile(t, path); got != content {
+			t.Fatalf("%s must be left as it is, got %q", filepath.Base(path), got)
 		}
 	}
 }

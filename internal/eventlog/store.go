@@ -91,6 +91,7 @@ const (
 	migratingSuffix = ".migrating" // takes over the name of a claimed takeover file
 	migratedSuffix  = ".migrated"  // ends the name of its audit copy
 	claimedMarker   = ".jsonl" + migratingSuffix
+	auditMarker     = ".jsonl" + migratedSuffix
 )
 
 // tree classifies the events tree. An unreadable tree is an error, never an empty log; a file
@@ -140,8 +141,11 @@ func (s Store) tree() (eventsTree, error) {
 }
 
 // classify sorts one file of the events tree into its kind. Only a calendar day written the way
-// every producer writes it (2006/01/02) makes a daily segment or a takeover file; the other files
-// of a day directory — renamed audit copies, temporary files — are not log input.
+// every producer writes it (2006/01/02) makes a daily segment or a takeover file. The audit copies
+// of migrated files and the temporary files of an atomic write are not log input. Anything else
+// that is named like a log file is refused (fail-closed): a name ending in .jsonl, in whatever
+// letter case, that is neither a daily segment nor a takeover file, or one imitating the names
+// the migration gives a takeover file. Nothing that might hold events is skipped silently.
 func classify(t *eventsTree, eventsDir, path string) error {
 	rel, err := filepath.Rel(eventsDir, path)
 	if err != nil {
@@ -157,12 +161,19 @@ func classify(t *eventsTree, eventsDir, path string) error {
 		switch name := parts[3]; {
 		case strings.HasSuffix(name, ".jsonl"):
 			t.legacy = append(t.legacy, path)
+			return nil
 		case isClaimedName(name):
 			t.pending = append(t.pending, path)
+			return nil
+		case isAuditName(name):
+			return nil // the audit copy of a migrated file: kept for audit, never read
+		case strings.Contains(strings.ToLower(name), ".jsonl.migrat"):
+			return refusal("read the worklog",
+				"%s is named like a takeover file the migration claimed or kept, and is neither; move it out of the events tree",
+				filepath.ToSlash(rel))
 		}
-		return nil
 	}
-	if strings.HasSuffix(path, ".jsonl") {
+	if lower := strings.ToLower(filepath.Base(path)); strings.HasSuffix(lower, ".jsonl") {
 		return refusal("read the worklog",
 			"%s is neither a daily segment (state/events/YYYY/MM/DD.jsonl) nor a takeover file; move it out of the events tree",
 			filepath.ToSlash(rel))
@@ -196,13 +207,19 @@ func isDate(year, month, day string) bool {
 }
 
 // isClaimedName reports whether a file name is that of a takeover file a migration claimed: it
-// ends in the migrating suffix, or in that suffix and a number when the plain name was taken.
-func isClaimedName(name string) bool {
-	at := strings.LastIndex(name, claimedMarker)
+// ends in the claimed marker, or in the marker and a number when the plain name was taken.
+func isClaimedName(name string) bool { return hasSuffixNumber(name, claimedMarker) }
+
+// isAuditName reports whether a file name is that of the audit copy of a migrated takeover file.
+func isAuditName(name string) bool { return hasSuffixNumber(name, auditMarker) }
+
+// hasSuffixNumber reports whether a name ends in the marker, or in the marker, a dot and digits.
+func hasSuffixNumber(name, marker string) bool {
+	at := strings.LastIndex(name, marker)
 	if at < 0 {
 		return false
 	}
-	rest := name[at+len(claimedMarker):]
+	rest := name[at+len(marker):]
 	if rest == "" {
 		return true
 	}
