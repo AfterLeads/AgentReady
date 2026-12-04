@@ -1,6 +1,7 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -159,6 +160,10 @@ func Save(dir string, snap *Snapshot) error {
 	return platform.AtomicWritePoint("state.snapshot", snapshotPath(dir), append(data, '\n'), 0o600)
 }
 
+// readSnapshot reads the persisted snapshot; none is nil. Its numbers are read as written
+// (json.Number), as the log's are: through a float64 an integer above 2^53 loses its last digit,
+// and the snapshot would no longer be what reducing the log yields. A file that is not exactly one
+// JSON document, or does not fit, makes no snapshot: it is rebuilt, never trusted.
 func readSnapshot(dir string) (*Snapshot, error) {
 	data, err := os.ReadFile(snapshotPath(dir))
 	if os.IsNotExist(err) {
@@ -168,18 +173,22 @@ func readSnapshot(dir string) (*Snapshot, error) {
 		return nil, err
 	}
 	var snap Snapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
-		// an unreadable snapshot is rebuilt, never trusted
-		return nil, nil
+	if !json.Valid(data) {
+		return nil, nil // an unreadable snapshot is rebuilt, never trusted
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&snap); err != nil {
+		return nil, nil // one that does not fit is rebuilt as well
 	}
 	snap.Data = integerData(snap.Data)
 	return &snap, nil
 }
 
-// integerData returns the data with every number an int64. An event's numbers are read as they
-// were written (json.Number) and a reloaded snapshot's come back as float64; the snapshot must
-// carry one type either way, and the JSON round trip must never leave a floating-point value
-// behind (03 §5).
+// integerData returns the data with every number an int64. The numbers of an event and of a
+// reloaded snapshot are read as they were written (json.Number); a reducer may put a float64 in.
+// The snapshot must carry one type either way, and the JSON round trip must never leave a
+// floating-point value behind (03 §5).
 func integerData(data map[string]any) map[string]any {
 	if out, ok := normaliseNumbers(data).(map[string]any); ok {
 		return out

@@ -390,3 +390,76 @@ func TestNormaliseNumbersKeepsNonIntegralValues(t *testing.T) {
 		t.Fatalf("unexpected normalisation of a list: %+v", got)
 	}
 }
+
+// An integer keeps every digit across a snapshot reload (03 §5: no floating-point values;
+// AR-AC-05061: the snapshot is what reducing the log yields). Read through a float64, 2^53+1 loses
+// its last digit and an integer beyond int64 comes back as a floating-point value. The second load
+// finds the snapshot at the log's head and replays nothing: it must hold exactly what was saved,
+// and a rebuild from the log must not differ from it.
+func TestAnIntegerKeepsEveryDigitAcrossASnapshotReload(t *testing.T) {
+	st, _, root := newFixture(t)
+	reducers := map[string]Reducer{"size.recorded": func(data map[string]any, e eventlog.Event) {
+		data["offset"], data["huge"] = e.Data["offset"], e.Data["huge"]
+	}}
+	if _, err := st.Append(eventlog.Event{Type: "size.recorded", Key: "s1", Data: map[string]any{
+		"offset": int64(1<<53 + 1), "huge": json.Number("9223372036854775808")}}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := New(root, reducers).Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := New(root, reducers).Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(reloaded, first) {
+		t.Fatalf("a reloaded snapshot must be the one that was saved:\n%+v\n%+v", reloaded, first)
+	}
+	rebuilt, err := New(root, reducers).Rebuild(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(rebuilt, first) {
+		t.Fatalf("a reload must yield what reducing the log yields:\n%+v\n%+v", rebuilt, first)
+	}
+	if got := reloaded.Data["offset"]; got != int64(1<<53+1) {
+		t.Fatalf("the integer must keep every digit, got %v (%T)", got, got)
+	}
+	if got := reloaded.Data["huge"]; got != json.Number("9223372036854775808") {
+		t.Fatalf("an integer beyond int64 must stay as written, got %v (%T)", got, got)
+	}
+}
+
+// The snapshot file must be exactly one JSON document. A second value or stray bytes behind it
+// make it unreadable: it is rebuilt from the log, never trusted in part.
+func TestASnapshotFileWithBytesBehindItIsRebuilt(t *testing.T) {
+	st, s, root := newFixture(t)
+	seed(t, st, "t1")
+	if _, err := s.Load(st); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "state", "state.json")
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, behind := range map[string][]byte{
+		"a second value": []byte(`{"v":1}`),
+		"stray bytes":    []byte("garbage"),
+	} {
+		if err := os.WriteFile(path, append(append([]byte{}, saved...), behind...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		repaired, err := s.Load(st)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if repaired.LastSeq != 1 || takeovers(repaired) != 1 {
+			t.Fatalf("%s: the snapshot must be rebuilt from the log, got %+v", name, repaired)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != string(saved) {
+			t.Fatalf("%s: the rebuilt snapshot must be saved whole, got %q %v", name, data, err)
+		}
+	}
+}
