@@ -61,7 +61,8 @@ func (s Store) segmentPath(t time.Time) string {
 func (s Store) eventsDir() string { return filepath.Join(s.Dir, "state", "events") }
 
 // gitPosition captures where the transition happens — in the PROJECT, never in the vault's own
-// repository; outside a repository the fields stay empty.
+// repository. The engine knows one worktree, the main one. Outside a repository the branch and the
+// head stay empty, and the position is never dirty.
 func gitPosition(projectDir string) GitPosition {
 	out, err := platform.Run(projectDir, nil, "git", "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
