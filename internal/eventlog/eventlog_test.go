@@ -188,6 +188,34 @@ func TestAR_AC_04011_AppendCarriesSequenceTimestampAndChain(t *testing.T) {
 	}
 }
 
+// The hash covers every field of the event. The expected digest is computed from a canonical form
+// written out here key by key, without the hash's own helpers, so that a hash leaving a field out
+// — the timestamp, the git position, one actor field, the key, the prev — cannot match (03 §7).
+func TestTheHashCoversEveryFieldOfTheEvent(t *testing.T) {
+	st, _, _ := newStore(t)
+	first, err := st.Append(sampleEvent())
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted := func(s string) string { return `"` + s + `"` }
+	flag := func(b bool) string {
+		if b {
+			return "true"
+		}
+		return "false"
+	}
+	canonical := `{"actor":{"model":"m","os_user":"owner","role":"implementer","session":"AR-SES-0031","tool":"opencode"},` +
+		`"data":{"note":"did the thing"},` +
+		`"git":{"branch":` + quoted(first.Git.Branch) + `,"dirty":` + flag(first.Git.Dirty) +
+		`,"head":` + quoted(first.Git.Head) + `,"worktree":"main"},` +
+		`"key":"k-1","prev":"` + zeros + `","seq":1,` +
+		`"subject":{"step":"S2","task":"AR-TASK-0143"},` +
+		`"ts":"2026-11-29T09:15:02.123Z","type":"task.step.completed","v":1}`
+	if want := sum256([]byte(canonical)); first.Hash != want {
+		t.Fatalf("the hash must be the digest of the whole canonical event:\nwant %q\n got %q", want, first.Hash)
+	}
+}
+
 // Large integers keep every digit. 2^53+1 has more digits than a floating-point value holds: read
 // through one, the number loses its last digit and a change to that digit would not show. The
 // hash covers the digits as written (03 §7).
