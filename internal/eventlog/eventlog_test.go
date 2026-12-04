@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -1297,5 +1298,108 @@ func TestTheCloseOfAMigrationNeverReplacesAnAuditCopy(t *testing.T) {
 	}
 	if _, err := os.Stat(claimed); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the claimed file must have taken its audit name, stat returned %v", err)
+	}
+}
+
+// A link in the events tree — the events directory itself, a directory inside it, or a file — is
+// not followed: what lies behind it would be invisible to the log, which would read empty or
+// short and then append behind a chain it has not seen. The tree is refused by name instead, like
+// a stray file, on every path.
+func TestALinkInTheEventsTreeIsRefused(t *testing.T) {
+	for name, link := range map[string]func(t *testing.T, events string) string{
+		"in place of the events directory": func(t *testing.T, events string) string {
+			if err := os.RemoveAll(events); err != nil {
+				t.Fatal(err)
+			}
+			return symlink(t, filepath.Join(t.TempDir(), "elsewhere"), events)
+		},
+		"to a directory inside it": func(t *testing.T, events string) string {
+			return symlink(t, filepath.Join(t.TempDir(), "elsewhere"), filepath.Join(events, "2026"))
+		},
+		"to a file inside it": func(t *testing.T, events string) string {
+			if err := os.MkdirAll(filepath.Join(events, "2026", "11"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			return symlink(t, filepath.Join(t.TempDir(), "29.jsonl"), filepath.Join(events, "2026", "11", "29.jsonl"))
+		},
+	} {
+		st, root, _ := newStore(t)
+		path := link(t, filepath.Join(root, "state", "events"))
+		for call, read := range map[string]func() error{
+			"ReadAll": func() error { _, _, err := st.ReadAll(); return err },
+			"Verify":  st.Verify,
+			"Append":  func() error { _, err := st.Append(Event{Type: "task.step.completed", Key: "k"}); return err },
+		} {
+			err := read()
+			var ce *core.Error
+			if !errors.As(err, &ce) || ce.ExitCode() != core.ExitConfigInvalid {
+				t.Fatalf("%s: %s must refuse the link with the invalid-vault code, got %v", name, call, err)
+			}
+			if !strings.Contains(err.Error(), filepath.Base(path)) {
+				t.Fatalf("%s: %s must name the link, got %v", name, call, err)
+			}
+		}
+		if _, err := os.Stat(segment(root, "29")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s: a refused append must write no segment, stat returned %v", name, err)
+		}
+	}
+}
+
+// symlink creates a symbolic link and skips the test where the host withholds the right to.
+func symlink(t *testing.T, target, link string) string {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("this host does not allow symbolic links: %v", err)
+	}
+	return link
+}
+
+// Windows reports a junction as neither a directory nor a link, so the symbolic-link test cannot
+// stand in for it: followed, a junction is a directory, and that is how it is told apart. The
+// same holds for a junction in place of the events directory.
+func TestAJunctionInTheEventsTreeIsRefused(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("junctions exist on Windows only")
+	}
+	junction := func(t *testing.T, target, link string) string {
+		t.Helper()
+		if out, err := platform.Run("", nil, "cmd", "/c", "mklink", "/J", link, target); err != nil {
+			t.Skipf("this host does not allow junctions: %s %v", out, err)
+		}
+		return link
+	}
+	for name, link := range map[string]func(t *testing.T, events string) string{
+		"in place of the events directory": func(t *testing.T, events string) string {
+			return junction(t, filepath.Join(t.TempDir(), "elsewhere"), events)
+		},
+		"to a directory inside it": func(t *testing.T, events string) string {
+			return junction(t, filepath.Join(t.TempDir(), "elsewhere"), filepath.Join(events, "2026"))
+		},
+	} {
+		st, root, _ := newStore(t)
+		events := filepath.Join(root, "state", "events")
+		if name == "in place of the events directory" {
+			if err := os.RemoveAll(events); err != nil {
+				t.Fatal(err)
+			}
+		}
+		path := link(t, events)
+		for call, read := range map[string]func() error{
+			"ReadAll": func() error { _, _, err := st.ReadAll(); return err },
+			"Verify":  st.Verify,
+			"Append":  func() error { _, err := st.Append(Event{Type: "task.step.completed", Key: "k"}); return err },
+		} {
+			err := read()
+			var ce *core.Error
+			if !errors.As(err, &ce) || ce.ExitCode() != core.ExitConfigInvalid {
+				t.Fatalf("%s: %s must refuse the junction with the invalid-vault code, got %v", name, call, err)
+			}
+			if !strings.Contains(err.Error(), filepath.Base(path)) {
+				t.Fatalf("%s: %s must name the junction, got %v", name, call, err)
+			}
+		}
+		if _, err := os.Stat(segment(root, "29")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s: a refused append must write no segment, stat returned %v", name, err)
+		}
 	}
 }

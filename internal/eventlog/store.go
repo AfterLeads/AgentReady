@@ -95,11 +95,13 @@ const (
 
 // tree classifies the events tree. An unreadable tree is an error, never an empty log; a file
 // that ends in .jsonl but is neither a daily segment nor a takeover file is refused for the same
-// reason (fail-closed): nothing that might hold events is skipped silently.
+// reason (fail-closed): nothing that might hold events is skipped silently. A link is refused
+// too, in place of the events directory or inside it: what lies behind it is invisible to a walk
+// that follows no link, and the next write would land behind a chain it has not seen.
 func (s Store) tree() (eventsTree, error) {
 	var t eventsTree
 	eventsDir := s.eventsDir()
-	info, err := os.Stat(eventsDir)
+	info, err := os.Lstat(eventsDir) // not Stat: a link standing in for the directory is not one
 	if errors.Is(err, fs.ErrNotExist) {
 		return t, nil // a vault that has no events yet
 	}
@@ -107,15 +109,24 @@ func (s Store) tree() (eventsTree, error) {
 		return t, err
 	}
 	if !info.IsDir() {
-		return t, &core.Error{Code: core.ExitConfigInvalid, Op: "read the worklog",
-			Msg: fmt.Sprintf("%s is not a directory", eventsDir)}
+		return t, refusal("read the worklog", "%s is not a plain directory; the worklog needs a directory of its own", eventsDir)
 	}
 	err = filepath.WalkDir(eventsDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
+		switch {
+		case d.IsDir():
 			return nil
+		case d.Type()&(fs.ModeSymlink|fs.ModeDevice|fs.ModeNamedPipe|fs.ModeSocket) != 0:
+			return s.refusalFor(path, "is a link or a special entry, not a plain file; move it out of the events tree")
+		case !d.Type().IsRegular():
+			// Neither a directory nor a plain file, and no link by its type: Windows reports a
+			// junction so. Followed, a junction is a directory; a file that leads nowhere — the
+			// placeholder of a synchronised folder is marked the same way — is read as any file.
+			if info, err := os.Stat(path); err != nil || info.IsDir() {
+				return s.refusalFor(path, "is a link, not a plain file; move it out of the events tree")
+			}
 		}
 		return classify(&t, eventsDir, path)
 	})
@@ -152,9 +163,9 @@ func classify(t *eventsTree, eventsDir, path string) error {
 		return nil
 	}
 	if strings.HasSuffix(path, ".jsonl") {
-		return &core.Error{Code: core.ExitConfigInvalid, Op: "read the worklog",
-			Msg: fmt.Sprintf("%s is neither a daily segment (state/events/YYYY/MM/DD.jsonl) nor a takeover file; move it out of the events tree",
-				filepath.ToSlash(rel))}
+		return refusal("read the worklog",
+			"%s is neither a daily segment (state/events/YYYY/MM/DD.jsonl) nor a takeover file; move it out of the events tree",
+			filepath.ToSlash(rel))
 	}
 	return nil
 }
@@ -163,6 +174,15 @@ func classify(t *eventsTree, eventsDir, path string) error {
 // refused — a path of the events tree and what to do with it.
 func refusal(op, format string, args ...any) error {
 	return &core.Error{Code: core.ExitConfigInvalid, Op: op, Msg: fmt.Sprintf(format, args...)}
+}
+
+// refusalFor refuses one entry of the events tree by its path relative to the events directory.
+func (s Store) refusalFor(path, what string) error {
+	rel, err := filepath.Rel(s.eventsDir(), path)
+	if err != nil {
+		rel = path
+	}
+	return refusal("read the worklog", "%s %s", filepath.ToSlash(rel), what)
 }
 
 // isDate reports whether three directory names are a calendar day in the zero-padded form every
