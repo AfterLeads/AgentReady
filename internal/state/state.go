@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 
 	"github.com/AfterLeads/AgentReady/internal/eventlog"
@@ -61,9 +62,10 @@ func New(dir string, reducers map[string]Reducer) *State {
 
 // Load returns the snapshot for the log's current state (AR-REQ-0506). The persisted snapshot is
 // replayed forward when it is behind the log. It is rebuilt from scratch when it is missing or
-// ahead of the log, and when it no longer covers the log at its head — the event it stopped at
-// has changed since, as when a line that was not chained yet received its chain. Either way the
-// result is what reducing the whole log yields (AR-AC-05061).
+// ahead of the log, when it no longer covers the log at its head — the event it stopped at has
+// changed since, as when a line that was not chained yet received its chain — and when it is not
+// a snapshot the projection can have written. Either way the result is what reducing the whole
+// log yields (AR-AC-05061).
 func (s *State) Load(store *eventlog.Store) (Snapshot, error) {
 	events, _, err := store.ReadAll()
 	if err != nil {
@@ -78,9 +80,6 @@ func (s *State) Load(store *eventlog.Store) (Snapshot, error) {
 	}
 	// behind or exact: replay the tail beyond the events already folded
 	snap := *persisted
-	if snap.Data == nil {
-		snap.Data = map[string]any{}
-	}
 	s.applyTail(&snap, events[persisted.LastSeq:])
 	if snap.LastSeq != persisted.LastSeq {
 		if err := Save(s.Dir, &snap); err != nil {
@@ -110,22 +109,35 @@ func (s *State) rebuild(events []eventlog.Event) (Snapshot, error) {
 }
 
 func (s *State) reduceAll(events []eventlog.Event) Snapshot {
-	snap := Snapshot{V: 1, Data: map[string]any{"takeovers": int64(0), "unknown_events": int64(0)}}
+	snap := Snapshot{V: 1, Data: initialData()}
 	s.applyTail(&snap, events)
 	return snap
 }
 
-// covers reports whether a snapshot is the log's state at its own head: its last sequence is a
-// position in the log, and its last hash is the hash of the event at that position — none at all
-// for a snapshot that covers no event.
+// initialData is the data of a snapshot that folded no event: the projection's own counters.
+func initialData() map[string]any {
+	return map[string]any{"takeovers": int64(0), "unknown_events": int64(0)}
+}
+
+// covers reports whether a snapshot is the log's state at its own head: it is of this version,
+// its last sequence is a position in the log, its last hash is the hash of the event at that
+// position — none at all for a snapshot that covers no event — and its data is one the projection
+// can have written: a snapshot of no event holds exactly what an empty log yields, any other still
+// carries the projection's own counters. What reducers folded beyond that cannot be checked short
+// of folding the log again: there the snapshot is trusted.
 func covers(snap *Snapshot, events []eventlog.Event) bool {
-	if snap == nil || snap.LastSeq < 0 || snap.LastSeq > int64(len(events)) {
+	if snap == nil || snap.V != 1 || snap.LastSeq < 0 || snap.LastSeq > int64(len(events)) {
 		return false
 	}
 	if snap.LastSeq == 0 {
-		return snap.LastHash == ""
+		return snap.LastHash == "" && reflect.DeepEqual(snap.Data, initialData())
 	}
-	return events[snap.LastSeq-1].Hash == snap.LastHash
+	if events[snap.LastSeq-1].Hash != snap.LastHash {
+		return false
+	}
+	_, takeovers := snap.Data["takeovers"].(int64)
+	_, unknown := snap.Data["unknown_events"].(int64)
+	return takeovers && unknown
 }
 
 // applyTail folds events onto the snapshot. The last sequence counts the events folded — the

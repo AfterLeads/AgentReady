@@ -135,13 +135,26 @@ func TestAR_AC_05061_RebuildIdenticalBehindAndAheadRepaired(t *testing.T) {
 }
 
 func TestLoadWithoutEventsYieldsTheZeroSnapshot(t *testing.T) {
-	st, s, _ := newFixture(t)
+	st, s, root := newFixture(t)
 	snap, err := s.Load(st)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if snap.LastSeq != 0 || snap.LastHash != "" || takeovers(snap) != 0 {
 		t.Fatalf("an empty log yields the zero snapshot, got %+v", snap)
+	}
+	// A snapshot of no event whose data an empty log cannot have yielded is rebuilt as well: an
+	// empty log does not make that data true.
+	stale := Snapshot{V: 1, Data: map[string]any{"takeovers": int64(7), "unknown_events": int64(0)}}
+	if err := Save(root, &stale); err != nil {
+		t.Fatal(err)
+	}
+	repaired, err := s.Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repaired.LastSeq != 0 || repaired.LastHash != "" || takeovers(repaired) != 0 {
+		t.Fatalf("data no empty log yields must not survive a load, got %+v", repaired)
 	}
 }
 
@@ -168,20 +181,27 @@ func TestSnapshotCarriesTheChainHead(t *testing.T) {
 	}
 }
 
-// A snapshot is the log's state at its own head only if its last hash is the hash of the event at
-// its last sequence. One that says otherwise — however it got there — is rebuilt, never replayed
-// on top of (AR-REQ-0506).
+// A snapshot is the log's state at its own head only if it is one the projection can have written
+// and its last hash is the hash of the event at its last sequence. One that says otherwise —
+// however it got there — is rebuilt, never replayed on top of (AR-REQ-0506): replaying on top of
+// its data would keep whatever that data says.
 func TestAnIncoherentSnapshotIsRebuiltFromTheLog(t *testing.T) {
 	st, s, root := newFixture(t)
 	seed(t, st, "t1", "t2", "t3")
 	events := logEvents(t, st)
-	third := events[2].Hash
+	second, third := events[1].Hash, events[2].Hash
+	three := map[string]any{"takeovers": int64(3), "unknown_events": int64(0)}
+	seven := map[string]any{"takeovers": int64(7), "unknown_events": int64(0)}
 
 	for name, mixed := range map[string]Snapshot{
-		"the hash of a later event": {V: 1, LastSeq: 1, LastHash: third,
-			Data: map[string]any{"takeovers": int64(3), "unknown_events": int64(0)}},
-		"a negative sequence": {V: 1, LastSeq: -1, LastHash: third,
-			Data: map[string]any{"takeovers": int64(3), "unknown_events": int64(0)}},
+		"the hash of a later event": {V: 1, LastSeq: 1, LastHash: third, Data: three},
+		"a negative sequence":       {V: 1, LastSeq: -1, LastHash: third, Data: three},
+		"another version":           {V: 2, LastSeq: 3, LastHash: third, Data: three},
+		"a hash under no event":     {V: 1, LastSeq: 0, LastHash: third, Data: seven},
+		"data no empty log yields":  {V: 1, LastSeq: 0, LastHash: "", Data: seven},
+		"no data at all":            {V: 1, LastSeq: 2, LastHash: second},
+		"data without the counters": {V: 1, LastSeq: 2, LastHash: second,
+			Data: map[string]any{"initialised": true}},
 	} {
 		if err := Save(root, &mixed); err != nil {
 			t.Fatal(err)
@@ -190,27 +210,12 @@ func TestAnIncoherentSnapshotIsRebuiltFromTheLog(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if repaired.LastSeq != 3 || repaired.LastHash != third {
+		if repaired.V != 1 || repaired.LastSeq != 3 || repaired.LastHash != third {
 			t.Fatalf("%s: the snapshot must be rebuilt to the log's head, got %+v", name, repaired)
 		}
 		if takeovers(repaired) != 3 {
 			t.Fatalf("%s: the log must not be replayed on top of the snapshot, got %v takeovers", name, repaired.Data["takeovers"])
 		}
-	}
-
-	// A snapshot that covers no event carries no hash. Replaying the log on top of its data
-	// would keep whatever that data says: it is rebuilt instead.
-	stale := Snapshot{V: 1, LastSeq: 0, LastHash: third,
-		Data: map[string]any{"takeovers": int64(7), "unknown_events": int64(0)}}
-	if err := Save(root, &stale); err != nil {
-		t.Fatal(err)
-	}
-	repaired, err := s.Load(st)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if repaired.LastSeq != 3 || takeovers(repaired) != 3 {
-		t.Fatalf("a snapshot with a hash but no event must be rebuilt, got %+v", repaired)
 	}
 }
 
