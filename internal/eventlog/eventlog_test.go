@@ -1599,3 +1599,46 @@ func TestAKeylessLineIsNotTheKeyedLineItLooksLike(t *testing.T) {
 		t.Fatalf("the chain must verify, %v", err)
 	}
 }
+
+// A record the lock carried into its next file while a claimed file of the same day still waits
+// is moved once in the pass that takes both: what the first file had is still known when the
+// second is read. It holds for a record with a key of its own and for one without.
+func TestACarriedRecordIsMovedOnceWhenBothFilesWait(t *testing.T) {
+	for name, records := range map[string][2]string{
+		"without a key": {takeoverLine(4242, dayOne), takeoverLine(5151, dayOne.Add(time.Second))},
+		"with keys":     {keyedTakeoverLine(4242, dayOne, "lock.takeover:one"), keyedTakeoverLine(5151, dayOne, "lock.takeover:two")},
+	} {
+		st, root, _ := newStore(t)
+		carried, fresh := records[0], records[1]
+		file := takeoverFile(t, root, dayOne, carried)
+		// What a kill leaves after the claim: the first file waits under its claimed name, nothing
+		// moved yet — and the lock has written its next file of the day to the same path.
+		claimed, _, err := freeNames(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(file, claimed); err != nil {
+			t.Fatal(err)
+		}
+		takeoverFile(t, root, dayOne, carried, fresh)
+		if _, err := st.Append(Event{Type: "task.step.completed", Key: "after"}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		events, _, err := st.ReadAll()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(events) != 3 || events[2].Key != "after" {
+			t.Fatalf("%s: the carried record must be in the log once, got %+v", name, events)
+		}
+		if first, second := events[0].Data["stolen_pid"], events[1].Data["stolen_pid"]; first != json.Number("4242") || second != json.Number("5151") {
+			t.Fatalf("%s: the carried record and the fresh one must both be in the log, in order, got %v and %v", name, first, second)
+		}
+		if err := st.Verify(); err != nil {
+			t.Fatalf("%s: the chain must verify, %v", name, err)
+		}
+		if audit := auditCopies(t, file); len(audit) != 2 {
+			t.Fatalf("%s: each file must keep an audit copy, got %v", name, audit)
+		}
+	}
+}
