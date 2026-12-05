@@ -27,3 +27,11 @@ All notable changes to AgentReady are documented here. The format is based on
 - Repository bootstrap: guardrails (five git hooks and the gated merge), the development tool
   (`tools/dev` with `check`, `test`, `verify`, `gen`) and the CI workflow on Linux, Windows and
   macOS. The `version` command prints the version. (AR-FEAT-0003)
+
+### Fixed
+
+- The test fixtures of the vault and the worklog that commit into a git repository give that
+  repository an identity of its own and read neither the global nor the system git settings, so the
+  test suite needs no git configuration from whoever runs it; and the vault discovery test compares
+  directories rather than path spellings, so a temporary directory reached through a symbolic link
+  passes. (AR-FEAT-0106)
