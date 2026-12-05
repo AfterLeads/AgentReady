@@ -32,6 +32,8 @@ All notable changes to AgentReady are documented here. The format is based on
 
 - The test fixtures of the vault and the worklog that commit into a git repository give that
   repository an identity of its own and read neither the global nor the system git settings, so the
-  test suite needs no git configuration from whoever runs it; and the vault discovery test compares
+  test suite needs no git configuration from whoever runs it; the vault discovery test compares
   directories rather than path spellings, so a temporary directory reached through a symbolic link
-  passes. (AR-FEAT-0106)
+  passes; and the platform package builds the code that can run on one kind of platform only — the
+  Windows process probe and the rename with its retry — for that platform alone, so that each
+  platform's test coverage counts only what can run there. (AR-FEAT-0106)
