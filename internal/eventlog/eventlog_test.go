@@ -419,6 +419,154 @@ func TestATakeoverFileOfAnEarlierDayMigratesIntoThatDay(t *testing.T) {
 	}
 }
 
+// The chain follows the order of the files, so a line never lands before the log's end. Another
+// host can write a takeover file with a clock a day behind while this one already holds chained
+// events of a later day: the takeover joins the last day's segment, keeps its own timestamp, and
+// the chain stays whole. The engine's own clock can be that far behind too (the pre-check's
+// probe): its event joins the same end.
+func TestATakeoverFileOfADayBeforeTheLogsLastDayJoinsTheEndOfTheChain(t *testing.T) {
+	st, root, _ := newStore(t)
+	for _, key := range []string{"a", "b"} {
+		if _, err := st.Append(Event{Type: "task.step.completed", Key: key}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	earlier := dayOne.Add(-24 * time.Hour) // the 28th, a day the log has passed
+	takeoverFile(t, root, earlier, takeoverLine(4242, earlier))
+	st.Clock = fixedClock{time.Date(2026, 11, 28, 23, 59, 0, 0, time.UTC)}
+	c, err := st.Append(Event{Type: "task.step.completed", Key: "c"})
+	if err != nil {
+		t.Fatalf("the append must succeed: %v", err)
+	}
+	if c.Seq != 4 || c.Ts != "2026-11-28T23:59:00.000Z" {
+		t.Fatalf("the event must continue the chain and keep its own time, got %+v", c)
+	}
+	if _, err := os.Stat(segment(root, "28")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("no line may land before the log's end, stat of the earlier day returned %v", err)
+	}
+	if data := readFile(t, segment(root, "29")); strings.Count(data, "\n") != 4 ||
+		!strings.Contains(data, `"type":"lock.takeover"`) {
+		t.Fatalf("the takeover line and the event must join the end of the last day's segment, got %q", data)
+	}
+	events, _, err := st.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := logKeys(t, st); len(got) != 4 || got[1] != "b" || got[3] != "c" {
+		t.Fatalf("the takeover must be chained after the day's events and before the new one, got %v", got)
+	}
+	if moved := events[2]; moved.Ts != earlier.Format(time.RFC3339Nano) {
+		t.Fatalf("the moved line must keep the timestamp the lock wrote, got %q", moved.Ts)
+	}
+	for i, e := range events {
+		if e.Seq != int64(i+1) {
+			t.Fatalf("the chain must number the events in order, got %+v", events)
+		}
+	}
+	if err := st.Verify(); err != nil {
+		t.Fatalf("the chain must verify, %v", err)
+	}
+	// A further write is healthy too: nothing was left behind that only a human could repair.
+	if next, err := st.Append(Event{Type: "task.step.completed", Key: "d"}); err != nil || next.Seq != 5 {
+		t.Fatalf("the next append must continue the chain, got %+v %v", next, err)
+	}
+	if err := st.Verify(); err != nil {
+		t.Fatalf("the chain must verify, %v", err)
+	}
+}
+
+// A clock that went backwards — across midnight, to a day the log already holds — must not put a
+// new event before the log's end: it joins the last day's segment with its own timestamp, and the
+// next day continues as usual.
+func TestAnEventOfADayBeforeTheLogsLastDayJoinsTheLastSegment(t *testing.T) {
+	st, root, _ := newStore(t)
+	for _, key := range []string{"a", "b"} {
+		if _, err := st.Append(Event{Type: "task.step.completed", Key: key}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.Clock = fixedClock{time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)}
+	third, err := st.Append(Event{Type: "task.step.completed", Key: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.Seq != 3 || third.Ts != "2026-11-28T10:00:00.000Z" {
+		t.Fatalf("the event must continue the chain and keep its own time, got %+v", third)
+	}
+	if _, err := os.Stat(segment(root, "28")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("no event may land before the log's end, stat of the earlier day returned %v", err)
+	}
+	if data := readFile(t, segment(root, "29")); strings.Count(data, "\n") != 3 {
+		t.Fatalf("the event must join the last day's segment, got %q", data)
+	}
+	if err := st.Verify(); err != nil {
+		t.Fatalf("the chain must verify, %v", err)
+	}
+	st.Clock = fixedClock{time.Date(2026, 11, 30, 0, 0, 1, 0, time.UTC)}
+	fourth, err := st.Append(Event{Type: "task.step.completed", Key: "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fourth.Seq != 4 || strings.Count(readFile(t, segment(root, "30")), "\n") != 1 {
+		t.Fatalf("the next day must continue the chain, got %+v", fourth)
+	}
+	if err := st.Verify(); err != nil {
+		t.Fatalf("the chain must verify, %v", err)
+	}
+}
+
+// The same holds for a file a crash left claimed: when the next write finishes it, a takeover of
+// a day the log has passed joins the end of the chain, not its own day.
+func TestAClaimedFileOfADayBeforeTheLogsLastDayJoinsTheEndOfTheChain(t *testing.T) {
+	st, root, _ := newStore(t)
+	for _, key := range []string{"a", "b"} {
+		if _, err := st.Append(Event{Type: "task.step.completed", Key: key}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	earlier := dayOne.Add(-24 * time.Hour)
+	line := takeoverLine(4242, earlier)
+	file := takeoverFile(t, root, earlier, line)
+	// What a kill leaves after the claim: the file under its claimed name, nothing moved yet.
+	claimed, audit, err := freeNames(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(file, claimed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Append(Event{Type: "task.step.completed", Key: "c"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(segment(root, "28")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("no line may land before the log's end, stat of the earlier day returned %v", err)
+	}
+	events, _, err := st.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := logKeys(t, st); len(got) != 4 || got[1] != "b" || got[3] != "c" {
+		t.Fatalf("the claimed file's line must join the end of the chain, got %v", got)
+	}
+	if moved := events[2]; moved.Ts != earlier.Format(time.RFC3339Nano) {
+		t.Fatalf("the moved line must keep the timestamp the lock wrote, got %+v", moved)
+	}
+	for i, e := range events {
+		if e.Seq != int64(i+1) {
+			t.Fatalf("the chain must number the events in order, got %+v", events)
+		}
+	}
+	if err := st.Verify(); err != nil {
+		t.Fatalf("the chain must verify, %v", err)
+	}
+	if _, err := os.Stat(claimed); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the claimed file must have taken its audit name, stat returned %v", err)
+	}
+	if _, err := os.Stat(audit); err != nil {
+		t.Fatalf("the audit copy must exist: %v", err)
+	}
+}
+
 // The lock writes every takeover of a day to the same path. A second file there is migrated too,
 // on the next write: its line is neither lost nor a duplicate, and both audit copies are kept.
 func TestASecondTakeoverFileOnTheSameDayMigratesAgainWithoutDuplicates(t *testing.T) {
@@ -738,7 +886,7 @@ func TestTheChainPassLeavesEverythingElseByteForByte(t *testing.T) {
 	path := segment(root, "29")
 	writeFile(t, path, readFile(t, path)+"not json at all\n"+takeoverLine(4242, dayOne)+"\n"+`{"v":1,"seq":9,"ts":"tor`)
 	before := readFile(t, path)
-	if _, _, err := st.chain(); err != nil {
+	if _, _, _, err := st.chain(); err != nil {
 		t.Fatal(err)
 	}
 	after := readFile(t, path)
@@ -761,7 +909,7 @@ func TestTheChainPassLeavesEverythingElseByteForByte(t *testing.T) {
 		t.Fatalf("the log must hold the chained line and still report the torn tail, got %d events repaired=%v %v", len(events), repaired, err)
 	}
 	// Repeating the pass changes nothing more.
-	if _, _, err := st.chain(); err != nil {
+	if _, _, _, err := st.chain(); err != nil {
 		t.Fatal(err)
 	}
 	if readFile(t, path) != after {
@@ -1028,7 +1176,7 @@ func TestALineThatIsNotOneEventIsNotAnEvent(t *testing.T) {
 	path := segment(root, "29")
 	notEvents := []string{`{}`, `null`, `{"v":1,"type":"x"}{"v":1,"type":"y"}`, `{"v":1,"type":"x"} trailing`}
 	writeFile(t, path, readFile(t, path)+strings.Join(notEvents, "\n")+"\n"+takeoverLine(4242, dayOne)+"\n")
-	if _, _, err := st.chain(); err != nil {
+	if _, _, _, err := st.chain(); err != nil {
 		t.Fatal(err)
 	}
 	after := strings.Split(strings.TrimSuffix(readFile(t, path), "\n"), "\n")
