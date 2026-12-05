@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1481,5 +1482,43 @@ func TestAFileNamedLikeAMigrationArtefactIsRefused(t *testing.T) {
 		if got := readFile(t, path); got != content {
 			t.Fatalf("%s must be left as it is, got %q", filepath.Base(path), got)
 		}
+	}
+}
+
+// A special entry of the events tree — a socket here, standing in for a device or a pipe — is
+// refused like a link: it is no plain file, whatever its name. The symbolic-link test needs a
+// right that Windows withholds by default; this one needs none, and decides the same rule there.
+func TestASpecialEntryInTheEventsTreeIsRefused(t *testing.T) {
+	root := t.TempDir() // short: a socket's path may not be long
+	entry := filepath.Join(root, "state", "events", "x.ipc")
+	if err := os.MkdirAll(filepath.Dir(entry), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("unix", entry)
+	if err != nil {
+		t.Skipf("this host does not allow a socket file here: %v", err)
+	}
+	defer func() { // closing the listener removes the socket file with it
+		if err := listener.Close(); err != nil {
+			t.Errorf("close the listener: %v", err)
+		}
+	}()
+	st := &Store{Dir: root, ProjectDir: root, Clock: fixedClock{dayOne}}
+	for call, read := range map[string]func() error{
+		"ReadAll": func() error { _, _, err := st.ReadAll(); return err },
+		"Verify":  st.Verify,
+		"Append":  func() error { _, err := st.Append(Event{Type: "task.step.completed", Key: "k"}); return err },
+	} {
+		err := read()
+		var ce *core.Error
+		if !errors.As(err, &ce) || ce.ExitCode() != core.ExitConfigInvalid {
+			t.Fatalf("%s must refuse the special entry with the invalid-vault code, got %v", call, err)
+		}
+		if !strings.Contains(err.Error(), "x.ipc") {
+			t.Fatalf("%s must name the entry, got %v", call, err)
+		}
+	}
+	if _, err := os.Stat(segment(root, "29")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a refused append must write no segment, stat returned %v", err)
 	}
 }
