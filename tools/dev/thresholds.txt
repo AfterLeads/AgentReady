@@ -8,3 +8,5 @@ github.com/AfterLeads/AgentReady/internal/platform=80
 github.com/AfterLeads/AgentReady/internal/vault=80
 github.com/AfterLeads/AgentReady/internal/config=80
 github.com/AfterLeads/AgentReady/internal/core=80
+github.com/AfterLeads/AgentReady/internal/eventlog=80
+github.com/AfterLeads/AgentReady/internal/state=80

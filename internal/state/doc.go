@@ -1,4 +1,4 @@
-// Package state — reducers, snapshot, queries, the dependency graph and the ready and parallel analysis
-// Layer 2 per blueprint/02-ARCHITECTURE.md §3. Skeleton: delivered in its planned feature; until
-// then it exists only so the boundaries and the architecture test are in place.
+// Package state is layer 2 of the engine (02 §3): the projection reducers over the event log, the
+// snapshot write and load with automatic catch-up and rebuild (03 §5, ADR-005). Only state writes
+// the snapshot; everything here is a pure function of the log except the snapshot write itself.
 package state

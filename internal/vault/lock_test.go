@@ -1,10 +1,12 @@
 package vault
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -175,5 +177,118 @@ func TestAR_AC_05081_StaleLockTakenOverLiveLockExitsSeven(t *testing.T) {
 	}
 	if elapsed < 900*time.Millisecond {
 		t.Fatalf("the bounded wait must actually wait, waited %v", elapsed)
+	}
+}
+
+// fixedRandom stands in for the system's randomness in a test: the same byte every time, so a
+// key made from it can be told from anything else in the line.
+type fixedRandom struct{ fill byte }
+
+func (r fixedRandom) Bytes(n int) []byte {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = r.fill
+	}
+	return b
+}
+
+// takeoverEvent is the lock.takeover line as the lock writes it, read back.
+type takeoverEvent struct {
+	V    int    `json:"v"`
+	Ts   string `json:"ts"`
+	Type string `json:"type"`
+	Data struct {
+		StolenPid  int    `json:"stolen_pid"`
+		StolenHost string `json:"stolen_host"`
+		TakenAt    string `json:"taken_at"`
+	} `json:"data"`
+	Key string `json:"key"`
+}
+
+var takeoverKeyPattern = regexp.MustCompile(`^lock\.takeover:[0-9a-f]{32}$`)
+
+// takeOver writes a lock that names a dead process and takes it over, as the engine does.
+func takeOver(t *testing.T, root string, acquire func(string, int) (*LockHandle, error)) {
+	t.Helper()
+	stale := LockInfo{Pid: deadPid(t), Host: Hostname(),
+		At: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)}
+	if err := platform.AtomicWrite(lockPath(root), marshalLock(stale), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	handle, err := acquire(root, 1)
+	if err != nil {
+		t.Fatalf("the stale lock must be taken over: %v", err)
+	}
+	handle.Release()
+}
+
+// A takeover line carries a key of its own (Q-009): the log moves the line under it, so two
+// takeovers alike in every other field stay two events. The key is the event's name over 128
+// random bits from the injected source - nothing derived from the takeover's fields. The line
+// stays what it was otherwise: no seq, no prev, no hash; the log gives the event its chain.
+func TestATakeoverLineCarriesAKeyOfItsOwn(t *testing.T) {
+	root := newVaultDirs(t)
+	takeOver(t, root, func(root string, wait int) (*LockHandle, error) {
+		return AcquireWith(root, wait, fixedRandom{fill: 0x2a})
+	})
+	lines := eventLines(t, root)
+	if len(lines) != 1 {
+		t.Fatalf("one takeover must record one line, got %v", lines)
+	}
+	var event takeoverEvent
+	if err := json.Unmarshal([]byte(lines[0]), &event); err != nil {
+		t.Fatalf("the line must be one JSON object: %v", err)
+	}
+	if want := "lock.takeover:" + strings.Repeat("2a", 16); event.Key != want {
+		t.Fatalf("the key must come from the injected source, got %q", event.Key)
+	}
+	if event.V != 1 || event.Type != "lock.takeover" || event.Ts == "" ||
+		event.Data.StolenPid == 0 || event.Data.StolenHost != Hostname() || event.Data.TakenAt == "" {
+		t.Fatalf("the line must carry the takeover as before, got %+v", event)
+	}
+	for _, chain := range []string{`"seq"`, `"prev"`, `"hash"`} {
+		if strings.Contains(lines[0], chain) {
+			t.Fatalf("the lock gives its line no %s: the log does\n%s", chain, lines[0])
+		}
+	}
+}
+
+// With the system's own source every takeover gets a key of that shape, and no two share one.
+func TestTakeoverKeysFromTheSystemSourceAreUnique(t *testing.T) {
+	root := newVaultDirs(t)
+	for i := 0; i < 3; i++ {
+		takeOver(t, root, Acquire)
+	}
+	keys := map[string]bool{}
+	for _, line := range eventLines(t, root) {
+		var event takeoverEvent
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatalf("the line must be one JSON object: %v (%s)", err, line)
+		}
+		if !takeoverKeyPattern.MatchString(event.Key) {
+			t.Fatalf("the key must be the event's name over 128 bits in hexadecimal, got %q", event.Key)
+		}
+		if keys[event.Key] {
+			t.Fatalf("two takeovers carry the same key %q", event.Key)
+		}
+		keys[event.Key] = true
+	}
+	if len(keys) != 3 {
+		t.Fatalf("three takeovers must record three keyed lines, got %d: %v", len(keys), eventLines(t, root))
+	}
+}
+
+// No source given is the system's own: the takeover still gets a key of the usual shape.
+func TestATakeoverWithoutAnInjectedSourceUsesTheSystemOne(t *testing.T) {
+	root := newVaultDirs(t)
+	takeOver(t, root, func(root string, wait int) (*LockHandle, error) {
+		return AcquireWith(root, wait, nil)
+	})
+	var event takeoverEvent
+	if err := json.Unmarshal([]byte(eventLines(t, root)[0]), &event); err != nil {
+		t.Fatalf("the line must be one JSON object: %v", err)
+	}
+	if !takeoverKeyPattern.MatchString(event.Key) {
+		t.Fatalf("the key must come from the system's source, got %q", event.Key)
 	}
 }

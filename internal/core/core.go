@@ -1,6 +1,7 @@
 package core
 
 import (
+	"crypto/rand"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -47,6 +48,26 @@ type SystemClock struct{}
 
 // Now returns the current time in UTC.
 func (SystemClock) Now() time.Time { return time.Now().UTC() }
+
+// Random supplies randomness. No other package reads randomness directly (02 §3); tests inject fakes.
+type Random interface {
+	// Bytes returns n bytes nothing outside the source can predict.
+	Bytes(n int) []byte
+}
+
+// SystemRandom is the production source: the operating system's cryptographic generator.
+type SystemRandom struct{}
+
+// Bytes returns n cryptographically secure random bytes — none asked for, none given.
+// crypto/rand.Read fills them entirely or terminates the program; it returns no error to handle.
+func (SystemRandom) Bytes(n int) []byte {
+	if n < 0 {
+		n = 0
+	}
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return b
+}
 
 // Kinds are the identifier kinds of 03 §8, in their canonical order.
 var Kinds = []string{
