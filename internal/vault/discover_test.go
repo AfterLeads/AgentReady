@@ -8,13 +8,16 @@ import (
 )
 
 // handBuiltVault lays out the minimum a discovery needs: a nested repository with the canonical
-// marker files inside a real git repository.
+// marker files inside a real git repository. That repository carries an identity of its own and
+// the fixture's git calls hide the developer's settings, so that a commit in it needs nothing from
+// whoever runs the suite (AR-AC-00082).
 func handBuiltVault(t *testing.T) string {
 	t.Helper()
 	proj := t.TempDir()
-	if out, err := platform.Run(proj, nil, "git", "init", "-q", "-b", "main"); err != nil {
+	if out, err := platform.Run(proj, hermeticGit, "git", "init", "-q", "-b", "main"); err != nil {
 		t.Fatalf("git init: %s", out)
 	}
+	ownIdentity(t, proj)
 	v := filepath.Join(proj, VaultDirName)
 	for _, d := range []string{"state", "state/events"} {
 		if err := platform.MkdirAllUser(filepath.Join(v, d)); err != nil {
@@ -26,7 +29,7 @@ func handBuiltVault(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	if out, err := platform.Run(v, nil, "git", "init", "-q", "-b", "main"); err != nil {
+	if out, err := platform.Run(v, hermeticGit, "git", "init", "-q", "-b", "main"); err != nil {
 		t.Fatalf("git init vault: %s", out)
 	}
 	return proj
@@ -49,11 +52,11 @@ func TestAR_AC_01081_DiscoveryFromWorktreeAndSubdirectory(t *testing.T) {
 	}
 
 	// From a linked worktree the engine resolves the main worktree's vault.
-	if out, err := platform.Run(proj, nil, "git", "commit", "-q", "--allow-empty", "-m", "seed"); err != nil {
+	if out, err := platform.Run(proj, hermeticGit, "git", "commit", "-q", "--allow-empty", "-m", "seed"); err != nil {
 		t.Fatalf("seed commit: %s", out)
 	}
 	wt := filepath.Join(t.TempDir(), "linked")
-	if out, err := platform.Run(proj, nil, "git", "worktree", "add", wt, "-b", "linked"); err != nil {
+	if out, err := platform.Run(proj, hermeticGit, "git", "worktree", "add", wt, "-b", "linked"); err != nil {
 		t.Fatalf("worktree add: %s", out)
 	}
 	got, err = Discover(wt)
