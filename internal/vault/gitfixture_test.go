@@ -59,4 +59,19 @@ func TestAR_AC_00082_FixturesCommitWithoutTheDevelopersIdentity(t *testing.T) {
 		strings.TrimSpace(out) != "AgentReady Test <test@example.invalid>" {
 		t.Fatalf("the commit must carry the fixture's own identity, got %q (%v)", out, err)
 	}
+
+	// A developer's settings reach a commit in other ways than the identity. With signing switched
+	// on globally and nothing to sign with, every commit of a fixture that reads the developer's
+	// configuration fails. The creation fixture seeds a project repository with two commits before
+	// any of its tests begins; it must succeed with those settings in view.
+	signed := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(signed, []byte("[commit]\n\tgpgsign = true\n\tgpgprogram = missing-program\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.ToSlash(signed))
+	if out, err := platform.Run(bare, nil, "git", "config", "--global", "--get", "commit.gpgsign"); err != nil ||
+		strings.TrimSpace(out) != "true" {
+		t.Fatalf("this git must read the signing switch from the given global configuration, got %q (%v)", out, err)
+	}
+	projectRepo(t)
 }
