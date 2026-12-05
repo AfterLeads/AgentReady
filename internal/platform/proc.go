@@ -1,11 +1,8 @@
 package platform
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
-	"runtime"
-	"strings"
 )
 
 // Run starts one child process in dir with env appended to the inherited environment and returns its
@@ -23,20 +20,11 @@ func Run(dir string, env []string, name string, args ...string) (string, error) 
 
 // ProcessAlive reports whether a process with this pid exists on this host. When the probe itself
 // fails the answer is "alive": a lock must never be stolen from a live owner because a probe broke.
+// The probe is chosen when the binary is built: proc_windows.go holds the Windows one, proc_other.go
+// the POSIX one (AR-AC-00083).
 func ProcessAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	if runtime.GOOS == "windows" {
-		out, err := exec.Command("tasklist", "/FI", fmt.Sprintf("PID eq %d", pid), "/NH", "/FO", "CSV").Output()
-		if err != nil {
-			return true // probe failed: assume alive
-		}
-		return strings.Contains(string(out), fmt.Sprintf("\"%d\"", pid))
-	}
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	return p.Signal(stillAlive) == nil
+	return processAlive(pid)
 }
