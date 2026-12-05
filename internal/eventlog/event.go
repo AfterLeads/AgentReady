@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"sort"
 )
 
 // Event is one worklog entry. The agent supplies type, actor, subject, data and the idempotency
@@ -85,7 +84,6 @@ func normalised(m map[string]any) map[string]any {
 			out[k] = v
 		}
 	}
-	_ = sort.Strings // keys are sorted by encoding/json for maps
 	return out
 }
 

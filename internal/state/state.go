@@ -46,7 +46,7 @@ func DefaultReducers() map[string]Reducer {
 			}
 			data["takeovers"] = int64(n + 1)
 			data["last_takeover"] = map[string]any{
-				"stolen_pid": e.Subject["lock"],
+				"stolen_pid": e.Data["stolen_pid"],
 				"at":         e.Ts,
 			}
 		},

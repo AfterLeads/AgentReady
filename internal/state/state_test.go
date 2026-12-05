@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AfterLeads/AgentReady/internal/core"
 	"github.com/AfterLeads/AgentReady/internal/eventlog"
 )
 
@@ -31,7 +30,7 @@ func seed(t *testing.T, st *eventlog.Store, keys ...string) {
 	t.Helper()
 	for _, k := range keys {
 		if _, err := st.Append(eventlog.Event{Type: "lock.takeover", Key: k,
-			Subject: map[string]any{"lock": "vault"}, Data: map[string]any{"stolen_pid": 4242}}); err != nil {
+			Data: map[string]any{"stolen_pid": 4242}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -150,4 +149,58 @@ func TestUnknownEventTypesAreIgnoredButCounted(t *testing.T) {
 	}
 }
 
-var _ = core.ExitLockHeld
+func TestRebuildPersistsTheSameSnapshotAsLoad(t *testing.T) {
+	// `state rebuild` (AR-REQ-0506): the reconstruction from the log alone persists what Load
+	// computed; the function was 0% covered when the round-1 review caught it.
+	st, s, root := newFixture(t)
+	seed(t, st, "t1", "t2")
+	if _, err := s.Load(st); err != nil {
+		t.Fatal(err)
+	}
+	rebuilt, err := s.Rebuild(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rebuilt.LastSeq != 2 || rebuilt.Data["takeovers"] != int64(2) {
+		t.Fatalf("the rebuild must fold the whole log, got %+v", rebuilt)
+	}
+	persisted, err := readSnapshot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted == nil || persisted.LastSeq != rebuilt.LastSeq {
+		t.Fatalf("the rebuild must persist its snapshot, got %+v", persisted)
+	}
+}
+
+func TestInitialisedReducerAndCorruptSnapshotRebuild(t *testing.T) {
+	st, s, root := newFixture(t)
+	if _, err := st.Append(eventlog.Event{Type: "vault.initialised", Key: "init"}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := s.Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Data["initialised"] != true {
+		t.Fatalf("the initialised reducer must set the flag, got %v", snap.Data["initialised"])
+	}
+	// A corrupt snapshot is rebuilt, never trusted (03 §6): garbage in state.json survives a load.
+	if err := os.WriteFile(filepath.Join(root, "state", "state.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repaired, err := s.Load(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repaired.LastSeq != 1 || repaired.Data["initialised"] != true {
+		t.Fatalf("the corrupt snapshot must be rebuilt, got %+v", repaired)
+	}
+}
+
+func TestNormaliseNumbersKeepsNonIntegralValues(t *testing.T) {
+	if got := normaliseNumbers(map[string]any{"ratio": 1.5, "count": 2.0, "nested": map[string]any{"ok": 3.0}}); !reflect.DeepEqual(
+		got, map[string]any{"ratio": 1.5, "count": int64(2), "nested": map[string]any{"ok": int64(3)}}) {
+		t.Fatalf("unexpected normalisation: %+v", got)
+	}
+}

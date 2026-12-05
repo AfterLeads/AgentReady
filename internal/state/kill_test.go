@@ -70,7 +70,7 @@ func TestAR_AC_05111_KillAtEveryFaultPointLeavesAHealthyState(t *testing.T) {
 				t.Fatalf("the next load must succeed after a kill at %s: %v", point, err)
 			}
 			if _, err := st.Append(eventlog.Event{Type: "lock.takeover", Key: "after",
-				Subject: map[string]any{"lock": "vault"}}); err != nil {
+				Data: map[string]any{"stolen_pid": 4242}}); err != nil {
 				t.Fatalf("the next append must succeed after a kill at %s: %v", point, err)
 			}
 			snap, err := s.Load(st)

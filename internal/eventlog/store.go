@@ -16,10 +16,12 @@ import (
 func jsonUnmarshal(line string, e *Event) error { return json.Unmarshal([]byte(line), e) }
 
 // Store is the worklog of one vault: the daily segments under state/events and the chain state.
-// The clock is injected (02 §3); production uses core.SystemClock.
+// The clock is injected (02 §3); production uses core.SystemClock. ProjectDir is the project root
+// whose git position the events record — the vault has its own repository and never reports it.
 type Store struct {
-	Dir   string
-	Clock core.Clock
+	Dir        string
+	ProjectDir string
+	Clock      core.Clock
 }
 
 func (s Store) clock() core.Clock {
@@ -29,24 +31,24 @@ func (s Store) clock() core.Clock {
 	return core.SystemClock{}
 }
 
-// segmentPath is the daily segment of t.
+// segmentPath is the daily segment of t (03 §5.1): state/events/YYYY/MM/DD.jsonl.
 func (s Store) segmentPath(t time.Time) string {
-	day := t.UTC().Format("2006-01-02")
 	return filepath.Join(s.Dir, "state", "events", t.UTC().Format("2006"), t.UTC().Format("01"),
-		t.UTC().Format("02"), day+".jsonl")
+		t.UTC().Format("02")+".jsonl")
 }
 
-// gitPosition captures where the transition happens; outside a repository the fields stay empty.
-func gitPosition(dir string) GitPosition {
-	out, err := platform.Run(dir, nil, "git", "rev-parse", "--abbrev-ref", "HEAD")
+// gitPosition captures where the transition happens — in the PROJECT, never in the vault's own
+// repository; outside a repository the fields stay empty.
+func gitPosition(projectDir string) GitPosition {
+	out, err := platform.Run(projectDir, nil, "git", "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		return GitPosition{Worktree: "main"}
 	}
 	pos := GitPosition{Branch: strings.TrimSpace(out), Worktree: "main"}
-	if head, err := platform.Run(dir, nil, "git", "rev-parse", "HEAD"); err == nil {
+	if head, err := platform.Run(projectDir, nil, "git", "rev-parse", "HEAD"); err == nil {
 		pos.Head = strings.TrimSpace(head)
 	}
-	if status, err := platform.Run(dir, nil, "git", "status", "--porcelain"); err == nil {
+	if status, err := platform.Run(projectDir, nil, "git", "status", "--porcelain"); err == nil {
 		pos.Dirty = strings.TrimSpace(status) != ""
 	}
 	return pos
@@ -119,10 +121,12 @@ func (s Store) tail() (int64, string, []string, error) {
 
 // Append adds one event to the log: the engine produces seq, ts, git position, prev and hash
 // (GR-21). A key already present replays the original event with nothing appended (AR-REQ-0413).
-// A torn final line is repaired before the append; legacy lines without a chain are re-chained.
+// A torn final line is repaired before the append; legacy lines without a chain (the Q-006 takeover
+// events) are re-chained in place; non-integral numbers are refused (03 §5.1); the first event's
+// prev is the 64 zeros of 03 §7.
 func (s Store) Append(e Event) (Event, error) {
 	if e.Type == "" {
-		return Event{}, &core.Error{Code: 3, Op: "append event", Msg: "the event type is empty"}
+		return Event{}, &core.Error{Code: core.ExitConfigInvalid, Op: "append event", Msg: "the event type is empty"}
 	}
 	if existing, ok, err := s.findByKey(e.Key); err != nil {
 		return Event{}, err
@@ -139,14 +143,24 @@ func (s Store) Append(e Event) (Event, error) {
 	if err := s.repairTail(segment); err != nil {
 		return Event{}, err
 	}
+	seq, prev, err = s.rechain(segment, seq, prev)
+	if err != nil {
+		return Event{}, err
+	}
 
 	platform.Fault("eventlog.append", "before")
 	e.V = 1
 	e.Seq = seq + 1
 	e.Ts = now.Format("2006-01-02T15:04:05.000Z")
-	e.Git = gitPosition(s.Dir)
+	e.Git = gitPosition(s.ProjectDir)
+	if prev == "" {
+		prev = strings.Repeat("0", 64) // the first event's prev is the 64 zeros (03 §7)
+	}
 	e.Prev = prev
 	m := e.withoutHash()
+	if err := rejectFloatingPoint(m); err != nil {
+		return Event{}, err
+	}
 	hash, err := hashOf(m)
 	if err != nil {
 		return Event{}, err
@@ -198,6 +212,83 @@ func (s Store) repairTail(segment string) error {
 		kept += "\n"
 	}
 	return platform.AtomicWritePoint("eventlog.repair.tail", segment, []byte(kept), 0o600)
+}
+
+// rechain gives the segment's legacy lines (written without a chain before eventlog existed, Q-006)
+// their sequence, prev and hash in place, continuing from the chain head the caller passes, and
+// returns the segment's tail after the rewrite.
+func (s Store) rechain(segment string, seq int64, prev string) (int64, string, error) {
+	data, err := os.ReadFile(segment)
+	if os.IsNotExist(err) {
+		return seq, prev, nil
+	}
+	if err != nil {
+		return seq, prev, err
+	}
+	var out []string
+	changed := false
+	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var e Event
+		if err := jsonUnmarshal(line, &e); err != nil {
+			continue // torn remnants: the repair handled the tail
+		}
+		if e.Hash == "" {
+			e.V = 1
+			e.Seq = seq + 1
+			if prev == "" {
+				prev = strings.Repeat("0", 64) // the first event's prev is the 64 zeros (03 section 7)
+			}
+			e.Prev = prev
+			h, herr := hashOf(e.withoutHash())
+			if herr != nil {
+				return seq, prev, herr
+			}
+			e.Hash = h
+			nb, merr := json.Marshal(e)
+			if merr != nil {
+				return seq, prev, merr
+			}
+			line = string(nb)
+			changed = true
+		}
+		seq, prev = e.Seq, e.Hash
+		out = append(out, line)
+	}
+	if changed {
+		content := strings.Join(out, "\n") + "\n"
+		if err := platform.AtomicWritePoint("eventlog.rechain", segment, []byte(content), 0o600); err != nil {
+			return seq, prev, err
+		}
+	}
+	return seq, prev, nil
+}
+
+// rejectFloatingPoint refuses non-integral numbers anywhere in the event — the log carries integers
+// or strings, never floating-point values (03 §5.1).
+func rejectFloatingPoint(v any) error {
+	switch value := v.(type) {
+	case float64:
+		if value != float64(int64(value)) {
+			return &core.Error{Code: core.ExitConfigInvalid, Op: "append event",
+				Msg: fmt.Sprintf("the number %v is not an integer (03 §5.1: no floating-point values)", value)}
+		}
+	case map[string]any:
+		for _, item := range value {
+			if err := rejectFloatingPoint(item); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, item := range value {
+			if err := rejectFloatingPoint(item); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // findByKey scans the segments for an idempotency key and returns the original event.
