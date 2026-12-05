@@ -37,8 +37,13 @@ func TestAR_AC_00084_AStaleLockWhoseClaimPathIsTakenIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// One second of wait: the blocked claim is retried until the bound has passed.
+	// One second of wait: the blocked claim is retried until the bound has passed. The refusal must
+	// not come before the bound — one that gives up at the first failed claim has not waited.
+	started := time.Now()
 	handle, err := Acquire(root, 1)
+	if elapsed := time.Since(started); elapsed < 900*time.Millisecond {
+		t.Fatalf("the claim must be retried until the wait bound has passed; refused after %v", elapsed)
+	}
 	var vErr *Error
 	if handle != nil || !errors.As(err, &vErr) || vErr.Code != core.ExitLockHeld {
 		t.Fatalf("a stale lock that cannot be claimed must be refused with exit 7, got %v, %v", handle, err)
