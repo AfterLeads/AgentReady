@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -20,23 +21,15 @@ func TestAR_AC_00083_ThePlatformIsChosenWhenTheBinaryIsBuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 	onWindows := build.Default.GOOS == "windows"
+	fset := token.NewFileSet()
 	for _, f := range pkg.GoFiles { // the package's own files; a test may branch on the platform
-		file, err := parser.ParseFile(token.NewFileSet(), f, nil, 0)
+		file, err := parser.ParseFile(fset, f, nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			cmp, ok := n.(*ast.BinaryExpr)
-			if !ok || (cmp.Op != token.EQL && cmp.Op != token.NEQ) {
-				return true
-			}
-			for _, side := range []ast.Expr{cmp.X, cmp.Y} {
-				if isRuntimeGOOS(side) {
-					t.Errorf("%s: the operating system is compared at run time; code for one platform alone belongs in a file built only there", f)
-				}
-			}
-			return true
-		})
+		for _, line := range runtimeGOOSLines(file, fset) {
+			t.Errorf("%s:%d: the operating system is read at run time; code for one platform alone belongs in a file built only there", f, line)
+		}
 	}
 	built := make(map[string]bool)
 	for _, f := range append(append([]string{}, pkg.GoFiles...), pkg.TestGoFiles...) {
@@ -59,13 +52,40 @@ func TestAR_AC_00083_ThePlatformIsChosenWhenTheBinaryIsBuilt(t *testing.T) {
 	}
 }
 
-func isRuntimeGOOS(e ast.Expr) bool {
-	sel, ok := e.(*ast.SelectorExpr)
-	if !ok {
-		return false
+// runtimeGOOSLines returns the lines on which file refers to runtime.GOOS: through the import of
+// "runtime", under its own name or under an alias, or through a dot import. Every reference counts.
+// A comparison and a switch both choose the platform at run time, and a scan that knows only the
+// forms its author thought of is passed by the next one; a value kept for later is read all the same.
+func runtimeGOOSLines(file *ast.File, fset *token.FileSet) []int {
+	name, dot := "", false
+	for _, imp := range file.Imports {
+		if strings.Trim(imp.Path.Value, `"`) != "runtime" {
+			continue
+		}
+		switch {
+		case imp.Name == nil:
+			name = "runtime"
+		case imp.Name.Name == ".":
+			dot = true
+		case imp.Name.Name != "_":
+			name = imp.Name.Name
+		}
 	}
-	x, ok := sel.X.(*ast.Ident)
-	return ok && x.Name == "runtime" && sel.Sel.Name == "GOOS"
+	var lines []int
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch e := n.(type) {
+		case *ast.SelectorExpr:
+			if x, ok := e.X.(*ast.Ident); ok && name != "" && x.Name == name && e.Sel.Name == "GOOS" {
+				lines = append(lines, fset.Position(e.Pos()).Line)
+			}
+		case *ast.Ident:
+			if dot && e.Name == "GOOS" {
+				lines = append(lines, fset.Position(e.Pos()).Line)
+			}
+		}
+		return true
+	})
+	return lines
 }
 
 // A file name without a directory is written in the working directory.
