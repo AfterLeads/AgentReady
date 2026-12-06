@@ -47,7 +47,8 @@ func lockPath(root string) string { return filepath.Join(root, "state", "lock") 
 // claimPath is where a takeover moves the record it displaces, until the claim is removed.
 func claimPath(root string) string { return lockPath(root) + fmt.Sprintf(".taken-%d", os.Getpid()) }
 
-// processAlive is the verdict on a holder's process; a test holds its answer back.
+// processAlive is the verdict on a holder's process; a test replaces it to hold an answer back or
+// to force one.
 var processAlive = platform.ProcessAlive
 
 // Hostname returns this machine's host name for lock contents.
