@@ -35,17 +35,17 @@ func TestAR_AC_00083_ThePlatformIsChosenWhenTheBinaryIsBuilt(t *testing.T) {
 	for _, f := range append(append([]string{}, pkg.GoFiles...), pkg.TestGoFiles...) {
 		built[f] = true
 	}
-	for _, f := range []string{"proc_windows.go", "rename_windows.go", "rename_windows_test.go"} {
+	for _, f := range []string{"proc_windows.go", "rename_windows.go", "rename_windows_test.go", "lockrecord_windows.go", "lockrecord_windows_test.go"} {
 		if built[f] != onWindows {
 			t.Errorf("%s is built on %s: %t", f, build.Default.GOOS, built[f])
 		}
 	}
-	for _, f := range []string{"proc_other.go", "rename_other.go"} {
+	for _, f := range []string{"proc_other.go", "rename_other.go", "lockrecord_unix.go", "lockrecord_unix_test.go"} {
 		if built[f] == onWindows {
 			t.Errorf("%s is built on %s: %t", f, build.Default.GOOS, built[f])
 		}
 	}
-	for _, f := range []string{"write.go", "proc.go"} {
+	for _, f := range []string{"write.go", "proc.go", "lockrecord.go"} {
 		if !built[f] {
 			t.Errorf("%s must be built on every platform; on %s it is not", f, build.Default.GOOS)
 		}

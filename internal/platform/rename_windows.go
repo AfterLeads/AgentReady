@@ -27,7 +27,8 @@ func renameDurable(tmpName, path string) error {
 	}
 }
 
-// isSharingViolation reports whether err is the Windows error of a rename blocked by an open handle.
+// isSharingViolation reports whether err is the Windows error of a rename or a removal blocked by
+// an open handle.
 func isSharingViolation(err error) bool {
 	if err == nil {
 		return false
