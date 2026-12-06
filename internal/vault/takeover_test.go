@@ -4,7 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -174,6 +177,87 @@ func TestATicketLeftBehindDoesNotBlockTheTakeover(t *testing.T) {
 	}
 	if lines := eventLines(t, root); len(lines) != 1 {
 		t.Fatalf("the takeover must record one event, got %v", lines)
+	}
+}
+
+// TestTakeoverFaultChild is the child of the kill test: one taker of a stale lock, killed at the
+// fault point the environment names. It runs only as a child process.
+func TestTakeoverFaultChild(t *testing.T) {
+	if os.Getenv("AR_TAKEOVER_FAULT_TEST") != "1" {
+		t.Skip("child process only")
+	}
+	handle, err := Acquire(os.Getenv("AR_TAKEOVER_FAULT_ROOT"), 10)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "acquire:", err)
+		os.Exit(3)
+	}
+	handle.Release()
+	os.Exit(0)
+}
+
+// runTakeoverChild runs one taker of the stale lock in root as a child process and lets it die at
+// the fault point.
+func runTakeoverChild(t *testing.T, root, point string) error {
+	t.Helper()
+	exe := os.Args[0]
+	if runtime.GOOS == "windows" && !strings.HasSuffix(exe, ".exe") {
+		exe += ".exe"
+	}
+	cmd := exec.Command(exe, "-test.run", "^TestTakeoverFaultChild$")
+	cmd.Env = append(os.Environ(), "AR_TAKEOVER_FAULT_TEST=1", "AR_TAKEOVER_FAULT_ROOT="+root,
+		platform.FaultEnv+"="+point)
+	return cmd.Run()
+}
+
+var ticketTokenPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// A taker can be killed at its ticket, before and after the write (02 §5: a point before and after
+// every durable write). Whatever the killed taker leaves behind does not block the next one.
+func TestATakerKilledAtItsTicketDoesNotBlockTheNextOne(t *testing.T) {
+	for _, left := range []struct {
+		point  string
+		ticket bool
+	}{
+		{"vault.lock.taking.before", false},
+		{"vault.lock.taking.after", true},
+	} {
+		t.Run(left.point, func(t *testing.T) {
+			root := newVaultDirs(t)
+			staleLockFile(t, root)
+			before, err := os.ReadFile(lockPath(root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = runTakeoverChild(t, root, left.point)
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 9 {
+				t.Fatalf("the taker must die at %s (exit 9), got %v", left.point, err)
+			}
+			if after, _ := os.ReadFile(lockPath(root)); string(after) != string(before) {
+				t.Fatalf("the stale lock must be left as it was, %q", after)
+			}
+			data, err := os.ReadFile(ticketPath(root))
+			if left.ticket {
+				if err != nil || !ticketTokenPattern.MatchString(string(data)) {
+					t.Fatalf("a taker killed after the write must leave its ticket, %q %v", data, err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatalf("a taker killed before the write must leave no ticket, %q %v", data, err)
+			}
+
+			// The next taker succeeds: at once, or once the ticket left behind has grown old.
+			handle, err := Acquire(root, 10)
+			if err != nil {
+				t.Fatalf("the next taker must take the stale lock over after a kill at %s: %v", left.point, err)
+			}
+			defer handle.Release()
+			if _, err := os.Stat(ticketPath(root)); !os.IsNotExist(err) {
+				t.Fatalf("no ticket may be left, %v", err)
+			}
+			if lines := eventLines(t, root); len(lines) != 1 {
+				t.Fatalf("only the next taker's takeover may be recorded, got %v", lines)
+			}
+		})
 	}
 }
 

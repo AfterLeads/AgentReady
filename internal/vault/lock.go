@@ -226,6 +226,8 @@ func claimUnderTicket(root string, holder *LockInfo, token string) claimOutcome 
 // next attempt of this taker takes the ticket.
 func takeTicket(root string, random core.Random) string {
 	path := ticketPath(root)
+	// The ticket is a durable write and carries its own fault point (02 §5), as the lock does.
+	platform.Fault("vault.lock.taking", "before")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err == nil {
 		token := hex.EncodeToString(random.Bytes(16))
@@ -238,6 +240,7 @@ func takeTicket(root string, random core.Random) string {
 			_ = os.Remove(path)
 			return ""
 		}
+		platform.Fault("vault.lock.taking", "after")
 		return token
 	}
 	if !os.IsExist(err) {
