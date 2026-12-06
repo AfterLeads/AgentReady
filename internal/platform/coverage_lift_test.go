@@ -34,12 +34,6 @@ func TestProcessAliveRejectsNonPositivePids(t *testing.T) {
 	}
 }
 
-func TestIsSharingViolationOnNil(t *testing.T) {
-	if isSharingViolation(nil) {
-		t.Fatal("nil is not a sharing violation")
-	}
-}
-
 func TestAtomicWriteFailsWhenTheParentIsAFile(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "blocker")
 	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
