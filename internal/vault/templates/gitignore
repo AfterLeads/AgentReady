@@ -1,5 +1,4 @@
 state/lock
-state/lock.taking
 state/lock.taken-*
 state/merge.lock
 state/cache/

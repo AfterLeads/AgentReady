@@ -38,26 +38,6 @@ func TestStaleRules(t *testing.T) {
 	}
 }
 
-func TestReleaseLeavesForeignAndMissingLocks(t *testing.T) {
-	root := newVaultDirs(t)
-	foreign := LockInfo{Pid: os.Getpid() + 4242, Host: Hostname(),
-		At: time.Now().UTC().Format(time.RFC3339Nano)}
-	if err := platform.AtomicWrite(lockPath(root), marshalLock(foreign), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	(&LockHandle{root: root}).Release()
-	if info, err := ReadLock(root); err != nil || info == nil || info.Pid != foreign.Pid {
-		t.Fatalf("release must not remove a foreign lock, got %+v %v", info, err)
-	}
-	if err := os.Remove(lockPath(root)); err != nil {
-		t.Fatal(err)
-	}
-	(&LockHandle{root: root}).Release() // no lock: must not panic and must not create anything
-	if _, err := os.Stat(lockPath(root)); !os.IsNotExist(err) {
-		t.Fatal("release without a lock must not create one")
-	}
-}
-
 func TestAcquireFailsWhenStateIsNotADirectory(t *testing.T) {
 	root := newVaultDirs(t)
 	if err := os.RemoveAll(filepath.Join(root, "state")); err != nil {

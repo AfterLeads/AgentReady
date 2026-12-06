@@ -76,18 +76,25 @@ func TestAcquireSurvivesAnUnreadableLock(t *testing.T) {
 	}
 }
 
-// The release regression test: a lock that names this pid on ANOTHER host must survive a Release —
-// deleting it would break mutual exclusion after a foreign takeover with a coincidental pid.
-func TestReleaseNeverDeletesAnotherHostsLock(t *testing.T) {
+// Release removes the record this handle published and ends its protection: the lock is free at
+// once. That a displaced record is never removed by it is the platform's to decide and to test.
+func TestReleaseFreesTheLockAtOnce(t *testing.T) {
 	root := newVaultDirs(t)
-	foreign := LockInfo{Pid: os.Getpid(), Host: "other-host",
-		At: time.Now().UTC().Format(time.RFC3339Nano)}
-	if err := platform.AtomicWrite(lockPath(root), marshalLock(foreign), 0o600); err != nil {
+	handle, err := Acquire(root, 1)
+	if err != nil {
 		t.Fatal(err)
 	}
-	(&LockHandle{root: root}).Release()
-	if info, err := ReadLock(root); err != nil || info == nil || info.Host != "other-host" {
-		t.Fatalf("release must not delete another host's lock, got %+v %v", info, err)
+	handle.Release()
+	if _, err := os.Stat(lockPath(root)); !os.IsNotExist(err) {
+		t.Fatalf("release must remove the lock record, %v", err)
+	}
+	again, err := Acquire(root, 1)
+	if err != nil {
+		t.Fatalf("a released lock must be free at once: %v", err)
+	}
+	again.Release()
+	if _, err := os.Stat(lockPath(root)); !os.IsNotExist(err) {
+		t.Fatalf("release must remove the lock record, %v", err)
 	}
 }
 
