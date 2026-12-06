@@ -96,8 +96,9 @@ func TestAR_AC_05083_ALateVerdictClaimsNoLiveLock(t *testing.T) {
 }
 
 // AR-AC-05083, from the other side: the verdict does not decide, the operating system does. Every
-// holder is judged dead here, and still nobody takes the lock of a live holder. The claim is one
-// operation of the operating system, and nothing lies inside it that a pause could stretch.
+// holder is judged dead here, and still nobody takes the lock of a live holder: the system refuses
+// the claim of a record that a holder keeps open (Windows) or keeps under its file lock (Linux and
+// macOS), whatever a taker believes and however long it is stopped on the way.
 func TestAR_AC_05083_AWrongVerdictTakesNoHeldLock(t *testing.T) {
 	root := newVaultDirs(t)
 	judgeEveryHolderDead(t)
@@ -295,9 +296,9 @@ func runTakeoverChild(t *testing.T, root, point string) error {
 	return cmd.Run()
 }
 
-// A taker can be killed at its claim, before and after the record is moved aside (02 §5: a point
-// before and after every durable change). Whatever the killed taker left behind does not block the
-// next one.
+// A taker can be killed at its claim, before and after the record is moved aside (02 §5: a fault
+// point before and after every durable write, and the claim moves the record). Whatever the killed
+// taker left behind does not block the next one.
 func TestATakerKilledAtItsClaimDoesNotBlockTheNextOne(t *testing.T) {
 	for _, left := range []struct {
 		point   string

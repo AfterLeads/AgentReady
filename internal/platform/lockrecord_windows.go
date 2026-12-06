@@ -4,7 +4,7 @@ package platform
 
 import "os"
 
-// publishLockRecord creates the record exclusively and keeps it open. In Windows a file that is
+// publishLockRecord creates the record exclusively and keeps it open. On Windows a file that is
 // open cannot be deleted or renamed by any other handle, in this process or in another, until
 // every handle is closed: the record is protected from the moment it exists, and the system ends
 // the protection when the holder releases or dies.

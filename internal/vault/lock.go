@@ -112,7 +112,8 @@ func AcquireWith(root string, waitSeconds int, random core.Random) (*LockHandle,
 			// 3. Stale by the verdict: claim the record that was judged, and only that one. The
 			// claim itself asks the operating system whether a live holder protects the record, so
 			// a verdict that came back late — or a taker stopped on the way — never takes a lock
-			// anybody holds. A claim is a durable change and carries its own fault point (02 §5).
+			// anybody holds. Like every durable write (02 §5), the claim — it moves the record —
+			// carries a fault point before and after.
 			outcome, err := claimStale(root, holder, random)
 			if err != nil {
 				return nil, err // the takeover could not be recorded
