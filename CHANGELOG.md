@@ -37,3 +37,8 @@ All notable changes to AgentReady are documented here. The format is based on
   passes; and the platform package builds the code that can run on one kind of platform only — the
   Windows process probe and the rename with its retry — for that platform alone, so that each
   platform's test coverage counts only what can run there. (AR-FEAT-0106)
+- The takeover of a stale vault lock claims only the record that was judged stale. A taker holds a
+  short-lived ticket while it looks at the lock once more, so a verdict that comes back late no
+  longer removes a lock another process has just taken over and holds — two processes could hold the
+  vault lock at once. A ticket left behind by a process that died is removed by its age, and the
+  vault's ignore list names the ticket and the claim file of a takeover. (AR-FEAT-0106)
