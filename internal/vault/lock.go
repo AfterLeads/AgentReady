@@ -44,6 +44,13 @@ func marshalLock(info LockInfo) []byte {
 
 func lockPath(root string) string { return filepath.Join(root, "state", "lock") }
 
+// claimPath is where a takeover moves the record it displaces, until the claim is removed.
+func claimPath(root string) string { return lockPath(root) + fmt.Sprintf(".taken-%d", os.Getpid()) }
+
+// processAlive is the verdict on a holder's process; a test replaces it to hold an answer back or
+// to force one.
+var processAlive = platform.ProcessAlive
+
 // Hostname returns this machine's host name for lock contents.
 func Hostname() string {
 	h, err := os.Hostname()
@@ -69,9 +76,10 @@ func ReadLock(root string) (*LockInfo, error) {
 	return &info, nil
 }
 
-// Acquire takes the vault lock (02 §5): exclusive-create of state/lock. A stale lock — a dead
-// process on this host, or a foreign-host lock older than the wait bound — is taken over with a
-// lock.takeover event; a live lock is waited for up to waitSeconds and then refused with exit 7.
+// Acquire takes the vault lock (02 §5): a lock record is published exclusively and the operating
+// system protects it while this process lives. A stale lock — a dead process on this host, or a
+// foreign-host lock older than the wait bound — is taken over with a lock.takeover event; a live
+// lock is waited for up to waitSeconds and then refused with exit 7.
 func Acquire(root string, waitSeconds int) (*LockHandle, error) {
 	return AcquireWith(root, waitSeconds, core.SystemRandom{})
 }
@@ -83,22 +91,16 @@ func AcquireWith(root string, waitSeconds int, random core.Random) (*LockHandle,
 		random = core.SystemRandom{}
 	}
 	deadline := time.Now().Add(time.Duration(waitSeconds) * time.Second)
-	ours := LockInfo{Pid: os.Getpid(), Host: Hostname(), At: time.Now().UTC().Format(time.RFC3339Nano)}
+	ours := marshalLock(LockInfo{Pid: os.Getpid(), Host: Hostname(), At: time.Now().UTC().Format(time.RFC3339Nano)})
 	for {
-		// 1. The happy path: the exclusive create. It is a durable write and carries its own fault
-		// point (02 §5); the clock and error-type sequencing defaults are recorded in Q-006.
+		// 1. The happy path: the record is published exclusively, and nothing is written into it
+		// before it is protected. It is a durable write and carries its own fault point (02 §5);
+		// the clock and error-type sequencing defaults are recorded in Q-006.
 		platform.Fault("vault.lock.create", "before")
-		f, err := os.OpenFile(lockPath(root), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		record, err := platform.PublishLockRecord(lockPath(root), ours)
 		if err == nil {
-			if _, err = f.Write(marshalLock(ours)); err != nil {
-				_ = f.Close()
-				return nil, err
-			}
-			if err = f.Close(); err != nil {
-				return nil, err
-			}
 			platform.Fault("vault.lock.create", "after")
-			return &LockHandle{root: root}, nil
+			return &LockHandle{record: record}, nil
 		}
 		if !os.IsExist(err) {
 			return nil, err
@@ -108,28 +110,37 @@ func AcquireWith(root string, waitSeconds int, random core.Random) (*LockHandle,
 		if err != nil || holder == nil {
 			// unreadable or vanished between the attempts: retry on the next tick
 		} else if stale(holder, waitSeconds) {
-			// 3. Stale: claim it atomically by renaming it aside — only one concurrent taker's
-			// rename can succeed; a rename that hits a recreated or open file sends us back to the
-			// wait. Record the event, remove the claim, and race the exclusive create
-			// (fault point: vault.lock.create).
-			claim := lockPath(root) + fmt.Sprintf(".taken-%d", os.Getpid())
-			if err := os.Rename(lockPath(root), claim); err != nil {
+			// 3. Stale by the verdict: claim the record that was judged, and only that one. The
+			// claim itself asks the operating system whether a live holder protects the record, so
+			// a verdict that came back late — or a taker stopped on the way — never takes a lock
+			// anybody holds. Like every durable write (02 §5), the claim — it moves the record —
+			// carries a fault point before and after.
+			outcome, err := claimStale(root, holder, random)
+			if err != nil {
+				return nil, err // the takeover could not be recorded
+			}
+			switch outcome {
+			case claimTaken, claimVanished:
+				continue // race the exclusive create (fault point: vault.lock.create)
+			case claimChanged:
+				// The path holds another record than the one judged: the verdict is void. The next
+				// tick judges the holder found now, and the wait still ends with the bound.
+				if actual, err := ReadLock(root); err == nil && actual != nil {
+					holder = actual
+				} else {
+					continue // gone or unreadable: the next tick publishes, or names the fact
+				}
+			case claimHeld:
+				// A live holder protects the lock: the verdict was late or wrong. Name that holder.
+				if actual, err := ReadLock(root); err == nil && actual != nil {
+					holder = actual
+				}
+			default: // claimFailed
 				if time.Now().After(deadline) {
 					return nil, &Error{Code: core.ExitLockHeld, Op: "acquire the vault lock",
 						Msg: fmt.Sprintf("the stale lock could not be claimed (waited %d s)", waitSeconds)}
 				}
-				time.Sleep(250 * time.Millisecond)
-				continue
 			}
-			if err := appendTakeoverEvent(root, holder, random); err != nil {
-				_ = os.Remove(claim)
-				return nil, err
-			}
-			if err := os.Remove(claim); err != nil && !os.IsNotExist(err) {
-				// best effort: the claim file is ours and closed; a leftover cannot block anyone
-				_ = os.Remove(claim)
-			}
-			continue
 		}
 		// 4. Live: wait out the bound, then refuse with exit 7. An unreadable holder (corrupt or
 		// vanishing lock) must never be dereferenced — the refusal names the fact instead.
@@ -145,12 +156,54 @@ func AcquireWith(root string, waitSeconds int, random core.Random) (*LockHandle,
 	}
 }
 
+// claimOutcome is what a taker found when it set out to claim the stale record it had judged.
+type claimOutcome int
+
+const (
+	claimTaken    claimOutcome = iota // the record was claimed and its takeover recorded
+	claimHeld                         // a live holder protects the lock: the verdict was late or wrong
+	claimVanished                     // the record is gone: the next tick tries the create
+	claimChanged                      // the path holds another record now: the next tick judges that one
+	claimFailed                       // the record is there but could not be claimed, or its takeover not recorded
+)
+
+// claimStale claims the stale record the taker judged, and nothing else. The verdict on the record
+// took time, and in that time the lock may have changed hands: so the taker looks once more and
+// claims only the record it judged. Then the operating system decides — the claim succeeds only
+// when no live holder protects the record — and nothing a taker believes, or any pause on its way,
+// makes a difference. The takeover event is recorded and the claim removed.
+func claimStale(root string, judged *LockInfo, random core.Random) (claimOutcome, error) {
+	current, err := ReadLock(root)
+	if err != nil || current == nil || *current != *judged {
+		return claimChanged, nil // not the record that was judged: it is not this taker's to take
+	}
+	claim := claimPath(root)
+	platform.Fault("vault.lock.claim", "before")
+	taken, held, err := platform.ClaimLockRecord(lockPath(root), claim)
+	if err != nil {
+		return claimFailed, nil // the record is there but could not be moved: the taker waits and tries again
+	}
+	if !taken {
+		if held {
+			return claimHeld, nil
+		}
+		return claimVanished, nil
+	}
+	platform.Fault("vault.lock.claim", "after")
+	if err := appendTakeoverEvent(root, judged, random); err != nil {
+		_ = os.Remove(claim)
+		return claimFailed, err
+	}
+	_ = os.Remove(claim) // best effort: a claim file left behind cannot block anyone
+	return claimTaken, nil
+}
+
 // stale reports whether the holder is dead on this host, or foreign and older than the wait bound
 // (02 §5: "dead process on the same host, or older than the configured maximum on another host";
 // the configured maximum is the lock wait bound until config delivers a dedicated key).
 func stale(holder *LockInfo, waitSeconds int) bool {
 	if holder.Host == Hostname() {
-		return !platform.ProcessAlive(holder.Pid)
+		return !processAlive(holder.Pid)
 	}
 	at, err := time.Parse(time.RFC3339Nano, holder.At)
 	if err != nil {
@@ -200,17 +253,13 @@ func takeoverKey(random core.Random) string {
 	return "lock.takeover:" + hex.EncodeToString(random.Bytes(16))
 }
 
-// LockHandle owns an acquired lock; Release removes the lock file.
+// LockHandle owns an acquired lock; Release removes the lock record.
 type LockHandle struct {
-	root string
+	record *platform.LockRecord
 }
 
-// Release removes the lock file if it still names this process on this host (a foreign takeover with
-// a coincidental pid must never delete another host's live lock).
+// Release removes the lock record this handle published and ends its protection. A record that was
+// displaced by another holder is never removed: it is not this handle's.
 func (h *LockHandle) Release() {
-	info, err := ReadLock(h.root)
-	if err != nil || info == nil || info.Pid != os.Getpid() || info.Host != Hostname() {
-		return // the lock was taken over or already released
-	}
-	_ = os.Remove(lockPath(h.root))
+	_ = h.record.Release()
 }

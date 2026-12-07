@@ -27,3 +27,19 @@ All notable changes to AgentReady are documented here. The format is based on
 - Repository bootstrap: guardrails (five git hooks and the gated merge), the development tool
   (`tools/dev` with `check`, `test`, `verify`, `gen`) and the CI workflow on Linux, Windows and
   macOS. The `version` command prints the version. (AR-FEAT-0003)
+
+### Fixed
+
+- The test fixtures of the vault and the worklog that commit into a git repository give that
+  repository an identity of its own and read neither the global nor the system git settings, so the
+  test suite needs no git configuration from whoever runs it; the vault discovery test compares
+  directories rather than path spellings, so a temporary directory reached through a symbolic link
+  passes; and the platform package builds the code that can run on one kind of platform only — the
+  Windows process probe and the rename with its retry — for that platform alone, so that each
+  platform's test coverage counts only what can run there. (AR-FEAT-0106)
+- The vault lock is protected by the operating system while its holder lives, and the takeover of
+  a stale lock succeeds only when the operating system confirms that no live holder protects the
+  record. A verdict that comes back late — or is wrong — no longer removes a lock another process
+  has just taken over and holds, however long a process is stopped on the way: two processes could
+  hold the vault lock at once. The vault's ignore list names the claim file a takeover leaves
+  behind. (AR-FEAT-0106)

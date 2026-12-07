@@ -1,13 +1,9 @@
 package platform
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
-	"time"
 )
 
 // FaultEnv is the environment variable that makes a fault point kill the process in tests
@@ -63,34 +59,10 @@ func AtomicWritePoint(point, path string, data []byte, perm os.FileMode) error {
 	if err = os.Chmod(tmpName, perm); err != nil {
 		return fmt.Errorf("atomic write %s: %w", path, err)
 	}
-	retries := 1
-	if runtime.GOOS == "windows" {
-		retries = 10 // MoveFileEx fails with a sharing violation while the target is open
-	}
-	for attempt := 0; ; attempt++ {
-		err = os.Rename(tmpName, path)
-		if err == nil {
-			break
-		}
-		if attempt+1 >= retries || !isSharingViolation(err) {
-			return fmt.Errorf("atomic write %s: %w", path, err)
-		}
-		time.Sleep(50 * time.Millisecond)
+	if err = renameDurable(tmpName, path); err != nil {
+		return fmt.Errorf("atomic write %s: %w", path, err)
 	}
 	success = true
 	Fault(point, "after")
 	return nil
-}
-
-// isSharingViolation reports whether err is the Windows error of a rename blocked by an open handle.
-func isSharingViolation(err error) bool {
-	if err == nil {
-		return false
-	}
-	var pe *os.LinkError
-	if errors.As(err, &pe) {
-		err = pe.Err
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "sharing violation") || strings.Contains(msg, "being used by another process")
 }

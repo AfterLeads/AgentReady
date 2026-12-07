@@ -31,18 +31,21 @@ var (
 )
 
 // newStore prepares a vault directory inside a project repository — the nested-repository situation
-// every real vault lives in — and wires the store to record the PROJECT's git position.
+// every real vault lives in — and wires the store to record the PROJECT's git position. The project
+// repository carries an identity of its own and the fixture's git calls hide the developer's
+// settings, so that a commit in it needs nothing from whoever runs the suite (AR-AC-00082).
 func newStore(t *testing.T) (*Store, string, string) {
 	t.Helper()
 	proj := t.TempDir()
-	if out, err := platform.Run(proj, nil, "git", "init", "-q", "-b", "main"); err != nil {
+	if out, err := platform.Run(proj, hermeticGit, "git", "init", "-q", "-b", "main"); err != nil {
 		t.Fatalf("git init project: %s", out)
 	}
+	ownIdentity(t, proj)
 	root := filepath.Join(proj, ".agentready")
 	if err := os.MkdirAll(filepath.Join(root, "state", "events"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := platform.Run(root, nil, "git", "init", "-q", "-b", "main"); err != nil {
+	if out, err := platform.Run(root, hermeticGit, "git", "init", "-q", "-b", "main"); err != nil {
 		t.Fatalf("git init vault: %s", out)
 	}
 	st := &Store{Dir: root, ProjectDir: proj,
@@ -146,7 +149,7 @@ func takeoverFile(t *testing.T, root string, day time.Time, lines ...string) str
 // AR-AC-04011: appended events carry sequence, engine timestamp, actor and a valid hash chain.
 func TestAR_AC_04011_AppendCarriesSequenceTimestampAndChain(t *testing.T) {
 	st, root, proj := newStore(t)
-	if out, err := platform.Run(proj, nil, "git", "commit", "-q", "--allow-empty", "-m", "chore(repo): seed"); err != nil {
+	if out, err := platform.Run(proj, hermeticGit, "git", "commit", "-q", "--allow-empty", "-m", "chore(repo): seed"); err != nil {
 		t.Fatalf("seed commit: %s", out)
 	}
 	first, err := st.Append(sampleEvent())
@@ -166,7 +169,7 @@ func TestAR_AC_04011_AppendCarriesSequenceTimestampAndChain(t *testing.T) {
 	if first.Git.Branch != "main" || first.Git.Head == "" {
 		t.Fatalf("the git position must be the project's, got %+v", first.Git)
 	}
-	if out, err := platform.Run(proj, nil, "git", "commit", "-q", "--allow-empty", "-m", "chore(repo): second"); err != nil {
+	if out, err := platform.Run(proj, hermeticGit, "git", "commit", "-q", "--allow-empty", "-m", "chore(repo): second"); err != nil {
 		t.Fatalf("second commit: %s", out)
 	}
 	second, err := st.Append(Event{Type: "task.step.completed", Key: "k-2"})

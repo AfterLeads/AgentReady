@@ -11,30 +11,31 @@ import (
 )
 
 // projectRepo prepares a real project repository (with its own .gitignore and identity) and returns
-// its path plus the current content of .gitignore.
+// its path plus the current content of .gitignore. The developer's git settings are hidden from
+// every git call it makes, so that the repository is the same on every machine (AR-AC-00082).
 func projectRepo(t *testing.T) (string, string) {
 	t.Helper()
 	proj := t.TempDir()
-	if out, err := platform.Run(proj, nil, "git", "init", "-q", "-b", "main"); err != nil {
+	if out, err := platform.Run(proj, hermeticGit, "git", "init", "-q", "-b", "main"); err != nil {
 		t.Fatalf("git init: %s", out)
 	}
 	gitignore := "# Go\n/bin/\n"
 	if err := os.WriteFile(filepath.Join(proj, ".gitignore"), []byte(gitignore), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := platform.Run(proj, nil, "git", "config", "user.name", "Test Owner"); err != nil {
+	if out, err := platform.Run(proj, hermeticGit, "git", "config", "user.name", "Test Owner"); err != nil {
 		t.Fatalf("git config: %s", out)
 	}
-	if out, err := platform.Run(proj, nil, "git", "config", "user.email", "owner@example.invalid"); err != nil {
+	if out, err := platform.Run(proj, hermeticGit, "git", "config", "user.email", "owner@example.invalid"); err != nil {
 		t.Fatalf("git config: %s", out)
 	}
-	if out, err := platform.Run(proj, nil, "git", "commit", "-q", "--allow-empty", "-m", "chore(repo): seed"); err != nil {
+	if out, err := platform.Run(proj, hermeticGit, "git", "commit", "-q", "--allow-empty", "-m", "chore(repo): seed"); err != nil {
 		t.Fatalf("seed commit: %s", out)
 	}
-	if out, err := platform.Run(proj, nil, "git", "add", ".gitignore"); err != nil {
+	if out, err := platform.Run(proj, hermeticGit, "git", "add", ".gitignore"); err != nil {
 		t.Fatalf("git add: %s", out)
 	}
-	if out, err := platform.Run(proj, nil, "git", "commit", "-q", "-m", "chore(repo): gitignore"); err != nil {
+	if out, err := platform.Run(proj, hermeticGit, "git", "commit", "-q", "-m", "chore(repo): gitignore"); err != nil {
 		t.Fatalf("gitignore commit: %s", out)
 	}
 	return proj, gitignore
