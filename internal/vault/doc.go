@@ -1,4 +1,4 @@
-// Package vault — discovery, layout, lock and vault repository operations
-// Layer 1 per blueprint/02-ARCHITECTURE.md §3. Skeleton: delivered in its planned feature; until
-// then it exists only so the boundaries and the architecture test are in place.
+// Package vault owns the per-project vault (layer 1): canonical layout creation and step-by-step
+// initialisation, worktree-aware discovery, project repository inspection, OS-backed vault locking
+// with stale takeover, and engine-identity vault commits.
 package vault
