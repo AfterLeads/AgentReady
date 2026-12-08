@@ -74,9 +74,10 @@ func DefaultReducers() map[string]Reducer {
 			}
 			table(data, "active_sessions")[text(e.Data["worktree"])] = id
 		},
-		// The end closes the session with its time and its note, and its worktree has no live
-		// session afterwards. An end without a note leaves none. A session the log never started
-		// is closed all the same, with nothing else known of it.
+		// The end closes the session with its time and its note, and clears the worktree's live
+		// pointer only when this session is still the live one — an out-of-order end for an
+		// earlier session never removes a newer live session. An end without a note leaves none.
+		// A session the log never started is closed all the same, with nothing else known of it.
 		"session.ended": func(data map[string]any, e eventlog.Event) {
 			id := text(e.Subject["session"])
 			sessions := table(data, "sessions")
@@ -89,7 +90,11 @@ func DefaultReducers() map[string]Reducer {
 			if note := text(e.Data["note"]); note != "" {
 				record["note"] = note
 			}
-			delete(table(data, "active_sessions"), text(record["worktree"]))
+			wt := text(record["worktree"])
+			active := table(data, "active_sessions")
+			if text(active[wt]) == id {
+				delete(active, wt)
+			}
 		},
 	}
 }
@@ -113,6 +118,27 @@ func text(value any) string {
 // New builds the projection machinery for one vault with the given reducers.
 func New(dir string, reducers map[string]Reducer) *State {
 	return &State{Dir: dir, Reducers: reducers}
+}
+
+// Read returns the snapshot for the log's current state strictly in memory (02 §5): it loads the
+// persisted snapshot when it covers the log and replays any tail in memory, or reduces the whole
+// log in memory when the persisted snapshot is missing, invalid or ahead. It never writes to disk
+// and is safe for lock-free read-only commands.
+func (s *State) Read(store *eventlog.Store) (Snapshot, error) {
+	events, _, err := store.ReadAll()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	persisted, err := readSnapshot(s.Dir)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if !covers(persisted, events) {
+		return s.reduceAll(events), nil
+	}
+	snap := *persisted
+	s.applyTail(&snap, events[persisted.LastSeq:])
+	return snap, nil
 }
 
 // Load returns the snapshot for the log's current state (AR-REQ-0506). The persisted snapshot is

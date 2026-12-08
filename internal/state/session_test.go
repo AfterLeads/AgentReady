@@ -105,6 +105,16 @@ func TestSessionEventsFoldIntoSessionsAndTheLiveSessionOfAWorktree(t *testing.T)
 	if live := ActiveSession(snap, "main"); live != "AR-SES-0003" {
 		t.Fatalf("the latest session started in a worktree is the live one, got %q", live)
 	}
+	// An out-of-order end for an earlier session never clears a newer live session in that worktree.
+	started(t, st, "AR-SES-0004", "main", "opencode", "reviewer")
+	ended(t, st, "AR-SES-0003", "late end")
+	snap, err = New(root, DefaultReducers()).Read(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live := ActiveSession(snap, "main"); live != "AR-SES-0004" {
+		t.Fatalf("ending an earlier session must not clear the newer live session, got %q", live)
+	}
 	// An empty snapshot has no sessions and none live.
 	st, s, _ = newFixture(t)
 	snap, err = s.Load(st)

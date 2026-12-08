@@ -483,6 +483,50 @@ func TestASnapshotFileWithBytesBehindItIsRebuilt(t *testing.T) {
 	}
 }
 
+// Read replays the log strictly in memory (02 §5): when state.json is missing, behind the log or
+// invalid, Read returns the exact current snapshot without creating or modifying state.json.
+func TestReadComputesCurrentStateWithoutWritingSnapshot(t *testing.T) {
+	st, s, root := newFixture(t)
+	path := filepath.Join(root, "state", "state.json")
+	seed(t, st, "t1")
+	// Missing state.json: Read computes seq 1 and does not create the file.
+	snap, err := s.Read(st)
+	if err != nil || snap.LastSeq != 1 || takeovers(snap) != 1 {
+		t.Fatalf("Read with missing snapshot: got %+v %v", snap, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("Read must not create missing state.json, stat err=%v", err)
+	}
+	// Behind the log: persist at seq 1, append seq 2, Read replays in memory and leaves file at seq 1.
+	if _, err := s.Load(st); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, st, "t2")
+	snap, err = s.Read(st)
+	if err != nil || snap.LastSeq != 2 || takeovers(snap) != 2 {
+		t.Fatalf("Read behind log: got %+v %v", snap, err)
+	}
+	if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
+		t.Fatalf("Read must not modify state.json when behind the log: got %q vs %q", after, before)
+	}
+	// Invalid state.json (e.g. missing v:1): Read reduces in memory and leaves file untouched.
+	legacy := []byte("{\"last_seq\":0,\"last_hash\":\"\"}\n")
+	if err := os.WriteFile(path, legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snap, err = s.Read(st)
+	if err != nil || snap.LastSeq != 2 || takeovers(snap) != 2 {
+		t.Fatalf("Read with invalid snapshot: got %+v %v", snap, err)
+	}
+	if after, err := os.ReadFile(path); err != nil || string(after) != string(legacy) {
+		t.Fatalf("Read must not overwrite invalid state.json: got %q", after)
+	}
+}
+
 // The line the vault lock really writes carries a key of its own (Q-009), and the log moves it
 // under that key: the takeover the lock records is in the log exactly once, as the event with the
 // lock's key, and the projection counts it.
