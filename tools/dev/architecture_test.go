@@ -74,6 +74,37 @@ func TestAR_AC_00141_ArchitectureTestFailsOnForbiddenImportAndPanic(t *testing.T
 	}
 }
 
+// A data package under assets/ is layer 0 (02 §3): one package directly under assets/ per kind of
+// embedded data, importing embed only and panicking nowhere. A package above layer 0 may import
+// it; a package of layer 0 may not, as with any other package of its own layer.
+func TestDataPackagesUnderAssetsAreDataNotCode(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"go.mod":                   "module " + mod + "\n\ngo 1.27\n",
+		"assets/messages/embed.go": "package messages\n\nimport _ \"embed\"\n",
+		"assets/rules/bad.go":      "package rules\n\nimport \"fmt\"\n",
+		"assets/rules/deep/x.go":   "package deep\n",
+		"assets/rules/panic.go":    "package rules\n\nfunc f() { panic(\"data does not\") }\n",
+		"internal/brand/data.go":   "package brand\n\nimport \"" + mod + "/assets/messages\"\n",
+		"internal/vault/v.go":      "package vault\n\nimport \"" + mod + "/assets/messages\"\n",
+	})
+	violations := checkArchitecture(root)
+	joined := strings.Join(violations, "\n")
+	for _, want := range []string{
+		"assets/rules imports fmt",
+		"assets/rules/deep: a data package lies directly under assets/",
+		"panic in assets/rules/panic.go",
+		"internal/brand (layer 0) may not import the data package assets/messages",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("violations lack %q:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "internal/vault") {
+		t.Fatalf("a package above layer 0 may import a data package:\n%s", joined)
+	}
+}
+
 // The live scan must stay clean on this repository itself.
 func TestArchitectureLiveScanIsClean(t *testing.T) {
 	if violations := checkArchitecture("../.."); len(violations) != 0 {

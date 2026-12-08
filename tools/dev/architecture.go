@@ -15,7 +15,9 @@ import (
 const modulePath = "github.com/AfterLeads/AgentReady"
 
 // layerTable is the package table of blueprint/02-ARCHITECTURE.md §3: a package imports only
-// packages from strictly lower layers, plus the same-layer packages named in its row.
+// packages from strictly lower layers, plus the same-layer packages named in its row. The data
+// packages under assets/ stand in no row of this table: they are layer 0 by the rule of 02 §3 and
+// are checked separately below.
 var layerTable = map[string]int{
 	"brand": 0, "core": 0, "platform": 0,
 	"vault": 1, "gitx": 1, "config": 1, "eventlog": 1, "items": 1,
@@ -96,6 +98,11 @@ func checkArchitecture(root string) []string {
 		for _, imp := range imports {
 			target, ok := internalPkg(imp)
 			if !ok {
+				// A data package under assets/ is layer 0 (02 §3): any package above that layer may
+				// import it; a package of the same layer may not, as with any other.
+				if name, data := dataPkg(imp); data && layerTable[id] == 0 {
+					add("internal/%s (layer 0) may not import the data package assets/%s (same layer, not in its row — 02 §3)", id, name)
+				}
 				continue // standard library and other modules are governed by the dependency check
 			}
 			lt, knownTarget := layerTable[target]
@@ -111,9 +118,32 @@ func checkArchitecture(root string) []string {
 		}
 	})
 
+	// data packages under assets/ (02 §3): Go embeds only files that lie in the folder of the
+	// package that embeds them, so one package sits directly under assets/ per kind of embedded
+	// data. It imports embed only — it is data, not code — and it panics nowhere.
+	walk("assets", func(p string) {
+		rel, _ := filepath.Rel(root, p)
+		dir := strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/")
+		if len(dir) != 2 || dir[0] != "assets" {
+			add("%s: a data package lies directly under assets/, as assets/<name> (02 §3)", filepath.ToSlash(filepath.Dir(rel)))
+			return
+		}
+		f, err := parser.ParseFile(fset, p, nil, parser.ImportsOnly)
+		if err != nil {
+			add("%s does not parse: %v", p, err)
+			return
+		}
+		for _, imp := range f.Imports {
+			if path := strings.Trim(imp.Path.Value, `"`); path != "embed" {
+				add("assets/%s imports %s: a package under assets/ imports embed only — it is data, not code (02 §3)", dir[1], path)
+			}
+		}
+	})
+
 	// no-panic rule: non-test code outside cmd/agentready may not panic, except a proven invariant
 	// with a comment containing "invariant" on the panic line.
 	walk("internal", func(p string) { scanPanic(fset, root, p, false, add) })
+	walk("assets", func(p string) { scanPanic(fset, root, p, false, add) })
 	walk("tools", func(p string) { scanPanic(fset, root, p, false, add) })
 	walk("cmd", func(p string) { scanPanic(fset, root, p, true, add) })
 
@@ -124,6 +154,12 @@ func checkArchitecture(root string) []string {
 // internalPkg maps an import path to an internal package id of this module; other paths are skipped.
 func internalPkg(importPath string) (string, bool) {
 	rest, ok := strings.CutPrefix(importPath, modulePath+"/internal/")
+	return rest, ok
+}
+
+// dataPkg maps an import path to the data package it names under assets/; other paths are skipped.
+func dataPkg(importPath string) (string, bool) {
+	rest, ok := strings.CutPrefix(importPath, modulePath+"/assets/")
 	return rest, ok
 }
 

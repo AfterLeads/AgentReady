@@ -1,0 +1,30 @@
+# The message catalog of the engine (02 §9): every refusal with its three parts.
+#
+# code      AR-E and four digits, stable; the first digit is the exit code of the entry's category
+#           (0 stands for 10). The entries are in the order of their codes.
+# category   the class of the failure, as the JSON envelope names it (04 §4).
+# what, why, do   the three parts. {name} takes its value from the details of the failure;
+#           {message} is what the operation reported, {operation} what it attempted.
+#           A part is written as a folded block, so that it may hold a colon.
+# The do part names a command to copy (AR-REQ-1204).
+messages:
+  - code: AR-E0001
+    category: internal
+    what: >-
+      The engine hit a defect of its own: {message}
+    why: >-
+      This is not a state of your project. A condition the engine expected to hold did not hold,
+      and it stopped rather than guess.
+    do: >-
+      Run `agentready version` and report its output with this message to the project that builds
+      the engine.
+  - code: AR-E3001
+    category: invalid
+    what: >-
+      The vault or its configuration cannot be used: {message}
+    why: >-
+      A file the engine reads is not in the form it expects, so going on could corrupt the record
+      of the project.
+    do: >-
+      Correct what the message names and run the command again. If this folder has no vault yet,
+      run `agentready init`.

@@ -5,6 +5,8 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+
+	"github.com/AfterLeads/AgentReady/internal/cli"
 )
 
 // runner abstracts process execution so the step logic is testable; the real runner is execRunner.
@@ -23,13 +25,15 @@ func (execRunner) Run(name string, args ...string) (string, error) {
 }
 
 // checker runs the `check` steps: gofmt, vet, golangci-lint, the dependency allowlist and licence
-// check and the generated-files check (AR-TASK-00032, AR-NFR-0012). deps is injectable for tests;
-// the real loader reads <root>/go.mod.
+// check, the architecture rules, the message-catalog lint and the generated-files check
+// (AR-TASK-00032, AR-NFR-0012, AR-NFR-0015). deps, arch and catalog are injectable for tests; the
+// real loaders read the repository.
 type checker struct {
-	run  runner
-	root string                      // the repository root
-	deps func() ([]moduleDep, error) // injectable; defaults to requiredModules(<root>/go.mod)
-	arch func() []string             // injectable; defaults to checkArchitecture(<root>)
+	run     runner
+	root    string                      // the repository root
+	deps    func() ([]moduleDep, error) // injectable; defaults to requiredModules(<root>/go.mod)
+	arch    func() []string             // injectable; defaults to checkArchitecture(<root>)
+	catalog func() ([]string, error)    // injectable; defaults to cli.LintCatalog()
 }
 
 func (c checker) runCheck(log io.Writer) int {
@@ -91,6 +95,20 @@ func (c checker) runCheck(log io.Writer) int {
 		fail("architecture: %d violation(s):\n  - %s", len(violations), strings.Join(violations, "\n  - "))
 	} else {
 		fmt.Fprintln(log, "check: architecture ok")
+	}
+
+	// message-catalog lint (AR-NFR-0015, 09 §1): every entry has its three parts, and the codes
+	// the engine uses and the codes the catalog lists are the same.
+	lintCatalog := c.catalog
+	if lintCatalog == nil {
+		lintCatalog = cli.LintCatalog
+	}
+	if problems, err := lintCatalog(); err != nil {
+		fail("message-catalog lint: %v", err)
+	} else if len(problems) > 0 {
+		fail("message-catalog lint: %d problem(s):\n  - %s", len(problems), strings.Join(problems, "\n  - "))
+	} else {
+		fmt.Fprintln(log, "check: message-catalog lint ok")
 	}
 
 	// generated files current — gen regenerates them and the check compares.
