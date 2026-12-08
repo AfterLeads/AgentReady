@@ -225,15 +225,17 @@ func TestAR_AC_00191_AfterInitTheProjectRepositoryShowsNothingOfTheEngine(t *tes
 func faultNames(t *testing.T) (points, prefixes []string) {
 	t.Helper()
 	fset := token.NewFileSet()
-	for _, folder := range []string{"init", "vault"} {
+	for _, folder := range []string{"cli", "vault"} {
 		sources, err := filepath.Glob(filepath.Join("..", "..", "internal", folder, "*.go"))
 		if err != nil {
 			t.Fatal(err)
 		}
+		scanned := 0
 		for _, source := range sources {
 			if strings.HasSuffix(source, "_test.go") {
 				continue
 			}
+			scanned++
 			file, err := parser.ParseFile(fset, source, nil, 0)
 			if err != nil {
 				t.Fatal(err)
@@ -267,7 +269,14 @@ func faultNames(t *testing.T) (points, prefixes []string) {
 				return true
 			})
 		}
+		if scanned == 0 {
+			t.Fatalf("expected non-test Go files under internal/%s, found none", folder)
+		}
 	}
+	slices.Sort(points)
+	points = slices.Compact(points)
+	slices.Sort(prefixes)
+	prefixes = slices.Compact(prefixes)
 	return points, prefixes
 }
 
@@ -337,6 +346,12 @@ func TestAR_AC_01061_InitTwiceReportsNoChangesAndCompletesAfterAKill(t *testing.
 		}
 	}
 	slices.Sort(points)
+	points = slices.Compact(points)
+	for _, want := range []string{"init.repository", "init.step.directory", "init.step.repository", "init.step.exclude", "init.step.root-file", "init.step.memory"} {
+		if !slices.Contains(points, want) {
+			t.Fatalf("expected init fault point %s in discovered points %q", want, points)
+		}
+	}
 	for _, point := range points {
 		if _, decided := notReached[point]; decided {
 			continue
