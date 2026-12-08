@@ -42,8 +42,18 @@ func snapshotPath(dir string) string {
 // session events. Unknown types are counted, never guessed (02 §5).
 func DefaultReducers() map[string]Reducer {
 	return map[string]Reducer{
+		// The vault is initialised in a mode on a default branch (04 §3.1). The event is written
+		// once: what it says stands, and a later init keeps it.
 		"vault.initialised": func(data map[string]any, e eventlog.Event) {
 			data["initialised"] = true
+			data["initialisation"] = map[string]any{
+				"mode": text(e.Data["mode"]), "default_branch": text(e.Data["default_branch"]), "at": e.Ts,
+			}
+		},
+		// A step of init that was completed, with its time. Each step is written once: the log
+		// keeps the first time it completed.
+		"init.step.completed": func(data map[string]any, e eventlog.Event) {
+			table(data, "init_steps")[text(e.Data["step"])] = e.Ts
 		},
 		"lock.takeover": func(data map[string]any, e eventlog.Event) {
 			bump(data, "takeovers")
