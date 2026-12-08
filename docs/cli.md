@@ -12,7 +12,7 @@ Global flags may appear anywhere on the command line (before or after the comman
 |---|---|
 | `--json` | Emit one compact JSON envelope on standard output and nothing on standard error (`--json=false` selects plain text) |
 | `--vault <path>` | Operate on the named vault directory instead of discovering from the working directory (also `AGENTREADY_VAULT`) |
-| `--session <id>` | Act as the named session (`AR-SES-<number>`) |
+| `--session <id>` | Act as the named session (`AR-SES-<number>`, also `AGENTREADY_SESSION`) |
 | `--quiet` | Shorten human-readable output to its essential lines |
 | `--no-color` | Omit ANSI colour from terminal refusals |
 | `-h`, `--help` | Print the command's purpose, explanation, flags and examples |
@@ -45,7 +45,7 @@ On refusal, `ok` is `false`, `data` is `null`, and `error` carries `code`, `cate
 
 | Code | Category | Meaning |
 |---|---|---|
-| 0 | `ok` | Command succeeded |
+| 0 | — | Command succeeded |
 | 1 | `blocked` | Blocked by a gate, guard, rule or failed check |
 | 2 | `usage` | Bad arguments, unknown command or flag, or missing input |
 | 3 | `invalid` | Vault or configuration invalid, unsupported version or missing project vault |
@@ -99,7 +99,7 @@ human items and the suggested next command. Makes no lock or vault commit.
 Tracks agent sessions in the worklog:
 
 - `agentready session start --tool <tool> --model <model> --role <role>` starts a session
-  (`implementer`, `reviewer` or `planner`) in the main worktree. Only one session may be live per
+  (`implementer`, `reviewer` or `explorer`) in the main worktree. Only one session may be live per
   worktree at a time (a second start exits 7 and names the holder). Every event recorded while a
   session is live carries that session's id, tool, model and role.
 - `agentready session end [--note <text>]` closes the live session (or the one named with
