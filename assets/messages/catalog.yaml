@@ -4,7 +4,8 @@
 #           (0 stands for 10). The entries are in the order of their codes.
 # category   the class of the failure, as the JSON envelope names it (04 §4).
 # what, why, do   the three parts. {name} takes its value from the details of the failure;
-#           {message} is what the operation reported, {operation} what it attempted.
+#           {message} is what the operation reported, {operation} what it attempted;
+#           {binary}, {vault_dir} and {product} come from internal/brand (AR-REQ-0117).
 #           A part is written as a folded block, so that it may hold a colon.
 # The do part names a command to copy (AR-REQ-1204).
 messages:
@@ -16,7 +17,7 @@ messages:
       This is not a state of your project. A condition the engine expected to hold did not hold,
       and it stopped rather than guess.
     do: >-
-      Run `agentready version` and report its output with this message to the project that builds
+      Run `{binary} version` and report its output with this message to the project that builds
       the engine.
   - code: AR-E2001
     category: usage
@@ -26,7 +27,7 @@ messages:
       A command exists only where the engine has it. Its name is misspelt, or it belongs to another
       tool or to another version of the engine.
     do: >-
-      Run `agentready --help` to see every command.
+      Run `{binary} --help` to see every command.
   - code: AR-E2002
     category: usage
     what: >-
@@ -63,7 +64,7 @@ messages:
       which one the engine finds, so that nothing is made on a guess. A repeated init keeps the
       mode it recorded the first time.
     do: >-
-      Run `agentready init --mode {detected}`, or `agentready init` without --mode.
+      Run `{binary} init --mode {detected}`, or `{binary} init` without --mode.
   - code: AR-E2006
     category: usage
     what: >-
@@ -73,7 +74,7 @@ messages:
       a detached head, without main or master and with nothing else to go by, it cannot know
       which one.
     do: >-
-      Check out the branch to protect with `git switch <branch>`, then run `agentready init`
+      Check out the branch to protect with `git switch <branch>`, then run `{binary} init`
       again.
   - code: AR-E3001
     category: invalid
@@ -84,7 +85,7 @@ messages:
       of the project.
     do: >-
       Correct what the message names and run the command again. If this folder has no vault yet,
-      run `agentready init`.
+      run `{binary} init`.
   - code: AR-E3002
     category: invalid
     what: >-
@@ -93,7 +94,7 @@ messages:
       The engine works on the vault of a project, the folder where its plan, its records and its
       worklog live. Here and in every folder above there is none.
     do: >-
-      Run `agentready init` in the folder of the project to create its vault, or move into a folder
+      Run `{binary} init` in the folder of the project to create its vault, or move into a folder
       that has one.
   - code: AR-E3003
     category: invalid
@@ -103,7 +104,7 @@ messages:
       A vault carries the file AGENTREADY.md and a repository of its own. The folder named with
       --vault has not both.
     do: >-
-      Name the vault of the project after `agentready init`, or run `agentready init` in the folder
+      Name the vault of the project after `{binary} init`, or run `{binary} init` in the folder
       of the project.
   - code: AR-E4001
     category: environment
@@ -113,8 +114,8 @@ messages:
       The engine records every change of the vault in the vault's own repository. That failed, and
       the change itself stands in the worklog.
     do: >-
-      Run `git -C .agentready status` in the folder of the project to see what git says and fix
-      what it names; then run `agentready init` there: it changes nothing that is in place and
+      Run `git -C {vault_dir} status` in the folder of the project to see what git says and fix
+      what it names; then run `{binary} init` there: it changes nothing that is in place and
       records in the vault what is waiting.
   - code: AR-E4002
     category: environment
@@ -124,7 +125,7 @@ messages:
       The engine keeps the records of a project in a repository of their own, and it needs the
       folder of the project to be one git can work in.
     do: >-
-      Read what git says, set the folder right, and run `agentready init` again.
+      Read what git says, set the folder right, and run `{binary} init` again.
   - code: AR-E4003
     category: environment
     what: >-
@@ -133,7 +134,7 @@ messages:
       A folder or a file of the vault could not be made or written: something is in its way, or
       the folder of the project is not yours to write. Nothing was recorded.
     do: >-
-      Read what the message names, set it right, and run `agentready init` again.
+      Read what the message names, set it right, and run `{binary} init` again.
   - code: AR-E5001
     category: human
     what: >-
@@ -148,11 +149,11 @@ messages:
     what: >-
       This folder holds files that no commit holds yet, and the engine never commits them.
     why: >-
-      AgentReady builds on the first commit of the owner and commits nobody's files. It stops
+      {product} builds on the first commit of the owner and commits nobody's files. It stops
       here, and nothing was written.
     do: >-
       Ask the human to commit the files of the project — in a folder that is no repository, after
-      `git init` — and to run `agentready init` again.
+      `git init` — and to run `{binary} init` again.
   - code: AR-E7001
     category: conflict
     what: >-
@@ -160,8 +161,8 @@ messages:
     why: >-
       One session at a time works in a worktree, so that two agents never write the same tree.
     do: >-
-      Run `agentready session end` to end it, or continue in it with the flag
-      `--session {session}`; `agentready session show {session}` says who holds it.
+      Run `{binary} session end` to end it, or continue in it with the flag
+      `--session {session}`; `{binary} session show {session}` says who holds it.
   - code: AR-E7002
     category: conflict
     what: >-
@@ -170,7 +171,7 @@ messages:
       One process at a time changes the vault. The other still lives, or it ended without releasing
       its lock and the engine could not take the lock over.
     do: >-
-      Run `agentready session list` to see whether a session still works in this vault, wait
+      Run `{binary} session list` to see whether a session still works in this vault, wait
       until the other command ends, and run yours again.
   - code: AR-E9001
     category: notfound
@@ -179,7 +180,7 @@ messages:
     why: >-
       The path named with --vault does not exist.
     do: >-
-      Correct the path, or run `agentready init` in the folder of the project to create a vault.
+      Correct the path, or run `{binary} init` in the folder of the project to create a vault.
   - code: AR-E9003
     category: notfound
     what: >-
@@ -187,7 +188,7 @@ messages:
     why: >-
       A session exists from the moment its start is recorded in the worklog.
     do: >-
-      Run `agentready session list` to see every session.
+      Run `{binary} session list` to see every session.
   - code: AR-E9004
     category: notfound
     what: >-
@@ -195,4 +196,4 @@ messages:
     why: >-
       A session that was never started, or that ended already, cannot be ended.
     do: >-
-      Run `agentready session list` to see every session.
+      Run `{binary} session list` to see every session.

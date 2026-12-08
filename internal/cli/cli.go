@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/AfterLeads/AgentReady/assets/messages"
@@ -54,7 +55,7 @@ func dispatch(commands []*Command, args []string, opt Options) int {
 	// build. A build that carries one anyway still answers, with the failure as it is.
 	catalog, _ := readCatalog([]byte(messages.Catalog))
 	c := &call{opt: opt, program: brand.Binary(), catalog: catalog}
-	globals, rest, failure := splitGlobals(args)
+	globals, rest, failure := splitGlobals(commands, args)
 	c.json = globals["json"] == "true"
 	noColour := globals["no-color"] == "true"
 	help := globals["help"] == "true" || globals["h"] == "true"
@@ -77,7 +78,7 @@ func dispatch(commands []*Command, args []string, opt Options) int {
 	}
 	c.noColour = noColour
 	if help {
-		return c.help(cmd)
+		return c.help(commands, cmd)
 	}
 	if cmd.Run == nil {
 		if len(extra) > 0 {
@@ -97,9 +98,14 @@ func dispatch(commands []*Command, args []string, opt Options) int {
 	if failure != nil {
 		return c.fail(cmd.Name(), failure)
 	}
+	sessionID := globals["session"]
+	sessionFlag := sessionID != ""
+	if !sessionFlag {
+		sessionID = os.Getenv(brand.EnvPrefix() + "SESSION")
+	}
 	ctx := &Context{
 		Args: positional, JSON: c.json, Quiet: globals["quiet"] == "true", NoColor: noColour,
-		Vault: globals["vault"], Session: globals["session"], flags: flags, call: c,
+		Vault: globals["vault"], Session: sessionID, sessionFlag: sessionFlag, flags: flags, call: c,
 	}
 	if ctx.Session != "" {
 		if kind, _, err := core.Parse(ctx.Session); err != nil || kind != "SES" {

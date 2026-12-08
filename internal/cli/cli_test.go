@@ -132,27 +132,39 @@ func TestAR_AC_12012_TheGlobalFlagsWorkOnEveryCommand(t *testing.T) {
 			}
 
 			// --no-color: on a terminal a refusal is coloured, and the flag keeps the colour off.
+			cmdWords := append([]string{}, cmd.Path...)
 			h := newHarness()
 			h.opt.Terminal = Terminal{In: true, Out: true, Err: true}
-			if code, _, err := h.run(cmd.Name(), "--no-flag-of-this-command"); code != core.ExitUsage || !strings.Contains(err, "\x1b[31m") {
+			if code, _, err := h.run(append(append([]string{}, cmdWords...), "--no-flag-of-this-command")...); code != core.ExitUsage || !strings.Contains(err, "\x1b[31m") {
 				t.Fatalf("on a terminal a refusal is coloured, got %d %q", code, err)
 			}
 			h = newHarness()
 			h.opt.Terminal = Terminal{In: true, Out: true, Err: true}
-			if code, out, err := h.run("--no-color", cmd.Name(), "--no-flag-of-this-command"); code != core.ExitUsage || strings.Contains(out+err, "\x1b") {
+			if code, out, err := h.run(append(append([]string{"--no-color"}, cmdWords...), "--no-flag-of-this-command")...); code != core.ExitUsage || strings.Contains(out+err, "\x1b") {
 				t.Fatalf("--no-color keeps the colour off a refusal, got %d %q %q", code, out, err)
 			}
 
 			// --vault: a vault is read, as a word and with a value, and the command does its work on
-			// it as on its own — a project's vault named from another folder changes nothing; any
-			// folder is accepted as the value: what the command makes of it is its own answer, never
-			// an unknown flag; a missing value names the flag.
+			// it as on its own — a project's vault named from another folder changes nothing (for
+			// init, which requires --vault to match the current folder's vault, name that real path);
+			// any folder is accepted as the value: what the command makes of it is its own answer,
+			// never an unknown flag; a missing value names the flag.
 			asWord := func(v string) []string { return append(append([]string{"--vault", v}, line...), "--json") }
 			asValue := func(v string) []string { return append(append([]string{}, line...), "--json", "--vault="+v) }
 			for _, form := range []func(string) []string{asWord, asValue} {
-				named := s.prepared(t, t.TempDir()) // a project of its own: the line does its work on its vault
-				if code, _, err := in(form(named.vault)...); code != 0 || err != "" {
-					t.Fatalf("%q: the project's vault changes nothing, got %d %q", strings.Join(form(named.vault), " "), code, err)
+				named := s.prepared(t, t.TempDir())
+				if named.vault != "" {
+					if code, _, err := in(form(named.vault)...); code != 0 || err != "" {
+						t.Fatalf("%q: the project's vault changes nothing, got %d %q", strings.Join(form(named.vault), " "), code, err)
+					}
+				} else {
+					dir := t.TempDir()
+					s.prepared(t, dir)
+					t.Chdir(dir)
+					target := filepath.Join(dir, vault.VaultDirName)
+					if code, _, err := newHarness().run(form(target)...); code != 0 || err != "" {
+						t.Fatalf("%q: the project's vault changes nothing, got %d %q", strings.Join(form(target), " "), code, err)
+					}
 				}
 			}
 			// The live session of a project the line ran in.
@@ -181,12 +193,17 @@ func TestAR_AC_12012_TheGlobalFlagsWorkOnEveryCommand(t *testing.T) {
 			if code, _, err := in(append([]string{"--session", "AR-SES-0001"}, line...)...); strings.Contains(err, "flag -session") || p.session == "AR-SES-0001" && code != 0 {
 				t.Fatalf("--session with a session is read, never refused as a flag, got %d %q", code, err)
 			}
-			if code, _, err := in("--session", "nope", cmd.Name()); code != core.ExitUsage || !strings.Contains(err, "AR-SES-<number>") {
+			if code, _, err := in(append([]string{"--session", "nope"}, cmdWords...)...); code != core.ExitUsage || !strings.Contains(err, "AR-SES-<number>") {
 				t.Fatalf("a malformed session is a usage error, got %d %q", code, err)
 			}
 
 			// -h and --help: what the command does and at least two examples (AR-REQ-1205).
-			for _, where := range [][]string{{"-h", cmd.Name()}, {cmd.Name(), "-h"}, {"--help", cmd.Name()}, {cmd.Name(), "--help"}} {
+			for _, where := range [][]string{
+				append([]string{"-h"}, cmdWords...),
+				append(append([]string{}, cmdWords...), "-h"),
+				append([]string{"--help"}, cmdWords...),
+				append(append([]string{}, cmdWords...), "--help"),
+			} {
 				code, out, err := in(where...)
 				if code != 0 || err != "" {
 					t.Fatalf("help, %q: exit 0 and nothing on the error stream, got %d %q", strings.Join(where, " "), code, err)

@@ -2,11 +2,13 @@ package e2e
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/AfterLeads/AgentReady/internal/cli"
+	"github.com/AfterLeads/AgentReady/internal/vault"
 )
 
 // AR-AC-12012: the global flags work on every command — the table over the command tree (04 §1),
@@ -58,10 +60,28 @@ func TestAR_AC_12012_TheGlobalFlagsWorkOnEveryCommandOfTheBinary(t *testing.T) {
 					t.Fatalf("%q: the command still does its work and prints no more, got %d %q %q", line(variant), code, out, err)
 				}
 			}
+			// --vault: accepted before or after the command with a real vault path; missing value exits 2.
+			for _, form := range []func(string) []string{
+				func(v string) []string { return append(append([]string{"--vault", v}, s.args...), "--json") },
+				func(v string) []string { return append(append([]string{}, s.args...), "--json", "--vault="+v) },
+			} {
+				dir := projectFor(t, s)
+				target := filepath.Join(dir, vault.VaultDirName)
+				if code, out, err := run(t, dir, form(target)...); code != 0 || err != "" || jsonLine(t, out)["ok"] != true {
+					t.Fatalf("%q: --vault works on the binary, got %d %s %q", line(form(target)), code, out, err)
+				}
+			}
+			if code, _, _ := in("--vault"); code != 2 {
+				t.Fatalf("--vault without a value exits 2, got %d", code)
+			}
 			if code, _, err := in(append(append([]string{}, s.args...), "--session=nope")...); code != 2 {
 				t.Fatalf("a malformed session exits 2, got %d %q", code, err)
 			}
-			for _, where := range [][]string{{"-h", cmd.Name()}, {cmd.Name(), "--help"}} {
+			cmdWords := append([]string{}, cmd.Path...)
+			for _, where := range [][]string{
+				append([]string{"-h"}, cmdWords...),
+				append(append([]string{}, cmdWords...), "--help"),
+			} {
 				code, out, err := in(where...)
 				if code != 0 || err != "" || strings.Split(out, "\n")[0] != cmd.Usage()+" — "+cmd.Purpose {
 					t.Fatalf("help, %q: exit 0 with the purpose line first, got %d %q %q", line(where), code, out, err)

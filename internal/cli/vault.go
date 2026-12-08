@@ -8,6 +8,7 @@ import (
 	"github.com/AfterLeads/AgentReady/internal/config"
 	"github.com/AfterLeads/AgentReady/internal/core"
 	"github.com/AfterLeads/AgentReady/internal/eventlog"
+	"github.com/AfterLeads/AgentReady/internal/platform"
 	"github.com/AfterLeads/AgentReady/internal/session"
 	"github.com/AfterLeads/AgentReady/internal/state"
 	"github.com/AfterLeads/AgentReady/internal/vault"
@@ -47,17 +48,73 @@ func (c *Context) openAt(dir string) (*opened, error) {
 		// A configuration that is missing or unreadable is one that cannot be used.
 		return nil, core.Fail(core.ExitConfigInvalid, "", "read the configuration of the vault", err.Error(), nil)
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return nil, err
-	}
-	o := &opened{dir: dir, cfg: cfg, sessions: session.Vault{Dir: dir, ProjectDir: cwd}}
-	// The session that acts is the one --session names, and otherwise the one live in the
-	// worktree (AR-REQ-0406).
+	o := &opened{dir: dir, cfg: cfg, sessions: session.Vault{Dir: dir, ProjectDir: projectDirOf(dir)}}
+	// The session that acts is the one --session or AGENTREADY_SESSION names, and otherwise the one
+	// live in the worktree (AR-REQ-0406).
 	if o.actor, err = session.Acting(o.sessions, session.MainWorktree, c.Session); err != nil {
 		return nil, err
 	}
 	return o, nil
+}
+
+// projectDirOf returns the project working directory for vaultDir: normally the vault's parent
+// directory (main worktree). When cwd belongs to the same project (for instance a linked worktree)
+// and does not lie inside vaultDir itself, cwd is used so git position reflects that worktree.
+func projectDirOf(vaultDir string) string {
+	parent := filepath.Dir(vaultDir)
+	cwd, err := os.Getwd()
+	if err != nil || isWithin(cwd, vaultDir) {
+		return parent
+	}
+	if discovered, err := vault.Discover(cwd); err == nil && sameDir(discovered, vaultDir) {
+		return cwd
+	}
+	return parent
+}
+
+// sameDir reports whether a and b refer to the same existing directory (across symlinks and
+// case-insensitive file systems), falling back to resolved path equality when either does not exist.
+func sameDir(a, b string) bool {
+	if fiA, errA := os.Stat(a); errA == nil {
+		if fiB, errB := os.Stat(b); errB == nil {
+			return os.SameFile(fiA, fiB)
+		}
+	}
+	return canonicalPath(a) == canonicalPath(b)
+}
+
+// sameVaultTarget reports whether a and b target the same vault path, even before the vault
+// directory itself exists (comparing resolved parent directories and the final path segment).
+func sameVaultTarget(a, b string) bool {
+	if sameDir(a, b) {
+		return true
+	}
+	return sameDir(filepath.Dir(a), filepath.Dir(b)) && filepath.Base(a) == filepath.Base(b)
+}
+
+// isWithin reports whether child is dir or lies underneath dir.
+func isWithin(child, dir string) bool {
+	cur := filepath.Clean(child)
+	for {
+		if sameDir(cur, dir) {
+			return true
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return false
+		}
+		cur = parent
+	}
+}
+
+func canonicalPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return filepath.Clean(p)
 }
 
 // change is the critical section for this vault (02 §5): the vault lock is taken, the function
@@ -79,7 +136,7 @@ func (c *Context) vaultDir() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if _, err := os.Stat(path); os.IsNotExist(err) {
+		if _, err := os.Stat(path); platform.Missing(err) {
 			return "", core.Fail(core.ExitNotFound, codeVaultMissing, "find the vault",
 				"the folder "+named+" does not exist", map[string]any{"path": named})
 		}
@@ -118,11 +175,11 @@ func (c *call) commit() error {
 
 // record appends one event to the worklog in the name of the session that acts: every event a
 // command writes while a session is live names it (AR-REQ-0406). It is called under the vault
-// lock, inside session.Change.
-func (o *opened) record(e eventlog.Event) (eventlog.Event, error) {
+// lock, inside session.Change, using the store passed into the change callback so Clock and
+// ProjectDir are preserved.
+func (o *opened) record(store *eventlog.Store, e eventlog.Event) (eventlog.Event, error) {
 	if e.Actor.Session == "" {
 		e.Actor = o.actor
 	}
-	store := eventlog.Store{Dir: o.dir, ProjectDir: o.sessions.ProjectDir}
 	return store.Append(e)
 }

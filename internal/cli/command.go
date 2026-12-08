@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -88,10 +89,11 @@ type Context struct {
 	Quiet   bool     // --quiet
 	NoColor bool     // --no-color
 	Vault   string   // --vault, empty when not given
-	Session string   // --session, empty when not given
+	Session string   // --session or AGENTREADY_SESSION, empty when neither is set
 
-	flags map[string]*string
-	call  *call
+	sessionFlag bool // true when --session was given explicitly on the command line
+	flags       map[string]*string
+	call        *call
 }
 
 // Str returns the value of a flag of the command and whether it was given.
@@ -142,9 +144,8 @@ func Commands() []*Command {
 // It returns the command and the words that follow that path; no command is nil.
 func resolve(commands []*Command, words []string) (*Command, []string) {
 	for k := len(words); k >= 1; k-- {
-		name := strings.Join(words[:k], ".")
 		for _, c := range commands {
-			if c.Name() == name {
+			if slices.Equal(words[:k], c.Path) {
 				return c, append([]string{}, words[k:]...)
 			}
 		}
@@ -156,7 +157,7 @@ func resolve(commands []*Command, words []string) (*Command, []string) {
 func subcommands(commands []*Command, group []string) []*Command {
 	var out []*Command
 	for _, c := range commands {
-		if len(c.Path) == len(group)+1 && strings.Join(c.Path[:len(group)], ".") == strings.Join(group, ".") {
+		if len(c.Path) == len(group)+1 && slices.Equal(c.Path[:len(group)], group) {
 			out = append(out, c)
 		}
 	}
@@ -179,23 +180,52 @@ var globalFlagHelp = []flagHelp{
 	{"help", "true | false", "What the command does and how to call it."},
 }
 
-// splitFlag reads one argument as a flag: its name without the dashes, a value given with "=", and
-// whether one was given. An argument that is no flag reports ok false.
+// splitFlag reads one argument as a flag: one or two leading dashes, its name without those
+// dashes, a value given with "=", and whether one was given. Arguments with three or more leading
+// dashes keep the extra dashes in name so they are never accepted as a valid flag.
 func splitFlag(arg string) (name, value string, hasValue, ok bool) {
 	if len(arg) < 2 || arg[0] != '-' {
 		return "", "", false, false
 	}
-	name, value, hasValue = strings.Cut(strings.TrimLeft(arg, "-"), "=")
+	rest := arg[1:]
+	if rest[0] == '-' {
+		rest = rest[1:]
+	}
+	if rest == "" {
+		return "", "", false, false
+	}
+	name, value, hasValue = strings.Cut(rest, "=")
 	return name, value, hasValue, name != ""
 }
 
+// localValueFlags returns the names of flags on cmd that take a value argument.
+func localValueFlags(cmd *Command) map[string]bool {
+	out := map[string]bool{}
+	if cmd == nil || cmd.Flags == nil {
+		return out
+	}
+	set := newFlagSet()
+	cmd.Flags(set)
+	for name := range set.values {
+		if !set.bools[name] {
+			out[name] = true
+		}
+	}
+	return out
+}
+
 // splitGlobals takes the global flags out of a command line, wherever they stand (04 §1), and
-// returns them with the rest: the command and everything that follows it. A global flag that is
-// wrong fails the line, and the flags read before it are returned all the same: --json given
-// before it still decides how the refusal is written.
-func splitGlobals(args []string) (map[string]string, []string, *core.Error) {
+// returns them with the rest: the command and everything that follows it. Values following a
+// command's own value-taking flag (such as `session end --note --quiet`) are left intact rather
+// than hijacked as global flags. A global flag that is wrong fails the line, and the flags read
+// before it are returned all the same: --json given before it still decides how the refusal is
+// written.
+func splitGlobals(commands []*Command, args []string) (map[string]string, []string, *core.Error) {
 	globals := map[string]string{}
 	var rest []string
+	var words []string
+	collectingWords := true
+	var valFlags map[string]bool
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
@@ -203,9 +233,24 @@ func splitGlobals(args []string) (map[string]string, []string, *core.Error) {
 			break
 		}
 		name, value, hasValue, isFlag := splitFlag(arg)
-		takesNone, known := globalFlags[name]
-		if !isFlag || !known {
+		if !isFlag {
 			rest = append(rest, arg)
+			if collectingWords {
+				words = append(words, arg)
+				if cmd, extra := resolve(commands, words); cmd != nil && len(extra) == 0 {
+					valFlags = localValueFlags(cmd)
+				}
+			}
+			continue
+		}
+		takesNone, known := globalFlags[name]
+		if !known {
+			collectingWords = false
+			rest = append(rest, arg)
+			if !hasValue && valFlags[name] && i+1 < len(args) {
+				i++
+				rest = append(rest, args[i])
+			}
 			continue
 		}
 		if takesNone {

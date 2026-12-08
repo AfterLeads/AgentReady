@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/AfterLeads/AgentReady/assets/messages"
+	"github.com/AfterLeads/AgentReady/internal/brand"
 	"github.com/AfterLeads/AgentReady/internal/core"
 	"go.yaml.in/yaml/v4"
 )
@@ -92,7 +93,7 @@ func readCatalog(raw []byte) (catalog, []string) {
 			if strings.TrimSpace(part.text) == "" {
 				problems = append(problems, fmt.Sprintf("code %s: the %s part is missing", m.Code, part.name))
 			} else if rest := placeholder.ReplaceAllString(part.text, ""); anyBrace.MatchString(rest) {
-				problems = append(problems, fmt.Sprintf("code %s: a brace in the %s part is no placeholder; write {{name}}", m.Code, part.name))
+				problems = append(problems, fmt.Sprintf("code %s: a brace in the %s part is no placeholder; write {name}", m.Code, part.name))
 			} else if part.name == "do" && !commandToCopy.MatchString(part.text) {
 				problems = append(problems, fmt.Sprintf("code %s: the do part names no command to copy", m.Code))
 			}
@@ -226,6 +227,16 @@ func detailsOf(e *core.Error) map[string]any {
 	}
 	if _, ok := details["operation"]; !ok && e.Op != "" {
 		details["operation"] = e.Op
+	}
+	// Product naming defaults come from internal/brand so every refusal follows a rename (AR-REQ-0117).
+	if _, ok := details["binary"]; !ok {
+		details["binary"] = brand.Binary()
+	}
+	if _, ok := details["vault_dir"]; !ok {
+		details["vault_dir"] = brand.VaultDir()
+	}
+	if _, ok := details["product"]; !ok {
+		details["product"] = brand.DisplayName()
 	}
 	return details
 }

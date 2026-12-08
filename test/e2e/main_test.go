@@ -142,12 +142,14 @@ func command(dir string, args ...string) *exec.Cmd {
 	cmd := exec.Command(binary, args...)
 	cmd.Dir = dir
 	env := []string{}
+	vaultKey := brand.EnvPrefix() + "VAULT="
+	sessionKey := brand.EnvPrefix() + "SESSION="
 	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, brand.EnvPrefix()+"VAULT=") {
+		if !strings.HasPrefix(entry, vaultKey) && !strings.HasPrefix(entry, sessionKey) {
 			env = append(env, entry)
 		}
 	}
-	cmd.Env = append(append(env, hermetic...), brand.EnvPrefix()+"VAULT=")
+	cmd.Env = append(append(env, hermetic...), vaultKey, sessionKey)
 	return cmd
 }
 

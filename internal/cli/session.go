@@ -107,12 +107,14 @@ var sessionCommands = []*Command{
 }
 
 // startSession is session start (04 §3.2): tool, model and role are required, and the session
-// opens in the main worktree. The command opens a session of its own: --session names none here.
+// opens in the main worktree. The command opens a session of its own: an explicit --session flag
+// is refused, while an ambient AGENTREADY_SESSION environment variable is ignored.
 func startSession(ctx *Context) error {
-	if ctx.Session != "" {
+	if ctx.sessionFlag {
 		return core.Fail(core.ExitUsage, codeInvalidArgument, "start a session",
 			"session start opens a session of its own, and --session names one", map[string]any{"help": ctx.call.usage + " --help"})
 	}
+	ctx.Session = ""
 	if err := ctx.NoArguments(); err != nil {
 		return err
 	}
@@ -144,7 +146,7 @@ func startSession(ctx *Context) error {
 	ctx.Changed(s.ID)
 	data := startData{Session: s, Orientation: orientation{
 		Profile: v.cfg.Profile, Vault: v.dir,
-		Read: []string{brand.VaultDir() + "/AGENTREADY.md"}, Next: []string{"agentready status"},
+		Read: []string{brand.VaultDir() + "/AGENTREADY.md"}, Next: []string{brand.Binary() + " status"},
 	}}
 	return ctx.Output(data, func(w io.Writer) error {
 		if ctx.Quiet {

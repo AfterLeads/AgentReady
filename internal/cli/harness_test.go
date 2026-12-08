@@ -21,6 +21,7 @@ import (
 // name, and a command run in any other folder is refused instead of writing there.
 func init() {
 	_ = os.Setenv(brand.EnvPrefix()+"VAULT", filepath.Join(os.TempDir(), "no-vault-for-the-tests", vault.VaultDirName))
+	_ = os.Setenv(brand.EnvPrefix()+"SESSION", "")
 }
 
 // harness runs command lines of the engine in memory and keeps what it wrote.
@@ -109,6 +110,7 @@ func hideGitSettings(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv(brand.EnvPrefix()+"VAULT", "")
+	t.Setenv(brand.EnvPrefix()+"SESSION", "")
 }
 
 // prepareProject makes a folder a project with its vault: a copy of the plain layout.

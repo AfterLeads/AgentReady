@@ -61,8 +61,8 @@ var markCommand = &Command{
 		if err != nil {
 			return err
 		}
-		if err := session.Change(v.sessions, func(_ state.Snapshot, _ *eventlog.Store) error {
-			_, err := v.record(eventlog.Event{Type: "test.mark", Key: "test.mark:" + name, Data: map[string]any{"mark": name}})
+		if err := session.Change(v.sessions, func(_ state.Snapshot, store *eventlog.Store) error {
+			_, err := v.record(store, eventlog.Event{Type: "test.mark", Key: "test.mark:" + name, Data: map[string]any{"mark": name}})
 			return err
 		}); err != nil {
 			return err

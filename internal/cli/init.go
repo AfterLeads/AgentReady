@@ -103,7 +103,7 @@ func initProject(ctx *Context) error {
 		if named, err = filepath.Abs(named); err != nil {
 			return err
 		}
-		if filepath.Clean(named) != filepath.Clean(vaultDir) {
+		if !sameVaultTarget(named, vaultDir) {
 			return core.Fail(core.ExitUsage, codeInvalidArgument, "run init",
 				"init makes the vault in "+vaultDir+", not in "+named, map[string]any{"help": ctx.call.usage + " --help"})
 		}
@@ -145,7 +145,7 @@ func initProject(ctx *Context) error {
 	}
 	if ctx.Bool("dry-run") {
 		data.DryRun = true
-		data.Next = []string{"agentready init"}
+		data.Next = []string{brand.Binary() + " init"}
 		return ctx.Output(data, renderInit(data, ctx))
 	}
 	// 3. The repository of the project.
@@ -172,6 +172,9 @@ func initProject(ctx *Context) error {
 			continue // the vault does not exist yet
 		}
 		if v == nil {
+			if !ctx.sessionFlag {
+				ctx.Session = ""
+			}
 			if v, err = ctx.openAt(vaultDir); err != nil {
 				return err
 			}
@@ -188,14 +191,14 @@ func initProject(ctx *Context) error {
 				Subject: map[string]any{"step": step.Name}, Data: map[string]any{"step": step.Name}}
 		}
 		if err := v.change(func(_ state.Snapshot, store *eventlog.Store) error {
-			_, err := v.record(event)
+			_, err := v.record(store, event)
 			return err
 		}); err != nil {
 			return err
 		}
 	}
 	data.Changed = len(data.Writes) > 0
-	data.Next = []string{"agentready status", "agentready session start --tool <tool> --model <model> --role implementer"}
+	data.Next = []string{brand.Binary() + " status", brand.Binary() + " session start --tool <tool> --model <model> --role implementer"}
 	// The vault is committed after the command — with what an interrupted earlier run left
 	// uncommitted, should there be any.
 	ctx.Changed("in " + repo.Root)

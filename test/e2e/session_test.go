@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AfterLeads/AgentReady/internal/brand"
 	"github.com/AfterLeads/AgentReady/internal/eventlog"
 	"github.com/AfterLeads/AgentReady/internal/session"
 	"github.com/AfterLeads/AgentReady/internal/state"
@@ -132,5 +133,17 @@ func TestAR_AC_04061_SessionsRecordWhatTheyWereStartedWithAndEveryEventInBetween
 	if commits := vaultCommits(t, v.Dir); len(commits) != 3 ||
 		commits[0] != "chore(vault): session.end AR-SES-0001" || commits[1] != "chore(vault): session.start AR-SES-0001" {
 		t.Errorf("each command that changed the vault made one commit, got %q", commits)
+	}
+
+	// AGENTREADY_SESSION acts as the default for --session on the built binary (04 §10).
+	dirEnv := projectFor(t, success{prepare: prepareWithSession})
+	cmd := command(dirEnv, "session", "end", "--note", "closed via env", "--json")
+	cmd.Env = append(cmd.Env, brand.EnvPrefix()+"SESSION=AR-SES-0001")
+	outBytes, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("session end via AGENTREADY_SESSION failed: %v", err)
+	}
+	if sessionOf(t, string(outBytes))["note"] != "closed via env" {
+		t.Fatalf("expected session ended via AGENTREADY_SESSION, got %s", string(outBytes))
 	}
 }

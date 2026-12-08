@@ -77,11 +77,11 @@ func showStatus(ctx *Context) error {
 	var next []string
 	switch {
 	case !made.Done:
-		next = []string{"agentready init"}
+		next = []string{brand.Binary() + " init"}
 	case live == nil:
-		next = []string{"agentready session start --tool <tool> --model <model> --role implementer"}
+		next = []string{brand.Binary() + " session start --tool <tool> --model <model> --role implementer"}
 	default:
-		next = []string{"agentready session end"}
+		next = []string{brand.Binary() + " session end"}
 	}
 	data := statusData{
 		Vault:       v.dir,

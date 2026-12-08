@@ -53,7 +53,7 @@ func (c *call) topHelp(commands []*Command) int {
 
 // help is the help of one command (AR-REQ-1205): its purpose line, a plain explanation, what it
 // takes, and its examples — at least two, which the table test of the command line holds it to.
-func (c *call) help(cmd *Command) int {
+func (c *call) help(commands []*Command, cmd *Command) int {
 	set := newFlagSet()
 	if cmd.Flags != nil {
 		cmd.Flags(set)
@@ -65,7 +65,7 @@ func (c *call) help(cmd *Command) int {
 		Help:        cmd.Help,
 		Subcommands: []Example{}, Flags: set.help(), Examples: append([]Example{}, cmd.Examples...), GlobalFlags: globalFlagHelp,
 	}
-	for _, sub := range subcommands(tree, cmd.Path) {
+	for _, sub := range subcommands(commands, cmd.Path) {
 		data.Subcommands = append(data.Subcommands, Example{Args: strings.Join(sub.Path, " "), What: sub.Purpose})
 	}
 	if c.json {
