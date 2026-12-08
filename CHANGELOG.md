@@ -8,15 +8,21 @@ All notable changes to AgentReady are documented here. The format is based on
 
 ### Added
 
-- Command line and sessions: one entry point for every command, with the global flags (`--json`,
-  `--vault`, `--session`, `--quiet`, `--no-color`, `--help`) accepted wherever they stand; one JSON
-  envelope, with a published JSON Schema for it and for the output of every command under
-  `docs/reference/schemas`; the help of a command written from one description; a refusal in three
-  parts — what, why and what to do — from a message catalog with stable codes; and the exit codes
-  of the specification. The sessions: `session start`, `session end`, `session list` and
+- Command line, sessions and `init`: one entry point for every command, with the global flags
+  (`--json`, `--vault`, `--session`, `--quiet`, `--no-color`, `--help`) accepted wherever they
+  stand; one JSON envelope, with a published JSON Schema for it and for the output of every command
+  under `docs/reference/schemas`; the help of a command written from one description; a refusal in
+  three parts — what, why and what to do — from a message catalog with stable codes; and the exit
+  codes of the specification. The sessions: `session start`, `session end`, `session list` and
   `session show`, with one live session per worktree and every event a command writes while a
-  session is live carrying the session with its tool, its model and its role. Every command that
-  changes the vault makes exactly one commit in the vault's own repository. (AR-FEAT-0104)
+  session is live carrying the session with its tool, its model and its role. Project
+  initialisation (`agentready init` with `--dry-run` and `--mode`): creates the project repository
+  when none exists, builds the canonical vault step by step with idempotent re-runs and crash
+  recovery, keeps existing configuration and memory files, backs up a replaced `AGENTREADY.md` into
+  `state/backups/`, refuses uncommitted owner files with exit 5 without writing anything, and adds
+  the vault entry to `.git/info/exclude`; `go run ./tools/dev gen --golden` regenerates the golden
+  root file. Every command that changes the vault makes exactly one commit in the vault's own
+  repository. (AR-FEAT-0104)
 - Worklog and state: the append-only, hash-chained JSONL event log (daily segments, torn-line
   repair in every segment, idempotency keys, chain verification) and the projection machinery
   (reducers, atomic snapshot with catch-up and deterministic rebuild, kernel kill tests over every

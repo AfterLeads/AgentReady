@@ -54,6 +54,27 @@ messages:
       doubt.
     do: >-
       Run `{help}` to see the form it takes.
+  - code: AR-E2005
+    category: usage
+    what: >-
+      The project is not in the mode you named: it is {detected}, not {expected}.
+    why: >-
+      An empty project and one with a history are initialised the same way, but --mode asserts
+      which one the engine finds, so that nothing is made on a guess. A repeated init keeps the
+      mode it recorded the first time.
+    do: >-
+      Run `agentready init --mode {detected}`, or `agentready init` without --mode.
+  - code: AR-E2006
+    category: usage
+    what: >-
+      The default branch of this repository cannot be named: {message}.
+    why: >-
+      The engine protects one branch of the project, the default branch, and names it at init. On
+      a detached head, without main or master and with nothing else to go by, it cannot know
+      which one.
+    do: >-
+      Check out the branch to protect with `git switch <branch>`, then run `agentready init`
+      again.
   - code: AR-E3001
     category: invalid
     what: >-
@@ -95,6 +116,24 @@ messages:
       Run `git -C .agentready status` in the folder of the project to see what git says and fix
       what it names; then run `agentready init` there: it changes nothing that is in place and
       records in the vault what is waiting.
+  - code: AR-E4002
+    category: environment
+    what: >-
+      The git repository could not be made: {message}
+    why: >-
+      The engine keeps the records of a project in a repository of their own, and it needs the
+      folder of the project to be one git can work in.
+    do: >-
+      Read what git says, set the folder right, and run `agentready init` again.
+  - code: AR-E4003
+    category: environment
+    what: >-
+      The vault could not be made: {message}
+    why: >-
+      A folder or a file of the vault could not be made or written: something is in its way, or
+      the folder of the project is not yours to write. Nothing was recorded.
+    do: >-
+      Read what the message names, set it right, and run `agentready init` again.
   - code: AR-E5001
     category: human
     what: >-
@@ -104,6 +143,16 @@ messages:
       must never make it.
     do: >-
       Relay this message, and ask the human to run `{command}` in their own terminal.
+  - code: AR-E5002
+    category: human
+    what: >-
+      This folder holds files that no commit holds yet, and the engine never commits them.
+    why: >-
+      AgentReady builds on the first commit of the owner and commits nobody's files. It stops
+      here, and nothing was written.
+    do: >-
+      Ask the human to commit the files of the project — in a folder that is no repository, after
+      `git init` — and to run `agentready init` again.
   - code: AR-E7001
     category: conflict
     what: >-

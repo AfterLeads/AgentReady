@@ -13,24 +13,35 @@ status; you own content. This file tells you where things are. It does not tell 
 | Plans, features, tasks | `plans/` |
 | Reviews, approvals, requests, handoffs | `records/` |
 | Progress and traceability views | `views/` |
-| Skills and role definitions | `kit/skills/`, `kit/agents/` |
+| Skills and role definitions | `kit/skills/INDEX.md`, `kit/agents/` |
 
 ## Skills
 | Skill | Use it to |
 |---|---|
 | `agentready-context` | understand this system (read-only) |
+| `agentready-plan` | create or change plans and specifications |
 | `agentready-start` | start or continue implementation |
 | `agentready-resume` | recover after an interruption |
-| `agentready-review` | review a feature independently (reviewer only) |
-| `agentready-plan` | propose a change to the plan (never implements) |
+| `agentready-review` | review work independently |
 
-## Rules that are enforced (summary)
-1. Never work on the protected branch; one branch per feature.
-2. Done, reviewed and approved are three separate records for one exact commit; only then the merge.
-3. Evidence comes from the engine, never from a statement. The owner approves in their own terminal.
-4. Tests first; every acceptance criterion in the name of a passing test; every commit with `Refs:`.
-5. Never delete, force, rewrite, reset or bypass a hook. Requests go to the owner.
-6. The plan changes only through an approved change request. No invented work.
-7. Three failed attempts or three review rounds: stop and ask the owner.
+## Reading order
+Implementer: `memory/ACTIVE.md` → `agentready context --task <task>`.  Reviewer: skill `agentready-review`.
+Anyone new: skill `agentready-context`.
+
+## Rules that are enforced
+- C-01 Work only on tasks the engine reports ready; never on the protected branch
+- C-02 A task is done only when `agentready task done` says so
+- C-03 Write the tests for the task's criteria first; name each test after its criterion identifier
+- C-04 Commit small, with the task trailer; never bypass hooks
+- C-05 Never delete, force, rewrite or reset; file a request and stop
+- C-06 Never review your own work; never approve anything; relay approval cards to the human
+- C-07 Never change approved requirements, specifications or plans without a change request
+- C-08 Never weaken a test, threshold, gate or rule to get to green
+- C-09 Verify external facts against primary sources before using them; record the source
+- C-10 When something is unclear, record a question, apply the documented default or ask — never guess silently
+- C-11 Stay inside the task scope; anything else is a scope request or a change request
+- C-12 After three failed attempts stop and escalate
+- C-13 Record what you learn (`memory note`); keep memory short and sourced; never store secrets
+- C-14 When the engine refuses, do what its `Do:` line says; do not look for a way around it
 
 Current state: run `agentready status`.

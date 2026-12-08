@@ -124,7 +124,7 @@ func (c *Command) line() string {
 
 // tree is every command of the engine (04 §2), in the order of the document. A command without
 // Run is a group: it has subcommands and its help lists them.
-var tree = append([]*Command{versionCommand}, sessionCommands...)
+var tree = append([]*Command{versionCommand, initCommand}, sessionCommands...)
 
 // Commands returns every command that runs, in the order of the tree. The table tests of the
 // command line walk it.

@@ -320,7 +320,10 @@ func TestAR_AC_12031_EachExitCodeIsProducedByItsDocumentedCondition(t *testing.T
 		{core.ExitConfigInvalid, "a folder that belongs to no project", nil, prepareNoProject, []string{"session", "list"}},
 		{core.ExitConfigInvalid, "a folder named as the vault that is no vault", nil, nil, []string{"--vault", ".", "session", "list"}},
 		{core.ExitEnvironment, "a vault whose repository cannot be committed", nil, prepareBrokenVault, []string{"session", "end"}},
+		{core.ExitEnvironment, "a folder in which no repository can be made", nil, prepareBlockedRepository, []string{"init"}},
+		{core.ExitEnvironment, "a folder in which the vault cannot be made", nil, prepareBlockedVault, []string{"init"}},
 		{core.ExitHuman, "a human-only command without a terminal", testTree, nil, []string{"unlock"}},
+		{core.ExitHuman, "a folder with files that no commit holds", nil, prepareFiles, []string{"init"}},
 		{core.ExitConflict, "a second session in a worktree that has a live one", nil, prepareWithSession, startLine},
 		{core.ExitConflict, "a vault lock another process holds past the wait", nil, prepareHeldLock, []string{"session", "end"}},
 		{core.ExitNotFound, "a vault that is not there", nil, nil, []string{"--vault", filepath.Join("nowhere", vault.VaultDirName), "session", "list"}},
@@ -396,6 +399,15 @@ func TestAR_AC_12041_EveryRefusalHasWhatWhyAndDo(t *testing.T) {
 		{args: []string{"session", "end"}, prepare: prepareBrokenVault, changed: true},
 		{args: startLine, prepare: prepareWithSession},
 		{args: []string{"session", "end"}, prepare: prepareHeldLock},
+		// init: a mode that is no mode and one that is not the one found; a repository whose default
+		// branch cannot be named; a folder in which no repository can be made; files that no commit
+		// holds.
+		{args: []string{"init", "--mode", "old"}},
+		{args: []string{"init", "--mode", "existing"}},
+		{args: []string{"init"}, prepare: prepareDetached},
+		{args: []string{"init"}, prepare: prepareBlockedRepository},
+		{args: []string{"init"}, prepare: prepareFiles},
+		{args: []string{"init"}, prepare: prepareBlockedVault},
 	}
 	seen := map[string]bool{}
 	for _, r := range refusals {

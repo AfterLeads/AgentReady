@@ -122,7 +122,7 @@ func prepareProject(t *testing.T, dir string) project {
 // prepareNoProject is a folder that belongs to no project: nothing in it, and no vault named.
 func prepareNoProject(t *testing.T, dir string) project {
 	t.Helper()
-	t.Setenv(brand.EnvPrefix()+"VAULT", "")
+	hideGitSettings(t)
 	return project{}
 }
 

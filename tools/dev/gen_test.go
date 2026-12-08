@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -61,5 +62,43 @@ func TestGenPublishesTheSchemasOfTheMachineOutput(t *testing.T) {
 	}
 	if ok, detail := generatedCurrent(); !ok {
 		t.Fatalf("the generated files of this repository are current (run go run ./tools/dev gen), got %q", detail)
+	}
+}
+
+// The golden files hold what the engine generates (10 §2): only `gen --golden` writes them —
+// `gen` alone leaves them alone, and the check never looks at them, because a stale golden file
+// fails the test that compares against it. The first is the root file of a vault.
+func TestGenGoldenWritesTheGoldenFilesAndGenAloneLeavesThem(t *testing.T) {
+	golden, err := goldenFiles()
+	if err != nil || len(golden) != 1 || filepath.ToSlash(golden[0].path) != "internal/vault/testdata/AGENTREADY.md" {
+		t.Fatalf("the root file of a vault is the first golden file, got %v %v", golden, err)
+	}
+	generated, err := genFiles(moduleRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range generated {
+		if file.path == golden[0].path {
+			t.Fatalf("the check never looks at a golden file, and %s is among the generated ones", filepath.ToSlash(file.path))
+		}
+	}
+	// In a folder of the test's own — no module there, so it is the root the tool works on.
+	t.Chdir(t.TempDir())
+	target := filepath.Join(".", golden[0].path)
+	var log bytes.Buffer
+	if code := dispatch([]string{"gen"}, &log); code != 0 {
+		t.Fatalf("gen: %d\n%s", code, log.String())
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("gen alone writes no golden file, got %v", err)
+	}
+	if code := dispatch([]string{"gen", "--golden"}, &log); code != 0 {
+		t.Fatalf("gen --golden: %d\n%s", code, log.String())
+	}
+	if written, err := os.ReadFile(target); err != nil || !bytes.Equal(written, golden[0].data) {
+		t.Fatalf("gen --golden writes the generated root file, got %q %v", written, err)
+	}
+	if code := dispatch([]string{"gen", "--otherwise"}, &log); code != 2 {
+		t.Fatalf("gen reads no flag but --golden, got %d", code)
 	}
 }

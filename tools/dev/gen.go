@@ -12,6 +12,7 @@ import (
 	"github.com/AfterLeads/AgentReady/internal/cli"
 	"github.com/AfterLeads/AgentReady/internal/config"
 	"github.com/AfterLeads/AgentReady/internal/platform"
+	"github.com/AfterLeads/AgentReady/internal/vault"
 )
 
 // genFile is one generated file: where it lies under the repository root and what it must hold.
@@ -70,14 +71,34 @@ func genSchema() ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-// runGen implements `tools/dev gen`: regenerate every generated file. A file that already holds
-// what it must is left as it is.
-func runGen(log io.Writer) int {
+// goldenFiles are the golden files of the generated output (10 §2), by their path under the
+// repository root: what the engine writes when it generates a file, kept under testdata for its
+// tests to compare against. Only `gen --golden` writes them, and the check never looks at them: a
+// golden file that is stale fails its test.
+func goldenFiles() ([]genFile, error) {
+	rootFile, err := vault.RootFile()
+	if err != nil {
+		return nil, err
+	}
+	return []genFile{{filepath.Join("internal", "vault", "testdata", "AGENTREADY.md"), rootFile}}, nil
+}
+
+// runGen implements `tools/dev gen`: regenerate every generated file, and with golden the golden
+// files too. A file that already holds what it must is left as it is.
+func runGen(log io.Writer, golden bool) int {
 	root := moduleRoot()
 	files, err := genFiles(root)
 	if err != nil {
 		fmt.Fprintf(log, "FAIL: gen: %v\n", err)
 		return 1
+	}
+	if golden {
+		more, err := goldenFiles()
+		if err != nil {
+			fmt.Fprintf(log, "FAIL: gen --golden: %v\n", err)
+			return 1
+		}
+		files = append(files, more...)
 	}
 	for _, file := range files {
 		target := filepath.Join(root, file.path)
@@ -89,7 +110,7 @@ func runGen(log io.Writer) int {
 			fmt.Fprintf(log, "FAIL: gen: %v\n", err)
 			return 1
 		}
-		if err := platform.AtomicWritePoint("gen.schema", target, file.data, 0o644); err != nil {
+		if err := platform.AtomicWritePoint("gen.file", target, file.data, 0o644); err != nil {
 			fmt.Fprintf(log, "FAIL: gen: %v\n", err)
 			return 1
 		}

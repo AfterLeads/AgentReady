@@ -181,10 +181,19 @@ func TestAR_AC_01141_EveryStateChangingCommandMakesExactlyOneVaultCommit(t *test
 		}
 		dir := t.TempDir()
 		p := line.prepared(t, dir)
-		before := len(vaultCommits(t, p.vault))
+		// The vault the command works on: the prepared one, or the one of the folder — a command
+		// may be the one that makes it, and then there is nothing to count before.
+		v := p.vault
+		if v == "" {
+			v = filepath.Join(dir, vault.VaultDirName)
+		}
+		before := 0
+		if vault.IsVault(v) {
+			before = len(vaultCommits(t, v))
+		}
 		t.Chdir(dir)
 		code, _, errText := newHarness().run(line.args...)
-		commits := vaultCommits(t, p.vault)
+		commits := vaultCommits(t, v)
 		if code != 0 || len(commits) == 0 {
 			t.Errorf("%q must do its work, got %d: %s", strings.Join(line.args, " "), code, errText)
 			continue

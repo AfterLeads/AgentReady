@@ -27,6 +27,23 @@ var (
 		"LESSONS.md", "KNOWN-ISSUES.md", "OPEN-QUESTIONS.md", "ACTIVE.md"}
 )
 
+// layoutFolders lists every folder of the layout under the vault, relative to it, in the order
+// they are made.
+func layoutFolders() []string {
+	folders := append([]string{}, canonicalDirs...)
+	for _, group := range []struct {
+		prefix string
+		dirs   []string
+	}{
+		{"state/", stateDirs}, {"memory/", memoryDirs}, {"specs/", specsDirs}, {"records/", recordsDirs}, {"kit/", kitDirs},
+	} {
+		for _, dir := range group.dirs {
+			folders = append(folders, group.prefix+dir)
+		}
+	}
+	return folders
+}
+
 func template(path string) ([]byte, error) {
 	data, err := templates.ReadFile("templates/" + path)
 	if err != nil {
@@ -35,95 +52,41 @@ func template(path string) ([]byte, error) {
 	return platform.NormaliseText(data), nil
 }
 
-// Create lays out the canonical vault at <projectRoot>/.agentready (AR-REQ-0102): files come from
-// the embedded templates and existing files are never overwritten (AR-NFR-0005); the directories
-// are created; the vault becomes its own repository; the project's .git/info/exclude gains exactly
-// one /.agentready/ entry; and the initial vault commit carries the engine identity, unsigned and
-// without hooks (AR-REQ-0114). Create is idempotent.
+// Create lays out the canonical vault at <projectRoot>/.agentready (AR-REQ-0102) the way init
+// makes it — see Maker — and commits it once: files come from the embedded templates and existing
+// files are never overwritten, except a root file with other content, which is copied to
+// state/backups and replaced (AR-REQ-0105); the vault becomes its own repository; the project's
+// .git/info/exclude gains exactly one /.agentready/ entry; and the commit carries the engine
+// identity, unsigned and without hooks (AR-REQ-0114). Create is idempotent.
 func Create(projectRoot string, env []string) error {
-	vault := filepath.Join(projectRoot, VaultDirName)
-	if err := platform.MkdirAllUser(vault); err != nil {
-		return err
-	}
-	for _, d := range canonicalDirs {
-		if err := platform.MkdirAllUser(filepath.Join(vault, d)); err != nil {
+	m := Maker{Root: projectRoot, Env: env}
+	for _, step := range m.Steps() {
+		if _, err := step.Apply(); err != nil {
 			return err
 		}
 	}
-	for _, d := range stateDirs {
-		if err := platform.MkdirAllUser(filepath.Join(vault, "state", d)); err != nil {
-			return err
-		}
-	}
-	for _, d := range memoryDirs {
-		if err := platform.MkdirAllUser(filepath.Join(vault, "memory", d)); err != nil {
-			return err
-		}
-	}
-	for _, d := range specsDirs {
-		if err := platform.MkdirAllUser(filepath.Join(vault, "specs", d)); err != nil {
-			return err
-		}
-	}
-	for _, d := range recordsDirs {
-		if err := platform.MkdirAllUser(filepath.Join(vault, "records", d)); err != nil {
-			return err
-		}
-	}
-	for _, d := range kitDirs {
-		if err := platform.MkdirAllUser(filepath.Join(vault, "kit", d)); err != nil {
-			return err
-		}
-	}
-	seed := func(rel string, data []byte) error {
-		p := filepath.Join(vault, rel)
-		if _, err := os.Stat(p); err == nil {
-			return nil // never overwrite existing content (AR-NFR-0005)
-		}
-		return platform.AtomicWritePoint("vault.create."+filepath.ToSlash(rel), p, data, 0o600)
-	}
-	for _, f := range []struct{ tmpl, target string }{
-		{"AGENTREADY.md", "AGENTREADY.md"}, {"config.yaml", "config.yaml"}, {"gitignore", ".gitignore"},
-	} {
-		data, err := template(f.tmpl)
-		if err != nil {
-			return err
-		}
-		if err := seed(f.target, data); err != nil {
-			return err
-		}
-	}
-	for _, f := range memoryFiles {
-		data, err := template("memory/" + f)
-		if err != nil {
-			return err
-		}
-		if err := seed(filepath.Join("memory", f), data); err != nil {
-			return err
-		}
-	}
-	if err := seed(filepath.Join("state", "VERSION"), []byte("1\n")); err != nil {
-		return err
-	}
-	if err := seed(filepath.Join("state", "counters.json"), []byte("{}\n")); err != nil {
-		return err
-	}
-	if err := seed(filepath.Join("state", "state.json"), []byte("{\"last_seq\":0,\"last_hash\":\"\"}\n")); err != nil {
-		return err
-	}
-	if err := seed(filepath.Join("state", "inbox.jsonl"), []byte("")); err != nil {
-		return err
-	}
+	return CommitAll(filepath.Join(projectRoot, VaultDirName), "chore(vault): create the vault", env)
+}
 
-	if _, err := os.Stat(filepath.Join(vault, ".git")); os.IsNotExist(err) {
-		if out, err := platform.Run(vault, env, "git", "init", "-q", "-b", "main"); err != nil {
-			return fmt.Errorf("init the vault repository: %s", out)
+// records are what the engine's own records in a new vault begin as.
+var records = []struct{ target, content string }{
+	{"state/VERSION", "1\n"},
+	{"state/counters.json", "{}\n"},
+	{"state/state.json", "{\"last_seq\":0,\"last_hash\":\"\"}\n"},
+	{"state/inbox.jsonl", ""},
+}
+
+// excludeEntry is the line that keeps the vault out of the project's repository.
+var excludeEntry = "/" + VaultDirName + "/"
+
+// hasExcludeEntry reports whether the exclude file already carries the entry.
+func hasExcludeEntry(data []byte) bool {
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(line) == excludeEntry {
+			return true
 		}
 	}
-	if err := ensureExclude(filepath.Join(projectRoot, ".git", "info", "exclude")); err != nil {
-		return err
-	}
-	return CommitAll(vault, "chore(vault): create the vault", env)
+	return false
 }
 
 // ensureExclude appends the vault entry to the project's .git/info/exclude exactly once
@@ -131,20 +94,19 @@ func Create(projectRoot string, env []string) error {
 // from the brand so a rename keeps working (AR-REQ-0117).
 func ensureExclude(path string) error {
 	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil && !platform.Missing(err) {
 		return err
 	}
 	lines := strings.Split(string(data), "\n")
-	entry := "/" + VaultDirName + "/"
 	for _, line := range lines {
-		if strings.TrimSpace(line) == entry {
+		if strings.TrimSpace(line) == excludeEntry {
 			return nil
 		}
 	}
 	if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) != "" {
 		lines = append(lines, "")
 	}
-	lines = append(lines, "/"+VaultDirName+"/")
+	lines = append(lines, excludeEntry)
 	if err := platform.MkdirAllUser(filepath.Dir(path)); err != nil {
 		return err
 	}

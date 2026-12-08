@@ -9,6 +9,7 @@ import (
 	"github.com/AfterLeads/AgentReady/internal/core"
 	"github.com/AfterLeads/AgentReady/internal/eventlog"
 	"github.com/AfterLeads/AgentReady/internal/session"
+	"github.com/AfterLeads/AgentReady/internal/state"
 	"github.com/AfterLeads/AgentReady/internal/vault"
 )
 
@@ -34,6 +35,12 @@ func (c *Context) open() (*opened, error) {
 	if err != nil {
 		return nil, err
 	}
+	return c.openAt(dir)
+}
+
+// openAt is open over a vault the command found by its own rule — init makes one where the
+// project keeps it.
+func (c *Context) openAt(dir string) (*opened, error) {
 	c.call.vault = dir
 	cfg, err := config.Load(filepath.Join(dir, "config.yaml"))
 	if err != nil {
@@ -51,6 +58,13 @@ func (c *Context) open() (*opened, error) {
 		return nil, err
 	}
 	return o, nil
+}
+
+// change is the critical section for this vault (02 §5): the vault lock is taken, the function
+// sees the state as it is and appends its events through the store, and the snapshot is written
+// after them. No external command runs inside.
+func (o *opened) change(record func(snap state.Snapshot, store *eventlog.Store) error) error {
+	return session.Change(o.sessions, record)
 }
 
 // vaultDir resolves the vault a command works on (02 §7): the one named with --vault, then the one
