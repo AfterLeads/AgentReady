@@ -65,6 +65,13 @@ func (v Vault) load() (state.Snapshot, error) {
 	return v.projection().Load(&store)
 }
 
+// read loads the snapshot strictly in memory without writing state/state.json (02 §5), so
+// lock-free read-only commands never dirty the vault or race with lock-holding writers.
+func (v Vault) read() (state.Snapshot, error) {
+	store := v.store()
+	return v.projection().Read(&store)
+}
+
 // lock takes the vault lock for as long as the configuration says a command waits (02 §5). A
 // configuration that cannot be read is refused: nothing is done on a vault whose rules are not
 // known.
@@ -133,28 +140,32 @@ func Start(v Vault, worktree, tool, model, role string) (state.Session, error) {
 }
 
 // End closes a session: the one id names, or the live session of the worktree. The end is one
-// event with the time and the note; an end that comes again returns what was recorded and
-// appends nothing (AR-REQ-0413). Nothing live and no such session are not found.
-func End(v Vault, worktree, id, note string) (state.Session, error) {
+// event with the time and the note; an end that comes again returns what was recorded with
+// changed=false and writes nothing (AR-REQ-0413), preserving any newer live session in the
+// worktree. Nothing live and no such session are not found.
+func End(v Vault, worktree, id, note string) (state.Session, bool, error) {
 	lock, err := v.lock()
 	if err != nil {
-		return state.Session{}, err
+		return state.Session{}, false, err
 	}
 	defer lock.Release()
 	snap, err := v.load()
 	if err != nil {
-		return state.Session{}, err
+		return state.Session{}, false, err
 	}
 	if id == "" {
 		if id = state.ActiveSession(snap, worktree); id == "" {
-			return state.Session{}, core.Fail(core.ExitNotFound, codeNothingToEnd, "end a session",
+			return state.Session{}, false, core.Fail(core.ExitNotFound, codeNothingToEnd, "end a session",
 				"the worktree "+worktree+" has no live session", map[string]any{"worktree": worktree})
 		}
 	}
 	recorded, known := state.Sessions(snap)[id]
 	if !known {
-		return state.Session{}, core.Fail(core.ExitNotFound, codeNoSession, "end a session",
+		return state.Session{}, false, core.Fail(core.ExitNotFound, codeNoSession, "end a session",
 			"there is no session "+id, map[string]any{"session": id})
+	}
+	if recorded.Ended != "" {
+		return recorded, false, nil
 	}
 	store := v.store()
 	if _, err := store.Append(eventlog.Event{
@@ -163,25 +174,25 @@ func End(v Vault, worktree, id, note string) (state.Session, error) {
 		Subject: map[string]any{"session": id},
 		Data:    map[string]any{"note": note},
 	}); err != nil {
-		return state.Session{}, err
+		return state.Session{}, false, err
 	}
 	snap, err = v.projection().Load(&store)
 	if err != nil {
-		return state.Session{}, err
+		return state.Session{}, false, err
 	}
 	closed := state.Sessions(snap)[id]
 	if err := writeRecord(v.Dir, closed); err != nil {
-		return state.Session{}, err
+		return state.Session{}, false, err
 	}
-	if err := writeActive(v.Dir, closed.Worktree, ""); err != nil {
-		return state.Session{}, err
+	if err := writeActive(v.Dir, closed.Worktree, state.ActiveSession(snap, closed.Worktree)); err != nil {
+		return state.Session{}, false, err
 	}
-	return closed, nil
+	return closed, true, nil
 }
 
 // Active returns the live session of a worktree, and whether it has one.
 func Active(v Vault, worktree string) (state.Session, bool, error) {
-	snap, err := v.load()
+	snap, err := v.read()
 	if err != nil {
 		return state.Session{}, false, err
 	}
@@ -195,7 +206,7 @@ func Active(v Vault, worktree string) (state.Session, bool, error) {
 
 // List returns every session of the vault, the latest started first.
 func List(v Vault) ([]state.Session, error) {
-	snap, err := v.load()
+	snap, err := v.read()
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +225,7 @@ func List(v Vault) ([]state.Session, error) {
 
 // Show returns one session.
 func Show(v Vault, id string) (state.Session, error) {
-	snap, err := v.load()
+	snap, err := v.read()
 	if err != nil {
 		return state.Session{}, err
 	}
@@ -229,7 +240,7 @@ func Show(v Vault, id string) (state.Session, error) {
 // Actor returns the actor of a session: what every event a command writes while the session is
 // live carries (AR-REQ-0406). A session that is not in the log is not found.
 func Actor(v Vault, id string) (eventlog.Actor, error) {
-	snap, err := v.load()
+	snap, err := v.read()
 	if err != nil {
 		return eventlog.Actor{}, err
 	}
@@ -246,7 +257,7 @@ func Actor(v Vault, id string) (eventlog.Actor, error) {
 // zero actor: nobody acts. A session named that is not in the log is not found.
 func Acting(v Vault, worktree, id string) (eventlog.Actor, error) {
 	if id == "" {
-		snap, err := v.load()
+		snap, err := v.read()
 		if err != nil {
 			return eventlog.Actor{}, err
 		}
@@ -257,8 +268,8 @@ func Acting(v Vault, worktree, id string) (eventlog.Actor, error) {
 	return Actor(v, id)
 }
 
-// Snapshot returns the state of the vault, for a command that reads it.
-func Snapshot(v Vault) (state.Snapshot, error) { return v.load() }
+// Snapshot returns the state of the vault strictly in memory, for a command that reads it.
+func Snapshot(v Vault) (state.Snapshot, error) { return v.read() }
 
 // writeRecord writes the record of a session under state/sessions (03 §6).
 func writeRecord(dir string, s state.Session) error {

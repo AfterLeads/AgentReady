@@ -167,9 +167,9 @@ func TestTheEndClosesTheSessionAndIsRecordedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock.t = noon.Add(10 * time.Minute)
-	ended, err := End(v, MainWorktree, "", "the work is committed")
-	if err != nil {
-		t.Fatal(err)
+	ended, changed, err := End(v, MainWorktree, "", "the work is committed")
+	if err != nil || !changed {
+		t.Fatalf("first end closes the session and reports changed, got %v %v", changed, err)
 	}
 	if ended.ID != s.ID || ended.Ended != "2026-12-08T12:10:00.000Z" || ended.Note != "the work is committed" || ended.Tool != s.Tool {
 		t.Fatalf("the end returns the session as it is now, got %+v", ended)
@@ -196,21 +196,22 @@ func TestTheEndClosesTheSessionAndIsRecordedOnce(t *testing.T) {
 	if _, ok, err := Active(v, MainWorktree); ok || err != nil {
 		t.Fatalf("no live session in the worktree, got %v %v", ok, err)
 	}
-	// Again: the clock stands elsewhere, and still the recorded end comes back; nothing is appended.
+	// Again: the clock stands elsewhere, and still the recorded end comes back with changed=false;
+	// nothing is appended.
 	clock.t = noon.Add(11 * time.Minute)
-	again, err := End(v, MainWorktree, s.ID, "a note that is not recorded")
-	if err != nil || again != ended {
-		t.Fatalf("an end that comes again returns the recorded end, got %+v %v", again, err)
+	again, changed, err := End(v, MainWorktree, s.ID, "a note that is not recorded")
+	if err != nil || changed || again != ended {
+		t.Fatalf("an end that comes again returns the recorded end with changed=false, got %+v %v %v", again, changed, err)
 	}
 	if events := logEvents(t, v); len(events) != 2 {
 		t.Fatalf("the second end appends nothing, got %+v", events)
 	}
-	if _, err := End(v, MainWorktree, "", ""); err == nil {
+	if _, _, err := End(v, MainWorktree, "", ""); err == nil {
 		t.Fatal("a worktree without a live session has nothing to end")
 	} else {
 		codeOf(t, err, core.ExitNotFound, codeNothingToEnd)
 	}
-	_, err = End(v, MainWorktree, "AR-SES-0042", "")
+	_, _, err = End(v, MainWorktree, "AR-SES-0042", "")
 	codeOf(t, err, core.ExitNotFound, codeNoSession)
 	// The ended session can act no more: the actor of a session is asked of the log, and of a
 	// session that is not there the answer is that it is not there.
@@ -220,6 +221,18 @@ func TestTheEndClosesTheSessionAndIsRecordedOnce(t *testing.T) {
 	next, err := Start(v, MainWorktree, "opencode", "model-x", "implementer")
 	if err != nil || next.ID == s.ID {
 		t.Fatalf("the worktree takes a new session, got %+v %v", next, err)
+	}
+	// Re-ending the earlier already-ended session while next is live must be a no-op: changed=false,
+	// no event appended, and active/main.json still points to next.
+	replay, changed, err := End(v, MainWorktree, s.ID, "stale replay")
+	if err != nil || changed || replay != ended {
+		t.Fatalf("replaying end on an older session must be a no-op, got %+v %v %v", replay, changed, err)
+	}
+	if live := readActive(t, v, MainWorktree); live != next.ID {
+		t.Fatalf("active pointer must still name %s, got %q", next.ID, live)
+	}
+	if active, ok, err := Active(v, MainWorktree); err != nil || !ok || active.ID != next.ID {
+		t.Fatalf("live session must remain %s, got %+v %v %v", next.ID, active, ok, err)
 	}
 }
 
@@ -255,7 +268,7 @@ func TestTheFilesAreCachesOfTheLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := End(v, MainWorktree, "", ""); err != nil {
+	if _, _, err := End(v, MainWorktree, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	// A pointer that still names the ended session — a crash before it was cleared — makes the
@@ -307,7 +320,7 @@ func TestActingIsTheNamedSessionOrTheLiveOneOfTheWorktree(t *testing.T) {
 	if named, err := Acting(v, MainWorktree, s.ID); err != nil || named != actor {
 		t.Fatalf("a session named is the same actor, got %+v %v", named, err)
 	}
-	if _, err = End(v, MainWorktree, "", ""); err != nil {
+	if _, _, err = End(v, MainWorktree, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if actor, err := Acting(v, MainWorktree, ""); err != nil || actor != (eventlog.Actor{}) {
@@ -368,5 +381,107 @@ func TestChangeAppendsUnderTheLockAndWritesTheSnapshot(t *testing.T) {
 	}
 	if snapshot, _ := Snapshot(v); snapshot.LastSeq != before.LastSeq+2 {
 		t.Fatalf("two more events are in the snapshot, got %+v", snapshot)
+	}
+}
+
+// ValidRole recognises only the three documented roles; read-only operations never write
+// state/state.json when it is missing or behind the log; List breaks identical-timestamp ties by
+// ID descending; nil Clock falls back to the system clock; and lock/log failures propagate cleanly.
+func TestRolesLockFreeReadsAndErrorPaths(t *testing.T) {
+	for _, r := range []string{"implementer", "reviewer", "explorer"} {
+		if !ValidRole(r) {
+			t.Errorf("ValidRole(%q) must be true", r)
+		}
+	}
+	for _, r := range []string{"", "planner", "admin"} {
+		if ValidRole(r) {
+			t.Errorf("ValidRole(%q) must be false", r)
+		}
+	}
+	// Tie-breaking by ID when two sessions share the same Started timestamp.
+	v, _ := newVault(t)
+	first, err := Start(v, MainWorktree, "opencode", "m1", "implementer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Start(v, "feature-b", "opencode", "m1", "reviewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := List(v)
+	if err != nil || len(all) != 2 || all[0].ID != second.ID || all[1].ID != first.ID {
+		t.Fatalf("same-timestamp tie breaks by ID descending, got %+v %v", all, err)
+	}
+	// Read-only functions never recreate a missing state/state.json.
+	snapPath := filepath.Join(v.Dir, "state", "state.json")
+	if err := os.Remove(snapPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Snapshot(v); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := List(v); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Show(v, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := Active(v, MainWorktree); err != nil || !ok {
+		t.Fatalf("Active with missing state.json: %v %v", ok, err)
+	}
+	if _, err := Acting(v, MainWorktree, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(snapPath); !os.IsNotExist(err) {
+		t.Fatalf("read-only session calls must not write state.json, stat err=%v", err)
+	}
+	// Nil Clock falls back to SystemClock.
+	sys := Vault{Dir: v.Dir, ProjectDir: v.ProjectDir}
+	if _, err := Start(sys, "feature-c", "opencode", "m1", "explorer"); err != nil {
+		t.Fatalf("nil Clock uses system clock, got %v", err)
+	}
+	// Missing/corrupt config.yaml causes lock() to fail on Start, End, and Change.
+	brokenCfg := Vault{Dir: filepath.Join(t.TempDir(), "no-vault"), ProjectDir: t.TempDir()}
+	if _, err := Start(brokenCfg, MainWorktree, "opencode", "m1", "implementer"); err == nil {
+		t.Error("Start on missing vault config must fail")
+	}
+	if _, _, err := End(brokenCfg, MainWorktree, "", ""); err == nil {
+		t.Error("End on missing vault config must fail")
+	}
+	if err := Change(brokenCfg, func(state.Snapshot, *eventlog.Store) error { return nil }); err == nil {
+		t.Error("Change on missing vault config must fail")
+	}
+	// Unreadable state/events (a regular file where a folder must be) fails every read and write.
+	badLog, _ := newVault(t)
+	eventsPath := filepath.Join(badLog.Dir, "state", "events")
+	if err := os.RemoveAll(eventsPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(eventsPath, []byte("not a dir"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Start(badLog, MainWorktree, "opencode", "m1", "implementer"); err == nil {
+		t.Error("Start with unreadable events must fail")
+	}
+	if _, _, err := End(badLog, MainWorktree, "", ""); err == nil {
+		t.Error("End with unreadable events must fail")
+	}
+	if _, _, err := Active(badLog, MainWorktree); err == nil {
+		t.Error("Active with unreadable events must fail")
+	}
+	if _, err := List(badLog); err == nil {
+		t.Error("List with unreadable events must fail")
+	}
+	if _, err := Show(badLog, "AR-SES-0001"); err == nil {
+		t.Error("Show with unreadable events must fail")
+	}
+	if _, err := Actor(badLog, "AR-SES-0001"); err == nil {
+		t.Error("Actor with unreadable events must fail")
+	}
+	if _, err := Acting(badLog, MainWorktree, ""); err == nil {
+		t.Error("Acting with unreadable events must fail")
+	}
+	if err := Change(badLog, func(state.Snapshot, *eventlog.Store) error { return nil }); err == nil {
+		t.Error("Change with unreadable events must fail")
 	}
 }

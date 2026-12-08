@@ -168,11 +168,13 @@ func endSession(ctx *Context) error {
 	if err != nil {
 		return err
 	}
-	s, err := session.End(v.sessions, session.MainWorktree, ctx.Session, note)
+	s, changed, err := session.End(v.sessions, session.MainWorktree, ctx.Session, note)
 	if err != nil {
 		return err
 	}
-	ctx.Changed(s.ID)
+	if changed {
+		ctx.Changed(s.ID)
+	}
 	return ctx.Output(sessionData{Session: s}, func(w io.Writer) error {
 		if ctx.Quiet {
 			_, err := fmt.Fprintln(w, s.ID)
