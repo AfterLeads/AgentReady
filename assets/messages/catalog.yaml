@@ -18,6 +18,42 @@ messages:
     do: >-
       Run `agentready version` and report its output with this message to the project that builds
       the engine.
+  - code: AR-E2001
+    category: usage
+    what: >-
+      The engine knows no command {command}.
+    why: >-
+      A command exists only where the engine has it. Its name is misspelt, or it belongs to another
+      tool or to another version of the engine.
+    do: >-
+      Run `agentready --help` to see every command.
+  - code: AR-E2002
+    category: usage
+    what: >-
+      A flag of the command line is not right: {message}.
+    why: >-
+      Every flag is declared by the command it belongs to. A flag that is unknown, that lacks its
+      value or that has a value it cannot take is refused before anything runs.
+    do: >-
+      Run `{help}` to see every flag the command takes.
+  - code: AR-E2003
+    category: usage
+    what: >-
+      The command line is missing an input: {message}.
+    why: >-
+      A command that serves an agent never asks for what is missing. It refuses and names what it
+      needs, so that nothing waits on a person.
+    do: >-
+      Run `{help}` to see what the command takes.
+  - code: AR-E2004
+    category: usage
+    what: >-
+      An argument is not in the form the engine reads: {message}.
+    why: >-
+      The engine reads identifiers and values in one form only, so that what it records is never in
+      doubt.
+    do: >-
+      Run `{help}` to see the form it takes.
   - code: AR-E3001
     category: invalid
     what: >-
@@ -28,3 +64,12 @@ messages:
     do: >-
       Correct what the message names and run the command again. If this folder has no vault yet,
       run `agentready init`.
+  - code: AR-E5001
+    category: human
+    what: >-
+      This command is for the human owner alone, and it needs a terminal: {command}.
+    why: >-
+      A decision of this kind must come from a person the engine can see at a terminal. An agent
+      must never make it.
+    do: >-
+      Relay this message, and ask the human to run `{command}` in their own terminal.

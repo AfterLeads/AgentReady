@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The one shape of the machine output.",
+  "properties": {
+    "api": {
+      "type": "integer"
+    },
+    "command": {
+      "type": "string"
+    },
+    "data": {},
+    "error": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "details": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "do": {
+          "type": "string"
+        },
+        "what": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "code",
+        "details",
+        "do",
+        "what",
+        "why"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "version": {
+      "type": "string"
+    },
+    "warnings": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "api",
+    "command",
+    "data",
+    "error",
+    "ok",
+    "version",
+    "warnings"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,449 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/AfterLeads/AgentReady/assets/messages"
+	"github.com/AfterLeads/AgentReady/internal/brand"
+	"github.com/AfterLeads/AgentReady/internal/core"
+)
+
+// pingData is what the commands of the test tree report.
+type pingData struct {
+	Answer string `json:"answer"`
+}
+
+// say renders one line of text for a command of the test tree.
+func say(text string) func(io.Writer) error {
+	return func(w io.Writer) error {
+		_, err := fmt.Fprintln(w, text)
+		return err
+	}
+}
+
+// testTree is a tree of the test's own: a command anyone may run, one only the human owner may
+// run, one that fails as a defect of the engine, and one that fails with an exit code and no code
+// of the catalog — the way a package below the command line fails when it names no code.
+var testTree = []*Command{
+	{
+		Path: []string{"ping"}, Purpose: "Answer for a test.", Help: "It answers.", Data: pingData{},
+		Examples: []Example{{Args: "ping", What: "an answer"}},
+		Run:      func(ctx *Context) error { return ctx.Output(pingData{Answer: "pong"}, say("pong")) },
+	},
+	{
+		Path: []string{"unlock"}, Purpose: "Open what only the owner may open.", Help: "It opens.", Data: pingData{},
+		HumanOnly: true, Examples: []Example{{Args: "unlock", What: "it opens"}},
+		Run: func(ctx *Context) error { return ctx.Output(pingData{Answer: "open"}, say("open")) },
+	},
+	{
+		Path: []string{"broken"}, Purpose: "Fail as a defect does.", Help: "It fails.", Data: pingData{},
+		Examples: []Example{{Args: "broken", What: "a defect"}},
+		Run:      func(*Context) error { return errors.New("a condition that was expected to hold did not hold") },
+	},
+	{
+		Path: []string{"unnamed"}, Purpose: "Fail as a package below fails.", Help: "It fails.", Data: pingData{},
+		Flags:    func(s *FlagSet) { s.String("code", "the exit code of the failure") },
+		Examples: []Example{{Args: "unnamed --code 3", What: "a failure that names an exit code and no code of the catalog"}},
+		Run: func(ctx *Context) error {
+			code, _ := ctx.Str("code")
+
+			exit, _ := strconv.Atoi(code)
+			return &core.Error{Code: exit, Op: "read the vault", Msg: "a file is not in the form it expects"}
+		},
+	},
+}
+
+// AR-AC-12012: the global flags work on every command — a table test over the command tree (04
+// §1). Every command takes each global flag, before its name, after it and with a value, and each
+// flag does what it says. A command without a line that does its work fails the table first.
+func TestAR_AC_12012_TheGlobalFlagsWorkOnEveryCommand(t *testing.T) {
+	commands := Commands()
+	if len(commands) == 0 {
+		t.Fatal("the tree has commands")
+	}
+	for _, cmd := range commands {
+		t.Run(cmd.Name(), func(t *testing.T) {
+			line, listed := successLines[cmd.Name()]
+			if !listed || len(line) == 0 {
+				t.Fatalf("the test has no command line that does the work of %s; add one to successLines", cmd.Name())
+			}
+			// in changes nothing for the command: the same folder, prepared the same way.
+			in := func(args ...string) (int, string, string) {
+				t.Helper()
+				code, out, err, _ := inProject(t, args...)
+				return code, out, err
+			}
+			base, baseOut, baseErr := in(line...)
+			if base != 0 {
+				t.Fatalf("%q must do its work, got %d: %s", strings.Join(line, " "), base, baseErr)
+			}
+			if strings.Contains(baseOut+baseErr, "\x1b") {
+				t.Fatalf("with no terminal a command writes no colour:\n%s%s", baseOut, baseErr)
+			}
+
+			// --json: before the command, after it, with one dash or with a value — one envelope
+			// of a command that did its work, and nothing on the error stream.
+			for name, variant := range map[string][]string{
+				"before":       append([]string{"--json"}, line...),
+				"after":        append(append([]string{}, line...), "--json"),
+				"one dash":     append(append([]string{}, line...), "-json"),
+				"with a value": append(append([]string{}, line...), "--json=true"),
+			} {
+				code, out, err := in(variant...)
+				if code != base || err != "" {
+					t.Fatalf("--json, %s: exit %d and nothing on the error stream, got %d %q", name, base, code, err)
+				}
+				envelope := decodeJSON(t, out)
+				if envelope["ok"] != true || envelope["command"] != cmd.Name() || envelope["error"] != nil {
+					t.Fatalf("--json, %s: the envelope of a command that did its work, got %s", name, out)
+				}
+			}
+			if code, out, _ := in(append(append([]string{}, line...), "--json=false")...); code != 0 || out != baseOut {
+				t.Fatalf("--json=false is no machine output, got %d %q", code, out)
+			}
+
+			// --quiet: accepted wherever it stands, and it never prints more.
+			for _, variant := range [][]string{
+				append([]string{"--quiet"}, line...), append(append([]string{}, line...), "--quiet"),
+			} {
+				if code, out, err := in(variant...); code != 0 || err != "" || len(out) > len(baseOut) {
+					t.Fatalf("%q: quiet prints no more than %q, got %d %q %q", strings.Join(variant, " "), strings.Join(line, " "), code, out, err)
+				}
+			}
+
+			// --no-color: on a terminal a refusal is coloured, and the flag keeps the colour off.
+			h := newHarness()
+			h.opt.Terminal = Terminal{In: true, Out: true, Err: true}
+			if code, _, err := h.run(cmd.Name(), "--no-flag-of-this-command"); code != core.ExitUsage || !strings.Contains(err, "\x1b[31m") {
+				t.Fatalf("on a terminal a refusal is coloured, got %d %q", code, err)
+			}
+			h = newHarness()
+			h.opt.Terminal = Terminal{In: true, Out: true, Err: true}
+			if code, out, err := h.run("--no-color", cmd.Name(), "--no-flag-of-this-command"); code != core.ExitUsage || strings.Contains(out+err, "\x1b") {
+				t.Fatalf("--no-color keeps the colour off a refusal, got %d %q %q", code, out, err)
+			}
+
+			// --vault: the project's vault is read, as a word and with a value, and changes
+			// nothing; any folder is accepted as the value — what the command makes of it is its
+			// own answer, never an unknown flag; a missing value names the flag.
+			_, _, _, p := inProject(t, line...)
+			if p.vault != "" {
+				for _, variant := range [][]string{
+					append(append([]string{"--vault", p.vault}, line...), "--json"),
+					append(append([]string{}, line...), "--json", "--vault="+p.vault),
+				} {
+					if code, _, err := in(variant...); code != 0 || err != "" {
+						t.Fatalf("%q: the project's vault changes nothing, got %d %q", strings.Join(variant, " "), code, err)
+					}
+				}
+			}
+			for _, variant := range [][]string{
+				append(append([]string{"--vault", t.TempDir()}, line...), "--json"),
+				append(append([]string{}, line...), "--vault="+t.TempDir()),
+			} {
+				code, _, err := in(variant...)
+				if strings.Contains(err, "flag -vault") {
+					t.Fatalf("%q: a vault path is read and never refused as a flag, got %d %q", strings.Join(variant, " "), code, err)
+				}
+			}
+			if _, _, err := in("--vault"); !strings.Contains(err, "flag -vault needs a value") {
+				t.Fatalf("a global flag that lacks its value names itself, got %q", err)
+			}
+
+			// --session: the live session of the project changes nothing; any identifier is read
+			// and the command answers for it; a malformed one is a usage error that shows the form.
+			if p.session != "" {
+				if code, _, err := in(append([]string{"--session", p.session}, line...)...); code != 0 || err != "" {
+					t.Fatalf("--session with the live session changes nothing, got %d %q", code, err)
+				}
+			}
+			if code, _, err := in("--session", "AR-SES-0001", cmd.Name()); strings.Contains(err, "flag -session") || p.session == "AR-SES-0001" && code != 0 {
+				t.Fatalf("--session with a session is read, never refused as a flag, got %d %q", code, err)
+			}
+			if code, _, err := in("--session", "nope", cmd.Name()); code != core.ExitUsage || !strings.Contains(err, "AR-SES-<number>") {
+				t.Fatalf("a malformed session is a usage error, got %d %q", code, err)
+			}
+
+			// -h and --help: what the command does and at least two examples (AR-REQ-1205).
+			for _, where := range [][]string{{"-h", cmd.Name()}, {cmd.Name(), "-h"}, {"--help", cmd.Name()}, {cmd.Name(), "--help"}} {
+				code, out, err := in(where...)
+				if code != 0 || err != "" {
+					t.Fatalf("help, %q: exit 0 and nothing on the error stream, got %d %q", strings.Join(where, " "), code, err)
+				}
+				assertHelp(t, cmd, out)
+			}
+		})
+	}
+}
+
+// assertHelp holds a help text to its contract: the purpose line first and at least two examples.
+func assertHelp(t *testing.T, cmd *Command, out string) {
+	t.Helper()
+	lines := strings.Split(out, "\n")
+	if lines[0] != cmd.line() {
+		t.Fatalf("the first line of the help is the purpose line %q, got %q", cmd.line(), lines[0])
+	}
+	start := -1
+	for i, line := range lines {
+		if line == "Examples:" {
+			start = i
+		}
+	}
+	if start < 0 {
+		t.Fatalf("the help of %s has an examples section:\n%s", cmd.Name(), out)
+	}
+	examples := 0
+	for _, line := range lines[start+1:] {
+		if strings.HasPrefix(line, "  "+brand.Binary()+" ") {
+			examples++
+		}
+	}
+	if examples < 2 {
+		t.Fatalf("the help of %s shows at least two examples, got %d:\n%s", cmd.Name(), examples, out)
+	}
+}
+
+// AR-AC-12021: every command's --json output validates against the envelope schema, and its data
+// against the schema of the command (04 §5) — the schemas as they are published under
+// docs/reference/schemas, which `tools/dev gen` writes from the Go types.
+func TestAR_AC_12021_EveryCommandsJSONOutputValidatesAgainstTheEnvelopeSchema(t *testing.T) {
+	envelopeSchema := readSchema(t, "envelope")
+	commands := Commands()
+	if len(commands) == 0 {
+		t.Fatal("the tree has commands")
+	}
+	for _, cmd := range commands {
+		t.Run(cmd.Name(), func(t *testing.T) {
+			cases, listed := jsonCases[cmd.Name()]
+			if !listed || len(cases) == 0 {
+				t.Fatalf("the test has no command lines of %s; add them to jsonCases", cmd.Name())
+			}
+			dataSchema := readSchema(t, cmd.Name())
+			saw := map[bool]bool{}
+			for _, tc := range cases {
+				code, out, err, _ := inProject(t, append([]string{"--json"}, tc.args...)...)
+				if err != "" {
+					t.Fatalf("%q: the machine output writes nothing to the error stream, got %q", strings.Join(tc.args, " "), err)
+				}
+				envelope := decodeJSON(t, out)
+				if problems := schemaProblems(envelopeSchema, envelope, "envelope"); len(problems) > 0 {
+					t.Fatalf("%q: the envelope does not validate against its schema: %s\n%s", strings.Join(tc.args, " "), strings.Join(problems, "; "), out)
+				}
+				if (code == 0) != tc.ok || envelope["ok"] != tc.ok {
+					t.Fatalf("%q: exit %d with ok %v, wanted ok %v\n%s", strings.Join(tc.args, " "), code, envelope["ok"], tc.ok, out)
+				}
+				saw[tc.ok] = true
+				if tc.ok {
+					if problems := schemaProblems(dataSchema, envelope["data"], "data"); len(problems) > 0 {
+						t.Fatalf("%q: the data does not validate against the schema of the command: %s\n%s",
+							strings.Join(tc.args, " "), strings.Join(problems, "; "), out)
+					}
+				} else if failure, _ := envelope["error"].(map[string]any); failure == nil {
+					t.Fatalf("%q: a refusal carries its failure, got %s", strings.Join(tc.args, " "), out)
+				}
+			}
+			if !saw[true] || !saw[false] {
+				t.Fatalf("%s needs a command line that does its work and one that is refused", cmd.Name())
+			}
+		})
+	}
+	// The failure of the envelope is of the envelope's shape, with every field filled.
+	code, out, _, _ := inProject(t, "--json", "no-such-command")
+	envelope := decodeJSON(t, out)
+	failure, _ := envelope["error"].(map[string]any)
+	if code != core.ExitUsage || failure == nil {
+		t.Fatalf("an unknown command exits 2 with its failure in the envelope, got %d %s", code, out)
+	}
+	for _, field := range []string{"code", "category", "what", "why", "do"} {
+		if text, _ := failure[field].(string); text == "" {
+			t.Fatalf("the failure of the envelope fills %s:\n%s", field, out)
+		}
+	}
+	// The help is machine output as well: of one command, and of none.
+	helpSchema := readSchema(t, "help")
+	for _, args := range [][]string{{"version", "--help", "--json"}, {"--help", "--json"}} {
+		_, out, err, _ := inProject(t, args...)
+		envelope := decodeJSON(t, out)
+		if err != "" || envelope["command"] != "help" {
+			t.Fatalf("%q: the help in the envelope names itself, got %q %q", strings.Join(args, " "), out, err)
+		}
+		if problems := schemaProblems(envelopeSchema, envelope, "envelope"); len(problems) > 0 {
+			t.Fatalf("%q: the envelope of the help does not validate: %s", strings.Join(args, " "), strings.Join(problems, "; "))
+		}
+		if problems := schemaProblems(helpSchema, envelope["data"], "data"); len(problems) > 0 {
+			t.Fatalf("%q: the help does not validate against its schema: %s", strings.Join(args, " "), strings.Join(problems, "; "))
+		}
+	}
+}
+
+// AR-AC-12031: each exit code is produced by its documented condition (04 §4).
+//
+// Three codes have no condition in the engine yet, and the test says so rather than invent one: 1
+// (blocked by a gate, a guard or a rule), 6 (network) and 8 (cancelled). The first gate, the first
+// remote operation and the first command a person can cancel each arrive with their own feature,
+// and each adds its condition to the table below — the test fails until it does.
+func TestAR_AC_12031_EachExitCodeIsProducedByItsDocumentedCondition(t *testing.T) {
+	conditions := []struct {
+		exit    int
+		because string
+		tree    []*Command
+		args    []string
+	}{
+		{core.ExitOK, "a command that did its work", nil, []string{"version"}},
+		{core.ExitUsage, "an unknown command", nil, []string{"no-such-command"}},
+		{core.ExitUsage, "an unknown flag", nil, []string{"version", "--bogus"}},
+		{core.ExitUsage, "a command with no command named", nil, nil},
+		{core.ExitUsage, "an argument the command does not take", nil, []string{"version", "extra"}},
+		{core.ExitUsage, "a session named in a form the engine does not read", nil, []string{"--session", "nope", "version"}},
+		{core.ExitHuman, "a human-only command without a terminal", testTree, []string{"unlock"}},
+		{core.ExitInternal, "a command that failed as a defect of the engine", testTree, []string{"broken"}},
+	}
+	produced := map[int]bool{}
+	for _, c := range conditions {
+		code, _, err := newHarness().runTree(c.tree, c.args...)
+		if code != c.exit {
+			t.Errorf("%s must exit %d, got %d: %q", c.because, c.exit, code, err)
+		}
+		if c.exit != core.ExitOK && core.Category(c.exit) == "" {
+			t.Errorf("%d is no exit code of the table (04 §4): %s", c.exit, c.because)
+		}
+		produced[c.exit] = true
+	}
+	// A failure of a package below that names only an exit code keeps it when its category has a
+	// code of the catalog — the vault and its configuration — and is a defect otherwise: the
+	// engine cannot describe a failure it cannot name, and it does not pretend to.
+	for exit, want := range map[int]int{core.ExitConfigInvalid: core.ExitConfigInvalid, core.ExitConflict: core.ExitInternal} {
+		if code, _, _ := newHarness().runTree(testTree, "unnamed", "--code", fmt.Sprint(exit)); code != want {
+			t.Errorf("a failure that names exit %d and no code of the catalog leaves with %d, got %d", exit, want, code)
+		}
+	}
+	for _, exit := range []int{core.ExitBlocked, core.ExitNetwork, core.ExitCancelled} {
+		if core.Category(exit) == "" {
+			t.Errorf("exit %d is a row of the table (04 §4)", exit)
+		}
+		if produced[exit] {
+			t.Errorf("exit %d has a condition in the engine now: state it in the table of this test", exit)
+		}
+	}
+}
+
+// AR-AC-12041: every refusal message has the What, Why and What-to-do parts (04 §1) — for a
+// person in three labelled lines, with a command to copy, and the same three in the envelope. The
+// part is a property of the catalog: every entry is reached by one refusal here, so an entry whose
+// text leaves a placeholder unfilled is seen, not assumed away.
+func TestAR_AC_12041_EveryRefusalHasWhatWhyAndDo(t *testing.T) {
+	if problems, err := LintCatalog(); err != nil || len(problems) > 0 {
+		t.Fatalf("every entry of the catalog has its three parts, got %v %q", err, problems)
+	}
+	refusals := [][]string{
+		nil,
+		{"no-such-command"},
+		{"version", "--bogus"},
+		{"--json=nope"},
+		{"--vault"},
+		{"version", "extra"},
+		{"--session", "nope", "version"},
+		{"unlock"},
+		{"broken"},
+		{"unnamed", "--code", "3"},
+	}
+	seen := map[string]bool{}
+	for _, args := range refusals {
+		treeOf := tree
+		if len(args) > 0 && (args[0] == "unlock" || args[0] == "broken" || args[0] == "unnamed") {
+			treeOf = testTree
+		}
+		line := strings.Join(args, " ")
+		code, _, err := newHarness().runTree(treeOf, args...)
+		what, why, do := threeLines(t, err)
+		if code == 0 {
+			t.Fatalf("%q is a refusal, got exit 0", line)
+		}
+		for _, part := range []struct{ name, text string }{{"what", what}, {"why", why}, {"do", do}} {
+			if strings.TrimSpace(part.text) == "" || strings.Contains(part.text, "{") {
+				t.Errorf("%q: the %s of the refusal is written in full, got %q", line, part.name, part.text)
+			}
+		}
+		if !strings.Contains(do, "`"+brand.Binary()+" ") {
+			t.Errorf("%q: what to do names a command to copy, got %q", line, do)
+		}
+		// The same three in the envelope, under the category of the exit code.
+		h := newHarness()
+		_, out, errJSON := h.runTree(treeOf, append([]string{"--json"}, args...)...)
+		envelope := decodeJSON(t, out)
+		failure, _ := envelope["error"].(map[string]any)
+		if failure == nil || envelope["ok"] != false || errJSON != "" {
+			t.Fatalf("%q: the envelope carries the refusal and nothing else is written, got %s %q", line, out, errJSON)
+		}
+		if failure["category"] != core.Category(code) {
+			t.Errorf("%q: the category is the one of exit %d, got %v", line, code, failure["category"])
+		}
+		for field, text := range map[string]string{"what": what, "why": why, "do": do} {
+			if failure[field] != text {
+				t.Errorf("%q: the %s of the envelope is the one of the text, got %v against %q", line, field, failure[field], text)
+			}
+		}
+		if id, _ := failure["code"].(string); id != "" {
+			seen[id] = true
+		}
+	}
+	// Every entry of the catalog is reached by a refusal of this engine.
+	entries, problems := readCatalog([]byte(messages.Catalog))
+	if len(problems) > 0 {
+		t.Fatalf("the catalog reads, got %q", problems)
+	}
+	for code := range entries {
+		if !seen[code] {
+			t.Errorf("no refusal of this table reaches %s: add the condition that produces it", code)
+		}
+	}
+}
+
+// AR-AC-12061: agent-facing commands never read from the terminal; human commands without a
+// terminal exit 5 (04 §1, 05 §5). The gate of a human-only command is proven on a tree of the
+// test's own — the engine's tree gets its first human-only command with the human channel — and the
+// built binary is held to the first half in test/e2e: its commands end with a standard input that
+// is never written and never closed. A context holds no input at all.
+func TestAR_AC_12061_HumanCommandsWithoutATerminalExit5(t *testing.T) {
+	for _, terminal := range []Terminal{{}, {In: true}, {Out: true}, {Err: true}} {
+		h := newHarness()
+		h.opt.Terminal = terminal
+		code, out, err := h.runTree(testTree, "unlock")
+		what, _, do := threeLines(t, err)
+		if code != core.ExitHuman || out != "" {
+			t.Fatalf("a human-only command without a terminal exits 5 and prints nothing to the output, got %d %q", code, out)
+		}
+		if !strings.Contains(what, "for the human owner alone") || !strings.Contains(do, "run `"+brand.Binary()+" unlock` in their own terminal") {
+			t.Fatalf("the refusal is the sentence an agent relays to the human, got %q / %q", what, do)
+		}
+	}
+	h := newHarness()
+	h.opt.Terminal = Terminal{In: true, Out: true}
+	if code, out, err := h.runTree(testTree, "unlock"); code != 0 || !strings.Contains(out, "open") || err != "" {
+		t.Fatalf("with both streams terminals the command of the human owner runs, got %d %q %q", code, out, err)
+	}
+	// A command anyone may run asks nothing about terminals.
+	for _, terminal := range []Terminal{{}, {In: true, Out: true}} {
+		h := newHarness()
+		h.opt.Terminal = terminal
+		if code, _, err := h.runTree(testTree, "ping"); code != 0 || err != "" {
+			t.Fatalf("a command anyone may run asks nothing about terminals, got %d %q", code, err)
+		}
+	}
+	// The engine's own tree holds no human-only command yet: its first arrives with the human
+	// channel, which proves the gate on it — the same way as above — in place of this count.
+	humanOnly := 0
+	for _, cmd := range Commands() {
+		if cmd.HumanOnly {
+			humanOnly++
+		}
+	}
+	if humanOnly != 0 {
+		t.Errorf("%d command(s) of the engine are human-only: prove their gate here, on them", humanOnly)
+	}
+}
