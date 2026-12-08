@@ -72,7 +72,7 @@ func Create(projectRoot string, env []string) error {
 var records = []struct{ target, content string }{
 	{"state/VERSION", "1\n"},
 	{"state/counters.json", "{}\n"},
-	{"state/state.json", "{\"last_seq\":0,\"last_hash\":\"\"}\n"},
+	{"state/state.json", "{\"v\":1,\"last_seq\":0,\"last_hash\":\"\",\"data\":{\"takeovers\":0,\"unknown_events\":0}}\n"},
 	{"state/inbox.jsonl", ""},
 }
 
@@ -128,16 +128,16 @@ func engineEnv() []string {
 func CommitAll(vaultDir, message string, env []string) error {
 	args := []string{"-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.DevNull}
 	if out, err := platform.Run(vaultDir, env, "git", "status", "--porcelain"); err != nil {
-		return fmt.Errorf("vault status: %s", out)
+		return fmt.Errorf("vault status: %s", gitMessage(out, err))
 	} else if strings.TrimSpace(out) == "" {
 		return nil
 	}
 	if out, err := platform.Run(vaultDir, env, "git", append(args, "add", "-A")...); err != nil {
-		return fmt.Errorf("vault add: %s", out)
+		return fmt.Errorf("vault add: %s", gitMessage(out, err))
 	}
 	if out, err := platform.Run(vaultDir, append(engineEnv(), env...), "git",
 		append(args, "commit", "-q", "-m", message)...); err != nil {
-		return fmt.Errorf("vault commit: %s", out)
+		return fmt.Errorf("vault commit: %s", gitMessage(out, err))
 	}
 	return nil
 }

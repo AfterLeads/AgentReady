@@ -169,9 +169,14 @@ func TestTheDefaultBranchFollowsTheDocumentedOrder(t *testing.T) {
 	if b, err := defaultBranchOf(repo, settingsFile(t, "[init]\n\tdefaultBranch = nothing\n")); err != nil || b != "main" {
 		t.Fatalf("the setting names a branch that is not there: main, got %q %v", b, err)
 	}
-	// The branch the remote's HEAD points at comes before all of that.
-	gitOf(t, repo, "update-ref", "refs/remotes/origin/main", "refs/heads/main")
+	// The branch the remote's HEAD points at comes before all of that. Real git symbolic refs for a
+	// remote HEAD always point to refs/remotes/<remote>/<branch>; a non-remote ref is ignored.
+	gitOf(t, repo, "update-ref", "refs/remotes/origin/release", "refs/heads/release")
 	gitOf(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/release")
+	if b, err := defaultBranchOf(repo, hermeticGit); err != nil || b != "main" {
+		t.Fatalf("a non-remote HEAD target is ignored and falls back to main, got %q %v", b, err)
+	}
+	gitOf(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release")
 	if b, err := defaultBranchOf(repo, settingsFile(t, "[init]\n\tdefaultBranch = develop\n")); err != nil || b != "release" {
 		t.Fatalf("the branch the remote points at, got %q %v", b, err)
 	}
@@ -210,6 +215,13 @@ func TestInitRepositoryMakesARepositoryOnTheBranchAndNothingElse(t *testing.T) {
 	}
 	if paths := pathsOf(t, root); !slices.Equal(paths, []string{".git"}) {
 		t.Fatalf("the repository and nothing else, got %q", paths)
+	}
+	// When git cannot be launched (missing working directory -> empty output), AR-E4002 still
+	// carries a non-empty message from err.Error() rather than an empty string.
+	err = InitRepository(filepath.Join(t.TempDir(), "does-not-exist"), "main", hermeticGit)
+	var ve *Error
+	if !errors.As(err, &ve) || ve.Code != core.ExitEnvironment || ve.ID != "AR-E4002" || strings.TrimSpace(ve.Msg) == "" {
+		t.Fatalf("launch failure must populate AR-E4002 Msg, got %+v", err)
 	}
 }
 
@@ -409,6 +421,20 @@ func TestAR_AC_01031_TheGeneratedRootFileIsTheGoldenOne(t *testing.T) {
 	if id := regexp.MustCompile(`AR-[A-Z]+-[0-9]+`).FindString(text); id != "" {
 		t.Errorf("the root file holds no identifier, found %s", id)
 	}
+	// Rendered under an alternate brand, no hardcoded default product name remains (AR-REQ-0117).
+	alt, err := renderRootFile("OtherTool", "othertool", ".othertool", "othertool-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	altText := string(alt)
+	for _, want := range []string{"# OtherTool", "(`othertool`)", "`.othertool/`", "`othertool-review`", "`othertool status`"} {
+		if !strings.Contains(altText, want) {
+			t.Errorf("alternate brand root file must contain %q", want)
+		}
+	}
+	if strings.Contains(strings.ToLower(altText), "agentready") {
+		t.Errorf("alternate brand root file must not hardcode agentready:\n%s", altText)
+	}
 }
 
 // A run killed while git made the repository of the vault leaves it half made — a .git folder
@@ -445,6 +471,40 @@ func TestTheMakerCompletesARepositoryOfTheVaultThatWasLeftHalfMade(t *testing.T)
 	}
 	if err := CommitAll(v, "chore(vault): create the vault", hermeticGit); err != nil {
 		t.Errorf("the completed repository takes the commit of the vault, got %v", err)
+	}
+	// The same when the project root already holds a real parent .git repository: hasRepository
+	// must NOT walk up to the parent .git, Maker must complete .agentready/.git, and CommitAll must
+	// commit into the vault repository while leaving the parent project repository untouched.
+	parent := t.TempDir()
+	gitOf(t, parent, "init", "-q", "-b", "main")
+	commitTree(t, parent, "chore(repo): project commit")
+	parentHead := gitOf(t, parent, "rev-parse", "HEAD")
+	parentHalf := filepath.Join(parent, VaultDirName, ".git")
+	if err := os.MkdirAll(parentHalf, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(parentHalf, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pm := Maker{Root: parent, Env: hermeticGit}
+	if pm.hasRepository() {
+		t.Fatal("hasRepository must be false for a half-made vault .git even inside a parent git repo")
+	}
+	if _, err := applySteps(pm); err != nil {
+		t.Fatal(err)
+	}
+	if !pm.hasRepository() {
+		t.Fatal("after applySteps, the vault owns its own repository")
+	}
+	pv := filepath.Join(parent, VaultDirName)
+	if err := CommitAll(pv, "chore(vault): create the vault", hermeticGit); err != nil {
+		t.Fatalf("vault commit after completing half-made repo: %v", err)
+	}
+	if got := gitOf(t, parent, "rev-parse", "HEAD"); got != parentHead {
+		t.Errorf("parent project HEAD must not move when committing vault, got %s vs %s", got, parentHead)
+	}
+	if status := gitOf(t, parent, "status", "--porcelain", "--untracked-files=all"); status != "" {
+		t.Errorf("parent project status must stay clean, got %q", status)
 	}
 }
 

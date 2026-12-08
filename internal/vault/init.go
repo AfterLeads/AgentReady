@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/AfterLeads/AgentReady/internal/brand"
 	"github.com/AfterLeads/AgentReady/internal/core"
 	"github.com/AfterLeads/AgentReady/internal/platform"
 )
@@ -113,7 +114,7 @@ func (r Repository) DefaultBranch(remote string, env []string) (string, error) {
 		return r.Branch, nil
 	}
 	if out, err := platform.Run(r.Root, env, "git", "symbolic-ref", "-q", "refs/remotes/"+remote+"/HEAD"); err == nil {
-		if name, _ := strings.CutPrefix(strings.TrimSpace(out), "refs/heads/"); r.hasBranch(name, env) {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(out), "refs/remotes/"+remote+"/"); ok && r.hasBranch(name, env) {
 			return name, nil
 		}
 	}
@@ -155,12 +156,21 @@ func (r Repository) hasBranch(name string, env []string) bool {
 	return err == nil
 }
 
+// gitMessage returns git's trimmed output when present, falling back to err.Error() when the
+// process could not be launched and produced no output.
+func gitMessage(out string, err error) string {
+	if msg := strings.TrimSpace(out); msg != "" {
+		return msg
+	}
+	return err.Error()
+}
+
 // InitRepository makes the folder a repository whose checked-out branch is the one named: no
 // commit and no file. A folder that cannot be made one is an environment problem.
 func InitRepository(root, branch string, env []string) error {
 	if out, err := platform.Run(root, env, "git", "init", "-q", "-b", branch); err != nil {
 		return &Error{Code: core.ExitEnvironment, ID: "AR-E4002", Op: "make the repository of the project",
-			Msg: strings.TrimSpace(out)}
+			Msg: gitMessage(out, err)}
 	}
 	return nil
 }
@@ -249,7 +259,7 @@ func (m Maker) repository(apply bool) ([]Change, error) {
 	makeRepository := func() error {
 		if out, err := platform.Run(v, m.Env, "git", "init", "-q", "-b", "main"); err != nil {
 			return &Error{Code: core.ExitEnvironment, ID: "AR-E4002", Op: "make the repository of the vault",
-				Msg: strings.TrimSpace(out)}
+				Msg: gitMessage(out, err)}
 		}
 		return nil
 	}
@@ -294,10 +304,13 @@ func (m Maker) repository(apply bool) ([]Change, error) {
 	return changes, nil
 }
 
-// hasRepository asks git whether the repository of the vault is whole.
+// hasRepository asks git whether the vault folder itself holds a whole repository. Setting
+// GIT_CEILING_DIRECTORIES to the project root and requiring the output ".git" prevents git from
+// walking up to the parent project's .git when the vault's own .git is half-made.
 func (m Maker) hasRepository() bool {
-	out, err := platform.Run(filepath.Join(m.Root, VaultDirName), m.Env, "git", "rev-parse", "--git-dir")
-	return err == nil && strings.TrimSpace(out) != ""
+	env := append(append([]string{}, m.Env...), "GIT_CEILING_DIRECTORIES="+m.Root)
+	out, err := platform.Run(filepath.Join(m.Root, VaultDirName), env, "git", "rev-parse", "--git-dir")
+	return err == nil && strings.TrimSpace(out) == ".git"
 }
 
 // exclude adds the entry of the vault to the project's .git/info/exclude when it is not there.
@@ -394,5 +407,23 @@ func (m Maker) seed(vaultDir, target string, content []byte, apply bool) ([]Chan
 	return []Change{{Path: m.relative(path), Action: ActionCreate}}, nil
 }
 
-// RootFile is the root file of a vault as the engine generates it (07 §1.1).
-func RootFile() ([]byte, error) { return template("AGENTREADY.md") }
+// renderRootFile fills the embedded AGENTREADY.md template with the given product names.
+func renderRootFile(display, binary, vaultDir, skillPrefix string) ([]byte, error) {
+	raw, err := template("AGENTREADY.md")
+	if err != nil {
+		return nil, err
+	}
+	replacer := strings.NewReplacer(
+		"{{display}}", display,
+		"{{binary}}", binary,
+		"{{vault_dir}}", vaultDir,
+		"{{skill_prefix}}", skillPrefix,
+	)
+	return []byte(replacer.Replace(string(raw))), nil
+}
+
+// RootFile is the root file of a vault as the engine generates it (07 §1.1), rendered from
+// internal/brand so a rename is a one-file change (AR-REQ-0117).
+func RootFile() ([]byte, error) {
+	return renderRootFile(brand.DisplayName(), brand.Binary(), brand.VaultDir(), brand.SkillPrefix())
+}
