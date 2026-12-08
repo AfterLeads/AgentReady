@@ -1,4 +1,5 @@
-// Package platform — file system (atomic write, permissions, normaliser), process start and tree termination, terminal detection, user directories, fault-injection points
-// Layer 0 per blueprint/02-ARCHITECTURE.md §3. Skeleton: delivered in its planned feature; until
-// then it exists only so the boundaries and the architecture test are in place.
+// Package platform isolates operating-system-specific behaviour (layer 0): atomic file writes with
+// user-only permissions, canonical text normalisation, missing-path classification, process launch
+// and process-tree termination, OS file locks, process liveness probes, terminal detection, and
+// test fault-injection points.
 package platform
