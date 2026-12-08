@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -11,16 +12,21 @@ import (
 )
 
 // The entry command adds nothing to the engine: the command line it hands over is served as
-// internal/cli serves it, with the version the build set. (The built binary is driven end to end
-// in test/e2e.)
+// internal/cli serves it, with the version and build facts the build set. (The built binary is
+// driven end to end in test/e2e.)
 func TestTheEntryCommandLineServesVersionWithTheBuiltVersion(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := cli.Execute([]string{"version"}, cli.Options{Stdout: &stdout, Stderr: &stderr, Version: version})
+	code := cli.Execute([]string{"version"}, cli.Options{
+		Stdout: &stdout, Stderr: &stderr, Version: version, Commit: commit, BuildTime: buildTime,
+	})
 	if code != 0 || stderr.Len() != 0 {
 		t.Fatalf("version must exit 0 silently, got %d, stderr %q", code, stderr.String())
 	}
-	if stdout.String() != brand.Binary()+" "+version+"\n" {
-		t.Fatalf("unexpected version line %q", stdout.String())
+	lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n")
+	if len(lines) < 3 || lines[0] != brand.Binary()+" "+version ||
+		!strings.Contains(lines[1], runtime.Version()) ||
+		!strings.Contains(lines[2], runtime.GOOS+"/"+runtime.GOARCH) {
+		t.Fatalf("unexpected version output %q", stdout.String())
 	}
 }
 

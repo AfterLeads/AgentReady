@@ -11,16 +11,23 @@ import (
 	"github.com/AfterLeads/AgentReady/internal/platform"
 )
 
-// version is pinned by the release process (AR-FEAT-1204) and set at build time:
+// version, commit and buildTime are pinned by the release process (AR-FEAT-1204) and set at build
+// time:
 //
-//	go build -ldflags "-X github.com/AfterLeads/AgentReady/cmd/agentready.version=<v>"
-var version = "0.0.0"
+//	go build -ldflags "-X main.version=<v> -X main.commit=<sha> -X main.buildTime=<rfc3339>"
+var (
+	version   = "0.0.0"
+	commit    = ""
+	buildTime = ""
+)
 
 func main() {
 	os.Exit(cli.Execute(os.Args[1:], cli.Options{
-		Stdout:  os.Stdout,
-		Stderr:  os.Stderr,
-		Version: version,
+		Stdout:    os.Stdout,
+		Stderr:    os.Stderr,
+		Version:   version,
+		Commit:    commit,
+		BuildTime: buildTime,
 		Terminal: cli.Terminal{
 			In:  platform.IsTerminal(os.Stdin),
 			Out: platform.IsTerminal(os.Stdout),

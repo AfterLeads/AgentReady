@@ -11,13 +11,15 @@ import (
 	"github.com/AfterLeads/AgentReady/internal/core"
 )
 
-// Options is what the entry command provides: where the engine writes, its version, and whether
-// the standard streams are terminals.
+// Options is what the entry command provides: where the engine writes, its version and optional
+// build-time facts (commit, build time), and whether the standard streams are terminals.
 type Options struct {
-	Stdout   io.Writer
-	Stderr   io.Writer
-	Version  string
-	Terminal Terminal
+	Stdout    io.Writer
+	Stderr    io.Writer
+	Version   string
+	Commit    string
+	BuildTime string
+	Terminal  Terminal
 }
 
 // Terminal says which standard streams are terminals: the human channel asks it (05 §5), and
