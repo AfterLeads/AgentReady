@@ -8,21 +8,25 @@ All notable changes to AgentReady are documented here. The format is based on
 
 ### Added
 
-- Command line, sessions and `init`: one entry point for every command, with the global flags
-  (`--json`, `--vault`, `--session`, `--quiet`, `--no-color`, `--help`) accepted wherever they
-  stand; one JSON envelope, with a published JSON Schema for it and for the output of every command
-  under `docs/reference/schemas`; the help of a command written from one description; a refusal in
-  three parts — what, why and what to do — from a message catalog with stable codes; and the exit
-  codes of the specification. The sessions: `session start`, `session end`, `session list` and
-  `session show`, with one live session per worktree and every event a command writes while a
-  session is live carrying the session with its tool, its model and its role. Project
-  initialisation (`agentready init` with `--dry-run` and `--mode`): creates the project repository
-  when none exists, builds the canonical vault step by step with idempotent re-runs and crash
-  recovery, keeps existing configuration and memory files, backs up a replaced `AGENTREADY.md` into
-  `state/backups/`, refuses uncommitted owner files with exit 5 without writing anything, and adds
-  the vault entry to `.git/info/exclude`; `go run ./tools/dev gen --golden` regenerates the golden
-  root file. Every command that changes the vault makes exactly one commit in the vault's own
-  repository. (AR-FEAT-0104)
+- Command line, sessions, `init`, `status` and `version`: one entry point for every command, with
+  the global flags (`--json`, `--vault`, `--session`, `--quiet`, `--no-color`, `--help`) accepted
+  wherever they stand; one JSON envelope, with a published JSON Schema for it and for the output of
+  every command under `docs/reference/schemas`; the help of a command written from one description;
+  a refusal in three parts — what, why and what to do — from a message catalog with stable codes;
+  and the exit codes of the specification. The sessions: `session start`, `session end`,
+  `session list` and `session show`, with one live session per worktree and every event a command
+  writes while a session is live carrying the session with its tool, its model and its role.
+  Project initialisation (`agentready init` with `--dry-run` and `--mode`): creates the project
+  repository when none exists, builds the canonical vault step by step with idempotent re-runs and
+  crash recovery, keeps existing configuration and memory files, backs up a replaced
+  `AGENTREADY.md` into `state/backups/`, refuses uncommitted owner files with exit 5 without
+  writing anything, and adds the vault entry to `.git/info/exclude`; `go run ./tools/dev gen
+  --golden` regenerates the golden root file. Read-only `agentready status` reports the vault,
+  effective profile, recorded initialisation, live session, worklog event count and pending human
+  item counts; `agentready version` prints `<binary> <version>` on the first line followed by Go
+  version, platform, and build-time commit and timestamp when injected via `-ldflags`. Every
+  command that changes the vault makes exactly one commit in the vault's own repository.
+  (AR-FEAT-0104)
 - Worklog and state: the append-only, hash-chained JSONL event log (daily segments, torn-line
   repair in every segment, idempotency keys, chain verification) and the projection machinery
   (reducers, atomic snapshot with catch-up and deterministic rebuild, kernel kill tests over every
