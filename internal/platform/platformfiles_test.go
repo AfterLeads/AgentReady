@@ -45,7 +45,7 @@ func TestAR_AC_00083_ThePlatformIsChosenWhenTheBinaryIsBuilt(t *testing.T) {
 			t.Errorf("%s is built on %s: %t", f, build.Default.GOOS, built[f])
 		}
 	}
-	for _, f := range []string{"write.go", "proc.go", "lockrecord.go"} {
+	for _, f := range []string{"write.go", "proc.go", "lockrecord.go", "terminal.go"} {
 		if !built[f] {
 			t.Errorf("%s must be built on every platform; on %s it is not", f, build.Default.GOOS)
 		}
