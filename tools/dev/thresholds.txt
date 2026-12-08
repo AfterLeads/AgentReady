@@ -10,3 +10,5 @@ github.com/AfterLeads/AgentReady/internal/config=80
 github.com/AfterLeads/AgentReady/internal/core=80
 github.com/AfterLeads/AgentReady/internal/eventlog=80
 github.com/AfterLeads/AgentReady/internal/state=80
+github.com/AfterLeads/AgentReady/internal/session=80
+github.com/AfterLeads/AgentReady/internal/cli=80
