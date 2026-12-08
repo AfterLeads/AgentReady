@@ -38,8 +38,8 @@ func snapshotPath(dir string) string {
 	return filepath.Join(dir, "state", "state.json")
 }
 
-// DefaultReducers folds the event types defined so far (03 §5.2): the vault events. Unknown types
-// are counted, never guessed (02 §5).
+// DefaultReducers folds the event types defined so far (03 §5.2): the vault events and the
+// session events. Unknown types are counted, never guessed (02 §5).
 func DefaultReducers() map[string]Reducer {
 	return map[string]Reducer{
 		"vault.initialised": func(data map[string]any, e eventlog.Event) {
@@ -52,7 +52,52 @@ func DefaultReducers() map[string]Reducer {
 				"at":         e.Ts,
 			}
 		},
+		// A session is recorded with what its start says of it — tool, model and role from the
+		// actor, host, worktree and start from the data — and is the live session of its worktree
+		// from then on. The log is folded as it is: a later start in the same worktree makes that
+		// session the live one; the engine refuses such a start before it is written.
+		"session.started": func(data map[string]any, e eventlog.Event) {
+			id := text(e.Subject["session"])
+			table(data, "sessions")[id] = map[string]any{
+				"tool": e.Actor.Tool, "model": e.Actor.Model, "role": e.Actor.Role,
+				"host": e.Data["host"], "worktree": e.Data["worktree"], "started": e.Ts,
+			}
+			table(data, "active_sessions")[text(e.Data["worktree"])] = id
+		},
+		// The end closes the session with its time and its note, and its worktree has no live
+		// session afterwards. An end without a note leaves none. A session the log never started
+		// is closed all the same, with nothing else known of it.
+		"session.ended": func(data map[string]any, e eventlog.Event) {
+			id := text(e.Subject["session"])
+			sessions := table(data, "sessions")
+			record, ok := sessions[id].(map[string]any)
+			if !ok {
+				record = map[string]any{}
+				sessions[id] = record
+			}
+			record["ended"] = e.Ts
+			if note := text(e.Data["note"]); note != "" {
+				record["note"] = note
+			}
+			delete(table(data, "active_sessions"), text(record["worktree"]))
+		},
 	}
+}
+
+// table returns the object at data[key], created when it is missing or holds none.
+func table(data map[string]any, key string) map[string]any {
+	object, ok := data[key].(map[string]any)
+	if !ok {
+		object = map[string]any{}
+		data[key] = object
+	}
+	return object
+}
+
+// text reads a value as text; anything that is no text is nothing.
+func text(value any) string {
+	s, _ := value.(string)
+	return s
 }
 
 // New builds the projection machinery for one vault with the given reducers.

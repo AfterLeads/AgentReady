@@ -124,9 +124,7 @@ func (c *Command) line() string {
 
 // tree is every command of the engine (04 §2), in the order of the document. A command without
 // Run is a group: it has subcommands and its help lists them.
-var tree = []*Command{
-	versionCommand,
-}
+var tree = append([]*Command{versionCommand}, sessionCommands...)
 
 // Commands returns every command that runs, in the order of the tree. The table tests of the
 // command line walk it.
@@ -303,5 +301,20 @@ func (c *Context) NoArguments() error {
 	}
 	return core.Fail(core.ExitUsage, codeInvalidArgument, "read the arguments of "+c.call.command,
 		c.call.usage+" takes no argument, and "+strconv.Itoa(len(c.Args))+" were given",
+		map[string]any{"help": c.call.usage + " --help"})
+}
+
+// OneArgument is for a command that takes one positional argument: its value, or a usage error
+// that names what is missing or what is too much.
+func (c *Context) OneArgument(name string) (string, error) {
+	switch len(c.Args) {
+	case 1:
+		return c.Args[0], nil
+	case 0:
+		return "", core.Fail(core.ExitUsage, codeMissingInput, "read the arguments of "+c.call.command,
+			c.call.usage+" needs <"+name+">", map[string]any{"help": c.call.usage + " --help"})
+	}
+	return "", core.Fail(core.ExitUsage, codeInvalidArgument, "read the arguments of "+c.call.command,
+		c.call.usage+" takes one <"+name+">, and "+strconv.Itoa(len(c.Args))+" were given",
 		map[string]any{"help": c.call.usage + " --help"})
 }

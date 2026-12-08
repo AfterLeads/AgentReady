@@ -64,6 +64,37 @@ messages:
     do: >-
       Correct what the message names and run the command again. If this folder has no vault yet,
       run `agentready init`.
+  - code: AR-E3002
+    category: invalid
+    what: >-
+      This folder belongs to no project of the engine: {message}
+    why: >-
+      The engine works on the vault of a project, the folder where its plan, its records and its
+      worklog live. Here and in every folder above there is none.
+    do: >-
+      Run `agentready init` in the folder of the project to create its vault, or move into a folder
+      that has one.
+  - code: AR-E3003
+    category: invalid
+    what: >-
+      The folder {path} is no vault of the engine.
+    why: >-
+      A vault carries the file AGENTREADY.md and a repository of its own. The folder named with
+      --vault has not both.
+    do: >-
+      Name the vault of the project after `agentready init`, or run `agentready init` in the folder
+      of the project.
+  - code: AR-E4001
+    category: environment
+    what: >-
+      The vault could not be committed: {message}
+    why: >-
+      The engine records every change of the vault in the vault's own repository. That failed, and
+      the change itself stands in the worklog.
+    do: >-
+      Run `git -C .agentready status` in the folder of the project to see what git says and fix
+      what it names; then run `agentready init` there: it changes nothing that is in place and
+      records in the vault what is waiting.
   - code: AR-E5001
     category: human
     what: >-
@@ -73,3 +104,46 @@ messages:
       must never make it.
     do: >-
       Relay this message, and ask the human to run `{command}` in their own terminal.
+  - code: AR-E7001
+    category: conflict
+    what: >-
+      This worktree already has a live session: {session}.
+    why: >-
+      One session at a time works in a worktree, so that two agents never write the same tree.
+    do: >-
+      Run `agentready session end` to end it, or continue in it with the flag
+      `--session {session}`; `agentready session show {session}` says who holds it.
+  - code: AR-E7002
+    category: conflict
+    what: >-
+      The vault is locked by another process: {message}
+    why: >-
+      One process at a time changes the vault. The other still lives, or it ended without releasing
+      its lock and the engine could not take the lock over.
+    do: >-
+      Run `agentready session list` to see whether a session still works in this vault, wait
+      until the other command ends, and run yours again.
+  - code: AR-E9001
+    category: notfound
+    what: >-
+      There is no folder {path}.
+    why: >-
+      The path named with --vault does not exist.
+    do: >-
+      Correct the path, or run `agentready init` in the folder of the project to create a vault.
+  - code: AR-E9003
+    category: notfound
+    what: >-
+      There is no session {session} in this vault.
+    why: >-
+      A session exists from the moment its start is recorded in the worklog.
+    do: >-
+      Run `agentready session list` to see every session.
+  - code: AR-E9004
+    category: notfound
+    what: >-
+      The worktree {worktree} has no live session to end.
+    why: >-
+      A session that was never started, or that ended already, cannot be ended.
+    do: >-
+      Run `agentready session list` to see every session.

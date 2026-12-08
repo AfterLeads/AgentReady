@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/AfterLeads/AgentReady/assets/messages"
 	"github.com/AfterLeads/AgentReady/internal/brand"
 	"github.com/AfterLeads/AgentReady/internal/core"
+	"github.com/AfterLeads/AgentReady/internal/vault"
 )
 
 // pingData is what the commands of the test tree report.
@@ -56,6 +58,13 @@ var testTree = []*Command{
 			return &core.Error{Code: exit, Op: "read the vault", Msg: "a file is not in the form it expects"}
 		},
 	},
+	{
+		// It fails the way a tool reports — over several lines, with a blank one and an
+		// old line ending — which must not make a refusal of more than three lines.
+		Path: []string{"noisy"}, Purpose: "Fail as a tool reports.", Help: "It fails.", Data: pingData{},
+		Examples: []Example{{Args: "noisy", What: "a failure over several lines"}},
+		Run:      func(*Context) error { return errors.New("fatal: the first line\n\nhint: the second line\r\n ") },
+	},
 }
 
 // AR-AC-12012: the global flags work on every command — a table test over the command tree (04
@@ -68,14 +77,18 @@ func TestAR_AC_12012_TheGlobalFlagsWorkOnEveryCommand(t *testing.T) {
 	}
 	for _, cmd := range commands {
 		t.Run(cmd.Name(), func(t *testing.T) {
-			line, listed := successLines[cmd.Name()]
+			s, listed := successLines[cmd.Name()]
+			line := []string(nil)
+			if listed {
+				line = s.args
+			}
 			if !listed || len(line) == 0 {
 				t.Fatalf("the test has no command line that does the work of %s; add one to successLines", cmd.Name())
 			}
 			// in changes nothing for the command: the same folder, prepared the same way.
 			in := func(args ...string) (int, string, string) {
 				t.Helper()
-				code, out, err, _ := inProject(t, args...)
+				code, out, err, _ := inPrepared(t, s.prepare, args...)
 				return code, out, err
 			}
 			base, baseOut, baseErr := in(line...)
@@ -103,7 +116,9 @@ func TestAR_AC_12012_TheGlobalFlagsWorkOnEveryCommand(t *testing.T) {
 					t.Fatalf("--json, %s: the envelope of a command that did its work, got %s", name, out)
 				}
 			}
-			if code, out, _ := in(append(append([]string{}, line...), "--json=false")...); code != 0 || out != baseOut {
+			// --json=false is no machine output: text of the same shape, and no envelope.
+			if code, out, _ := in(append(append([]string{}, line...), "--json=false")...); code != 0 ||
+				strings.HasPrefix(out, "{") || strings.Count(out, "\n") != strings.Count(baseOut, "\n") {
 				t.Fatalf("--json=false is no machine output, got %d %q", code, out)
 			}
 
@@ -128,20 +143,20 @@ func TestAR_AC_12012_TheGlobalFlagsWorkOnEveryCommand(t *testing.T) {
 				t.Fatalf("--no-color keeps the colour off a refusal, got %d %q %q", code, out, err)
 			}
 
-			// --vault: the project's vault is read, as a word and with a value, and changes
-			// nothing; any folder is accepted as the value — what the command makes of it is its
-			// own answer, never an unknown flag; a missing value names the flag.
-			_, _, _, p := inProject(t, line...)
-			if p.vault != "" {
-				for _, variant := range [][]string{
-					append(append([]string{"--vault", p.vault}, line...), "--json"),
-					append(append([]string{}, line...), "--json", "--vault="+p.vault),
-				} {
-					if code, _, err := in(variant...); code != 0 || err != "" {
-						t.Fatalf("%q: the project's vault changes nothing, got %d %q", strings.Join(variant, " "), code, err)
-					}
+			// --vault: a vault is read, as a word and with a value, and the command does its work on
+			// it as on its own — a project's vault named from another folder changes nothing; any
+			// folder is accepted as the value: what the command makes of it is its own answer, never
+			// an unknown flag; a missing value names the flag.
+			asWord := func(v string) []string { return append(append([]string{"--vault", v}, line...), "--json") }
+			asValue := func(v string) []string { return append(append([]string{}, line...), "--json", "--vault="+v) }
+			for _, form := range []func(string) []string{asWord, asValue} {
+				named := s.prepared(t, t.TempDir()) // a project of its own: the line does its work on its vault
+				if code, _, err := in(form(named.vault)...); code != 0 || err != "" {
+					t.Fatalf("%q: the project's vault changes nothing, got %d %q", strings.Join(form(named.vault), " "), code, err)
 				}
 			}
+			// The live session of a project the line ran in.
+			_, _, _, p := inPrepared(t, s.prepare, line...)
 			for _, variant := range [][]string{
 				append(append([]string{"--vault", t.TempDir()}, line...), "--json"),
 				append(append([]string{}, line...), "--vault="+t.TempDir()),
@@ -155,14 +170,15 @@ func TestAR_AC_12012_TheGlobalFlagsWorkOnEveryCommand(t *testing.T) {
 				t.Fatalf("a global flag that lacks its value names itself, got %q", err)
 			}
 
-			// --session: the live session of the project changes nothing; any identifier is read
-			// and the command answers for it; a malformed one is a usage error that shows the form.
+			// --session: the live session of the project changes nothing; any identifier is read and
+			// never refused as a flag — the command does its work with it or refuses for its own
+			// reason; a malformed one is a usage error that shows the form.
 			if p.session != "" {
 				if code, _, err := in(append([]string{"--session", p.session}, line...)...); code != 0 || err != "" {
 					t.Fatalf("--session with the live session changes nothing, got %d %q", code, err)
 				}
 			}
-			if code, _, err := in("--session", "AR-SES-0001", cmd.Name()); strings.Contains(err, "flag -session") || p.session == "AR-SES-0001" && code != 0 {
+			if code, _, err := in(append([]string{"--session", "AR-SES-0001"}, line...)...); strings.Contains(err, "flag -session") || p.session == "AR-SES-0001" && code != 0 {
 				t.Fatalf("--session with a session is read, never refused as a flag, got %d %q", code, err)
 			}
 			if code, _, err := in("--session", "nope", cmd.Name()); code != core.ExitUsage || !strings.Contains(err, "AR-SES-<number>") {
@@ -226,7 +242,7 @@ func TestAR_AC_12021_EveryCommandsJSONOutputValidatesAgainstTheEnvelopeSchema(t 
 			dataSchema := readSchema(t, cmd.Name())
 			saw := map[bool]bool{}
 			for _, tc := range cases {
-				code, out, err, _ := inProject(t, append([]string{"--json"}, tc.args...)...)
+				code, out, err, _ := inPrepared(t, tc.prepare, append([]string{"--json"}, tc.args...)...)
 				if err != "" {
 					t.Fatalf("%q: the machine output writes nothing to the error stream, got %q", strings.Join(tc.args, " "), err)
 				}
@@ -291,21 +307,30 @@ func TestAR_AC_12031_EachExitCodeIsProducedByItsDocumentedCondition(t *testing.T
 	conditions := []struct {
 		exit    int
 		because string
-		tree    []*Command
+		tree    []*Command                             // nil: the engine's
+		prepare func(t *testing.T, dir string) project // nil: no vault is needed, and none may be found
 		args    []string
 	}{
-		{core.ExitOK, "a command that did its work", nil, []string{"version"}},
-		{core.ExitUsage, "an unknown command", nil, []string{"no-such-command"}},
-		{core.ExitUsage, "an unknown flag", nil, []string{"version", "--bogus"}},
-		{core.ExitUsage, "a command with no command named", nil, nil},
-		{core.ExitUsage, "an argument the command does not take", nil, []string{"version", "extra"}},
-		{core.ExitUsage, "a session named in a form the engine does not read", nil, []string{"--session", "nope", "version"}},
-		{core.ExitHuman, "a human-only command without a terminal", testTree, []string{"unlock"}},
-		{core.ExitInternal, "a command that failed as a defect of the engine", testTree, []string{"broken"}},
+		{core.ExitOK, "a command that did its work", nil, nil, []string{"version"}},
+		{core.ExitUsage, "an unknown command", nil, nil, []string{"no-such-command"}},
+		{core.ExitUsage, "an unknown flag", nil, nil, []string{"version", "--bogus"}},
+		{core.ExitUsage, "a command with no command named", nil, nil, nil},
+		{core.ExitUsage, "an argument the command does not take", nil, nil, []string{"version", "extra"}},
+		{core.ExitUsage, "a session named in a form the engine does not read", nil, nil, []string{"--session", "nope", "version"}},
+		{core.ExitConfigInvalid, "a folder that belongs to no project", nil, prepareNoProject, []string{"session", "list"}},
+		{core.ExitConfigInvalid, "a folder named as the vault that is no vault", nil, nil, []string{"--vault", ".", "session", "list"}},
+		{core.ExitEnvironment, "a vault whose repository cannot be committed", nil, prepareBrokenVault, []string{"session", "end"}},
+		{core.ExitHuman, "a human-only command without a terminal", testTree, nil, []string{"unlock"}},
+		{core.ExitConflict, "a second session in a worktree that has a live one", nil, prepareWithSession, startLine},
+		{core.ExitConflict, "a vault lock another process holds past the wait", nil, prepareHeldLock, []string{"session", "end"}},
+		{core.ExitNotFound, "a vault that is not there", nil, nil, []string{"--vault", filepath.Join("nowhere", vault.VaultDirName), "session", "list"}},
+		{core.ExitNotFound, "a session that is not in the log", nil, prepareProject, []string{"session", "show", "AR-SES-0042"}},
+		{core.ExitNotFound, "a worktree with no live session to end", nil, prepareProject, []string{"session", "end"}},
+		{core.ExitInternal, "a command that failed as a defect of the engine", testTree, nil, []string{"broken"}},
 	}
 	produced := map[int]bool{}
 	for _, c := range conditions {
-		code, _, err := newHarness().runTree(c.tree, c.args...)
+		code, _, err, _ := inTree(t, c.prepare, c.tree, c.args...)
 		if code != c.exit {
 			t.Errorf("%s must exit %d, got %d: %q", c.because, c.exit, code, err)
 		}
@@ -340,28 +365,52 @@ func TestAR_AC_12041_EveryRefusalHasWhatWhyAndDo(t *testing.T) {
 	if problems, err := LintCatalog(); err != nil || len(problems) > 0 {
 		t.Fatalf("every entry of the catalog has its three parts, got %v %q", err, problems)
 	}
-	refusals := [][]string{
-		nil,
-		{"no-such-command"},
-		{"version", "--bogus"},
-		{"--json=nope"},
-		{"--vault"},
-		{"version", "extra"},
-		{"--session", "nope", "version"},
-		{"unlock"},
-		{"broken"},
-		{"unnamed", "--code", "3"},
+	refusals := []struct {
+		args    []string
+		tree    []*Command                             // nil: the engine's
+		prepare func(t *testing.T, dir string) project // nil: a folder that belongs to no project
+		// changed says the refusal leaves the folder changed — its change stands although the
+		// commit failed — so the second run needs a folder of its own.
+		changed bool
+	}{
+		{args: nil},
+		{args: []string{"no-such-command"}},
+		{args: []string{"version", "--bogus"}},
+		{args: []string{"--json=nope"}},
+		{args: []string{"--vault"}},
+		{args: []string{"version", "extra"}},
+		{args: []string{"--session", "nope", "version"}},
+		{args: []string{"unlock"}, tree: testTree},
+		{args: []string{"broken"}, tree: testTree},
+		{args: []string{"unnamed", "--code", "3"}, tree: testTree},
+		{args: []string{"noisy"}, tree: testTree},
+		{args: []string{"session", "start", "--tool", "opencode"}},
+		{args: []string{"session", "start", "--tool", "opencode", "--model", "m", "--role", "worker"}},
+		{args: []string{"--session", "AR-SES-0001", "session", "start", "--tool", "opencode", "--model", "m", "--role", "implementer"}},
+		{args: []string{"session", "list"}},
+		{args: []string{"--vault", ".", "session", "list"}},
+		{args: []string{"--vault", filepath.Join("nowhere", vault.VaultDirName), "session", "list"}},
+		{args: []string{"session", "end"}, prepare: prepareProject},
+		{args: []string{"session", "show", "AR-SES-0042"}, prepare: prepareProject},
+		{args: []string{"--session", "AR-SES-0042", "session", "list"}, prepare: prepareProject},
+		{args: []string{"session", "end"}, prepare: prepareBrokenVault, changed: true},
+		{args: startLine, prepare: prepareWithSession},
+		{args: []string{"session", "end"}, prepare: prepareHeldLock},
 	}
 	seen := map[string]bool{}
-	for _, args := range refusals {
-		treeOf := tree
-		if len(args) > 0 && (args[0] == "unlock" || args[0] == "broken" || args[0] == "unnamed") {
-			treeOf = testTree
+	for _, r := range refusals {
+		// Each refusal is produced twice, for a person and with --json: in the folder of the
+		// first run — a refusal changes nothing, so the second says the same —; in a folder of
+		// its own when the first left a change behind.
+		refuse := func(args ...string) (int, string, string) {
+			t.Helper()
+			code, out, err, _ := inTree(t, r.prepare, r.tree, args...)
+			return code, out, err
 		}
-		line := strings.Join(args, " ")
-		code, _, err := newHarness().runTree(treeOf, args...)
+		line := strings.Join(r.args, " ")
+		exit, _, err := refuse(r.args...)
 		what, why, do := threeLines(t, err)
-		if code == 0 {
+		if exit == 0 {
 			t.Fatalf("%q is a refusal, got exit 0", line)
 		}
 		for _, part := range []struct{ name, text string }{{"what", what}, {"why", why}, {"do", do}} {
@@ -372,13 +421,22 @@ func TestAR_AC_12041_EveryRefusalHasWhatWhyAndDo(t *testing.T) {
 		if !strings.Contains(do, "`"+brand.Binary()+" ") {
 			t.Errorf("%q: what to do names a command to copy, got %q", line, do)
 		}
-		// The same three in the envelope, under the category of the exit code.
-		h := newHarness()
-		_, out, errJSON := h.runTree(treeOf, append([]string{"--json"}, args...)...)
+		// The same three in the envelope, under the category of the exit code — and the same exit.
+		machine := append([]string{"--json"}, r.args...)
+		var code int
+		var out, errJSON string
+		if r.changed {
+			code, out, errJSON, _ = inTree(t, r.prepare, r.tree, machine...)
+		} else {
+			code, out, errJSON = newHarness().runTree(r.tree, machine...)
+		}
 		envelope := decodeJSON(t, out)
 		failure, _ := envelope["error"].(map[string]any)
 		if failure == nil || envelope["ok"] != false || errJSON != "" {
 			t.Fatalf("%q: the envelope carries the refusal and nothing else is written, got %s %q", line, out, errJSON)
+		}
+		if exit != code {
+			t.Errorf("%q: the exit is the same with --json, got %d and %d", line, exit, code)
 		}
 		if failure["category"] != core.Category(code) {
 			t.Errorf("%q: the category is the one of exit %d, got %v", line, code, failure["category"])

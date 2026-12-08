@@ -9,9 +9,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/AfterLeads/AgentReady/internal/brand"
+	"github.com/AfterLeads/AgentReady/internal/session"
+	"github.com/AfterLeads/AgentReady/internal/vault"
 )
 
 // TestMain builds the engine once for every scenario of the package and removes it afterwards.
@@ -34,32 +37,117 @@ func TestMain(m *testing.M) {
 	binary = exe
 	code := m.Run()
 	_ = os.RemoveAll(dir)
+	for _, l := range allLayouts {
+		if l.dir != "" {
+			_ = os.RemoveAll(l.dir)
+		}
+	}
 	os.Exit(code)
 }
 
 // binary is the built engine.
 var binary string
 
-// hermetic hides the git settings of the developer from the engine: a scenario needs none.
+// hermetic hides what the environment of the developer says to git; the binary in a scenario
+// needs none of it, and neither does a layout the scenarios copy from.
 var hermetic = []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
 
-// prepareProject makes the folder the success lines run in. It grows with the commands of the
-// engine: the first command line that needs a vault or a session prepares it here.
-var prepareProject = func(t *testing.T, dir string) {}
+// A layout is a project folder that every folder a scenario runs in is a copy of: made once for
+// the whole run, by the vault package of the engine in this process — until `init` arrives, the
+// binary cannot make one. TestMain removes the layouts at the end.
+type layout struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
+var (
+	plainLayout layout // a project with its vault
+	liveLayout  layout // a project with a live session, recorded and committed as session start does
+	allLayouts  = []*layout{&plainLayout, &liveLayout}
+)
+
+// copy puts the layout into dir: built by build the first time it is asked for, and copied from
+// then on.
+func (l *layout) copy(t *testing.T, dir string, build func(root string) error) {
+	t.Helper()
+	l.once.Do(func() {
+		if l.dir, l.err = os.MkdirTemp("", "agentready-e2e-layout-"); l.err != nil {
+			return
+		}
+		l.err = build(l.dir)
+	})
+	if l.err != nil {
+		t.Fatal(l.err)
+	}
+	if err := os.CopyFS(dir, os.DirFS(l.dir)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// prepareProject makes dir a project with its vault: a copy of the plain layout.
+func prepareProject(t *testing.T, dir string) {
+	t.Helper()
+	plainLayout.copy(t, dir, func(root string) error { return vault.Create(root, hermetic) })
+}
+
+// prepareWithSession is prepareProject and a live session in the main worktree: a copy of the
+// live layout.
+func prepareWithSession(t *testing.T, dir string) {
+	t.Helper()
+	liveLayout.copy(t, dir, func(root string) error {
+		if err := vault.Create(root, hermetic); err != nil {
+			return err
+		}
+		v := filepath.Join(root, vault.VaultDirName)
+		s, err := session.Start(session.Vault{Dir: v, ProjectDir: root}, session.MainWorktree, "opencode", "model-x", "implementer")
+		if err != nil {
+			return err
+		}
+		return vault.CommitAll(v, "chore(vault): session.start "+s.ID, hermetic)
+	})
+}
+
+// success is a command line that does the work of a command, and what the folder it runs in
+// needs first: none named, a project with its vault.
+type success struct {
+	args    []string
+	prepare func(t *testing.T, dir string)
+}
+
+// projectFor makes a folder a line works in, the way its success says.
+func projectFor(t *testing.T, s success) string {
+	t.Helper()
+	dir := t.TempDir()
+	if s.prepare == nil {
+		prepareProject(t, dir)
+	} else {
+		s.prepare(t, dir)
+	}
+	return dir
+}
 
 // successLines is, for every command of the engine, a command line that does its work in a
-// prepared folder. The table tests hold every command to having one: a command cannot be added to
-// the engine without it.
-var successLines = map[string][]string{"version": {"version"}}
+// folder prepared for it. The table tests hold every command to having one: a command cannot be
+// added to the engine without it.
+var successLines = map[string]success{"version": {args: []string{"version"}}}
 
 // line is a command line as one reads it.
 func line(args []string) string { return "agentready " + strings.Join(args, " ") }
 
-// command is the built engine ready to run in dir with args.
+// command is the built engine ready to run in dir with args: the environment of this process
+// without what it says to git, and without the vault it may name — a scenario works on the vault
+// of its folder.
 func command(dir string, args ...string) *exec.Cmd {
 	cmd := exec.Command(binary, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), hermetic...)
+	env := []string{}
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(entry, brand.EnvPrefix()+"VAULT=") {
+			env = append(env, entry)
+		}
+	}
+	cmd.Env = append(append(env, hermetic...), brand.EnvPrefix()+"VAULT=")
 	return cmd
 }
 

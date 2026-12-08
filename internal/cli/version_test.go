@@ -8,7 +8,7 @@ import (
 )
 
 func init() {
-	successLines["version"] = []string{"version"}
+	successLines["version"] = success{args: []string{"version"}}
 	jsonCases["version"] = []jsonCase{
 		{args: []string{"version"}, ok: true},
 		{args: []string{"version", "--bogus"}, ok: false},

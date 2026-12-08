@@ -8,6 +8,15 @@ All notable changes to AgentReady are documented here. The format is based on
 
 ### Added
 
+- Command line and sessions: one entry point for every command, with the global flags (`--json`,
+  `--vault`, `--session`, `--quiet`, `--no-color`, `--help`) accepted wherever they stand; one JSON
+  envelope, with a published JSON Schema for it and for the output of every command under
+  `docs/reference/schemas`; the help of a command written from one description; a refusal in three
+  parts — what, why and what to do — from a message catalog with stable codes; and the exit codes
+  of the specification. The sessions: `session start`, `session end`, `session list` and
+  `session show`, with one live session per worktree and every event a command writes while a
+  session is live carrying the session with its tool, its model and its role. Every command that
+  changes the vault makes exactly one commit in the vault's own repository. (AR-FEAT-0104)
 - Worklog and state: the append-only, hash-chained JSONL event log (daily segments, torn-line
   repair in every segment, idempotency keys, chain verification) and the projection machinery
   (reducers, atomic snapshot with catch-up and deterministic rebuild, kernel kill tests over every

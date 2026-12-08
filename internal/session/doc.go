@@ -1,4 +1,4 @@
-// Package session — sessions, leases, checkpoints and recovery
-// Layer 3 per blueprint/02-ARCHITECTURE.md §3. Skeleton: delivered in its planned feature; until
-// then it exists only so the boundaries and the architecture test are in place.
+// Package session is layer 3 (02 §3): the sessions of the agents — who works in which worktree,
+// with which tool — and, with later features, their leases, checkpoints and recovery. A session is
+// a fact of the log (ADR-005): its record and the pointer of its worktree are caches of it.
 package session

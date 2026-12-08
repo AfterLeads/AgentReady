@@ -21,7 +21,7 @@ func Discover(start string) (string, error) {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", &Error{Code: 3, Op: "discover the vault",
+			return "", &Error{Code: 3, ID: "AR-E3002", Op: "discover the vault",
 				Msg: "no vault found: " + VaultDirName + " with AGENTREADY.md and its own repository does not exist in " + start + " or any parent"}
 		}
 	}
@@ -58,3 +58,6 @@ func isVault(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, ".git"))
 	return err == nil
 }
+
+// IsVault reports whether dir is a vault: it carries the marker file and a repository of its own.
+func IsVault(dir string) bool { return isVault(dir) }

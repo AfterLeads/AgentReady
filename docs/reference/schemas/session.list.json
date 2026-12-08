@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The data of the session.list command in the JSON envelope.",
+  "properties": {
+    "sessions": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "ended": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "started": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "worktree": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ended",
+          "host",
+          "id",
+          "model",
+          "note",
+          "role",
+          "started",
+          "tool",
+          "worktree"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "sessions"
+  ],
+  "type": "object"
+}

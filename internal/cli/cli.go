@@ -110,6 +110,10 @@ func dispatch(commands []*Command, args []string, opt Options) int {
 	if err := cmd.Run(ctx); err != nil {
 		return c.fail(cmd.Name(), err)
 	}
+	// A command that changed the vault and handed over nothing gets its commit all the same.
+	if err := c.commit(); err != nil {
+		return c.fail(cmd.Name(), err)
+	}
 	// A command that handed over nothing produced nothing: an empty envelope, no text.
 	if !c.answered {
 		_ = c.succeed(cmd.Name(), nil)
@@ -119,20 +123,28 @@ func dispatch(commands []*Command, args []string, opt Options) int {
 
 // call is one command line on its way through the engine.
 type call struct {
-	opt      Options
-	program  string
-	catalog  catalog
-	json     bool
-	noColour bool
-	command  string // the command as the envelope names it
-	usage    string // how the command is called: the program and its words
-	answered bool   // the command handed over what it produced
+	opt       Options
+	program   string
+	catalog   catalog
+	json      bool
+	noColour  bool
+	command   string // the command as the envelope names it
+	usage     string // how the command is called: the program and its words
+	answered  bool   // the command handed over what it produced
+	vault     string // the vault the command opened, for its commit
+	committed bool   // the change of the command is recorded in the vault
+	change    string // what a state-changing command did, for the message of its commit
 }
 
 // Output is how a command hands over what it produced: the data of the JSON envelope, or its
 // rendering for a person. A command calls it once; one that calls it not at all produced nothing.
+// A change the command made is recorded in the vault before anything leaves it: the answer to a
+// command is one document, and a commit that failed is that answer.
 func (c *Context) Output(data any, render func(io.Writer) error) error {
 	c.call.answered = true
+	if err := c.call.commit(); err != nil {
+		return err
+	}
 	if c.JSON {
 		return c.call.succeed(c.call.command, data)
 	}
@@ -160,6 +172,8 @@ func (c *call) fail(command string, err error) int {
 		e.What, e.Why = e.Error(), "The engine could not read its message catalog, so it cannot say more."
 		e.Todo = "Run `" + c.program + " version` and report its output with this message to the project that builds the engine."
 	}
+	// A tool reports over several lines at times; a refusal is three, whatever it said.
+	e.What, e.Why, e.Todo = oneLine(e.What), oneLine(e.Why), oneLine(e.Todo)
 	failure := e.Failure()
 	if c.json {
 		_ = c.write(Envelope{Command: command, Error: &failure})
@@ -173,6 +187,11 @@ func (c *call) fail(command string, err error) int {
 		fmt.Fprintf(c.opt.Stderr, "%s%s\n%s%s\n%s%s\n", paint("What: ", "31"), e.What, "Why: ", e.Why, paint("Do: ", "32"), e.Todo)
 	}
 	return e.Code
+}
+
+// oneLine makes a text one line: a line break becomes a space, and nothing pads the ends.
+func oneLine(text string) string {
+	return strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(strings.TrimSpace(text))
 }
 
 // failureOf brings every error into the engine's form: its own as it is; one that only names an
