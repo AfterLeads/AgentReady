@@ -25,10 +25,35 @@ func TestCheckReportsEveryStepOkWhenEverythingPasses(t *testing.T) {
 	if code := okChecker(newFakeRunner()).runCheck(&log); code != 0 {
 		t.Fatalf("all-green check must exit 0, log:\n%s", log.String())
 	}
-	for _, want := range []string{"gofmt ok", "go vet ./... ok", "golangci-lint run ok", "dependencies (1 required modules) ok", "check: ok"} {
+	for _, want := range []string{"gofmt ok", "go vet ./... ok", "golangci-lint run ok", "architecture ok",
+		"message-catalog lint ok", "dependencies (1 required modules) ok", "check: ok"} {
 		if !strings.Contains(log.String(), want) {
 			t.Fatalf("log lacks %q:\n%s", want, log.String())
 		}
+	}
+}
+
+// The check runs the message-catalog lint (09 §1) and fails naming what the lint finds; a lint that
+// cannot run fails the check as well — a catalog nobody looked at is not a catalog that passed.
+func TestCheckFailsOnCatalogProblemsAndOnALintThatCannotRun(t *testing.T) {
+	var log bytes.Buffer
+	c := okChecker(newFakeRunner())
+	c.catalog = func() ([]string, error) {
+		return []string{"code AR-E2001: the do part is missing", "code AR-E3001 is in the catalog and nothing in the engine uses it"}, nil
+	}
+	if code := c.runCheck(&log); code != 1 || !strings.Contains(log.String(), "the do part is missing") ||
+		!strings.Contains(log.String(), "nothing in the engine uses it") {
+		t.Fatalf("catalog problems must fail the check naming them, exit=%d log:\n%s", code, log.String())
+	}
+	log.Reset()
+	c.catalog = func() ([]string, error) { return nil, errBoom }
+	if code := c.runCheck(&log); code != 1 || !strings.Contains(log.String(), "message-catalog lint: ") {
+		t.Fatalf("a lint that cannot run must fail the check, exit=%d log:\n%s", code, log.String())
+	}
+	log.Reset()
+	c.catalog = func() ([]string, error) { return nil, nil }
+	if code := c.runCheck(&log); code != 0 || !strings.Contains(log.String(), "message-catalog lint ok") {
+		t.Fatalf("a catalog without problems passes, exit=%d log:\n%s", code, log.String())
 	}
 }
 

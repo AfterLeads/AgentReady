@@ -38,12 +38,22 @@ func snapshotPath(dir string) string {
 	return filepath.Join(dir, "state", "state.json")
 }
 
-// DefaultReducers folds the event types defined so far (03 §5.2): the vault events. Unknown types
-// are counted, never guessed (02 §5).
+// DefaultReducers folds the event types defined so far (03 §5.2): the vault events and the
+// session events. Unknown types are counted, never guessed (02 §5).
 func DefaultReducers() map[string]Reducer {
 	return map[string]Reducer{
+		// The vault is initialised in a mode on a default branch (04 §3.1). The event is written
+		// once: what it says stands, and a later init keeps it.
 		"vault.initialised": func(data map[string]any, e eventlog.Event) {
 			data["initialised"] = true
+			data["initialisation"] = map[string]any{
+				"mode": text(e.Data["mode"]), "default_branch": text(e.Data["default_branch"]), "at": e.Ts,
+			}
+		},
+		// A step of init that was completed, with its time. Each step is written once: the log
+		// keeps the first time it completed.
+		"init.step.completed": func(data map[string]any, e eventlog.Event) {
+			table(data, "init_steps")[text(e.Data["step"])] = e.Ts
 		},
 		"lock.takeover": func(data map[string]any, e eventlog.Event) {
 			bump(data, "takeovers")
@@ -52,12 +62,83 @@ func DefaultReducers() map[string]Reducer {
 				"at":         e.Ts,
 			}
 		},
+		// A session is recorded with what its start says of it — tool, model and role from the
+		// actor, host, worktree and start from the data — and is the live session of its worktree
+		// from then on. The log is folded as it is: a later start in the same worktree makes that
+		// session the live one; the engine refuses such a start before it is written.
+		"session.started": func(data map[string]any, e eventlog.Event) {
+			id := text(e.Subject["session"])
+			table(data, "sessions")[id] = map[string]any{
+				"tool": e.Actor.Tool, "model": e.Actor.Model, "role": e.Actor.Role,
+				"host": e.Data["host"], "worktree": e.Data["worktree"], "started": e.Ts,
+			}
+			table(data, "active_sessions")[text(e.Data["worktree"])] = id
+		},
+		// The end closes the session with its time and its note, and clears the worktree's live
+		// pointer only when this session is still the live one — an out-of-order end for an
+		// earlier session never removes a newer live session. An end without a note leaves none.
+		// A session the log never started is closed all the same, with nothing else known of it.
+		"session.ended": func(data map[string]any, e eventlog.Event) {
+			id := text(e.Subject["session"])
+			sessions := table(data, "sessions")
+			record, ok := sessions[id].(map[string]any)
+			if !ok {
+				record = map[string]any{}
+				sessions[id] = record
+			}
+			record["ended"] = e.Ts
+			if note := text(e.Data["note"]); note != "" {
+				record["note"] = note
+			}
+			wt := text(record["worktree"])
+			active := table(data, "active_sessions")
+			if text(active[wt]) == id {
+				delete(active, wt)
+			}
+		},
 	}
+}
+
+// table returns the object at data[key], created when it is missing or holds none.
+func table(data map[string]any, key string) map[string]any {
+	object, ok := data[key].(map[string]any)
+	if !ok {
+		object = map[string]any{}
+		data[key] = object
+	}
+	return object
+}
+
+// text reads a value as text; anything that is no text is nothing.
+func text(value any) string {
+	s, _ := value.(string)
+	return s
 }
 
 // New builds the projection machinery for one vault with the given reducers.
 func New(dir string, reducers map[string]Reducer) *State {
 	return &State{Dir: dir, Reducers: reducers}
+}
+
+// Read returns the snapshot for the log's current state strictly in memory (02 §5): it loads the
+// persisted snapshot when it covers the log and replays any tail in memory, or reduces the whole
+// log in memory when the persisted snapshot is missing, invalid or ahead. It never writes to disk
+// and is safe for lock-free read-only commands.
+func (s *State) Read(store *eventlog.Store) (Snapshot, error) {
+	events, _, err := store.ReadAll()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	persisted, err := readSnapshot(s.Dir)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if !covers(persisted, events) {
+		return s.reduceAll(events), nil
+	}
+	snap := *persisted
+	s.applyTail(&snap, events[persisted.LastSeq:])
+	return snap, nil
 }
 
 // Load returns the snapshot for the log's current state (AR-REQ-0506). The persisted snapshot is

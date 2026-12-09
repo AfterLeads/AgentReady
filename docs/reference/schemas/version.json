@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The data of the version command in the JSON envelope.",
+  "properties": {
+    "build_time": {
+      "type": "string"
+    },
+    "commit": {
+      "type": "string"
+    },
+    "go": {
+      "type": "string"
+    },
+    "platform": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "go",
+    "platform",
+    "version"
+  ],
+  "type": "object"
+}

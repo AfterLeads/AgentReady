@@ -1,0 +1,199 @@
+# The message catalog of the engine (02 §9): every refusal with its three parts.
+#
+# code      AR-E and four digits, stable; the first digit is the exit code of the entry's category
+#           (0 stands for 10). The entries are in the order of their codes.
+# category   the class of the failure, as the JSON envelope names it (04 §4).
+# what, why, do   the three parts. {name} takes its value from the details of the failure;
+#           {message} is what the operation reported, {operation} what it attempted;
+#           {binary}, {vault_dir} and {product} come from internal/brand (AR-REQ-0117).
+#           A part is written as a folded block, so that it may hold a colon.
+# The do part names a command to copy (AR-REQ-1204).
+messages:
+  - code: AR-E0001
+    category: internal
+    what: >-
+      The engine hit a defect of its own: {message}
+    why: >-
+      This is not a state of your project. A condition the engine expected to hold did not hold,
+      and it stopped rather than guess.
+    do: >-
+      Run `{binary} version` and report its output with this message to the project that builds
+      the engine.
+  - code: AR-E2001
+    category: usage
+    what: >-
+      The engine knows no command {command}.
+    why: >-
+      A command exists only where the engine has it. Its name is misspelt, or it belongs to another
+      tool or to another version of the engine.
+    do: >-
+      Run `{binary} --help` to see every command.
+  - code: AR-E2002
+    category: usage
+    what: >-
+      A flag of the command line is not right: {message}.
+    why: >-
+      Every flag is declared by the command it belongs to. A flag that is unknown, that lacks its
+      value or that has a value it cannot take is refused before anything runs.
+    do: >-
+      Run `{help}` to see every flag the command takes.
+  - code: AR-E2003
+    category: usage
+    what: >-
+      The command line is missing an input: {message}.
+    why: >-
+      A command that serves an agent never asks for what is missing. It refuses and names what it
+      needs, so that nothing waits on a person.
+    do: >-
+      Run `{help}` to see what the command takes.
+  - code: AR-E2004
+    category: usage
+    what: >-
+      An argument is not in the form the engine reads: {message}.
+    why: >-
+      The engine reads identifiers and values in one form only, so that what it records is never in
+      doubt.
+    do: >-
+      Run `{help}` to see the form it takes.
+  - code: AR-E2005
+    category: usage
+    what: >-
+      The project is not in the mode you named: it is {detected}, not {expected}.
+    why: >-
+      An empty project and one with a history are initialised the same way, but --mode asserts
+      which one the engine finds, so that nothing is made on a guess. A repeated init keeps the
+      mode it recorded the first time.
+    do: >-
+      Run `{binary} init --mode {detected}`, or `{binary} init` without --mode.
+  - code: AR-E2006
+    category: usage
+    what: >-
+      The default branch of this repository cannot be named: {message}.
+    why: >-
+      The engine protects one branch of the project, the default branch, and names it at init. On
+      a detached head, without main or master and with nothing else to go by, it cannot know
+      which one.
+    do: >-
+      Check out the branch to protect with `git switch <branch>`, then run `{binary} init`
+      again.
+  - code: AR-E3001
+    category: invalid
+    what: >-
+      The vault or its configuration cannot be used: {message}
+    why: >-
+      A file the engine reads is not in the form it expects, so going on could corrupt the record
+      of the project.
+    do: >-
+      Correct what the message names and run the command again. If this folder has no vault yet,
+      run `{binary} init`.
+  - code: AR-E3002
+    category: invalid
+    what: >-
+      This folder belongs to no project of the engine: {message}
+    why: >-
+      The engine works on the vault of a project, the folder where its plan, its records and its
+      worklog live. Here and in every folder above there is none.
+    do: >-
+      Run `{binary} init` in the folder of the project to create its vault, or move into a folder
+      that has one.
+  - code: AR-E3003
+    category: invalid
+    what: >-
+      The folder {path} is no vault of the engine.
+    why: >-
+      A vault carries the file AGENTREADY.md and a repository of its own. The folder named with
+      --vault has not both.
+    do: >-
+      Name the vault of the project after `{binary} init`, or run `{binary} init` in the folder
+      of the project.
+  - code: AR-E4001
+    category: environment
+    what: >-
+      The vault could not be committed: {message}
+    why: >-
+      The engine records every change of the vault in the vault's own repository. That failed, and
+      the change itself stands in the worklog.
+    do: >-
+      Run `git -C {vault_dir} status` in the folder of the project to see what git says and fix
+      what it names; then run `{binary} init` there: it changes nothing that is in place and
+      records in the vault what is waiting.
+  - code: AR-E4002
+    category: environment
+    what: >-
+      The git repository could not be made: {message}
+    why: >-
+      The engine keeps the records of a project in a repository of their own, and it needs the
+      folder of the project to be one git can work in.
+    do: >-
+      Read what git says, set the folder right, and run `{binary} init` again.
+  - code: AR-E4003
+    category: environment
+    what: >-
+      The vault could not be made: {message}
+    why: >-
+      A folder or a file of the vault could not be made or written: something is in its way, or
+      the folder of the project is not yours to write. Nothing was recorded.
+    do: >-
+      Read what the message names, set it right, and run `{binary} init` again.
+  - code: AR-E5001
+    category: human
+    what: >-
+      This command is for the human owner alone, and it needs a terminal: {command}.
+    why: >-
+      A decision of this kind must come from a person the engine can see at a terminal. An agent
+      must never make it.
+    do: >-
+      Relay this message, and ask the human to run `{command}` in their own terminal.
+  - code: AR-E5002
+    category: human
+    what: >-
+      This folder holds files that no commit holds yet, and the engine never commits them.
+    why: >-
+      {product} builds on the first commit of the owner and commits nobody's files. It stops
+      here, and nothing was written.
+    do: >-
+      Ask the human to commit the files of the project — in a folder that is no repository, after
+      `git init` — and to run `{binary} init` again.
+  - code: AR-E7001
+    category: conflict
+    what: >-
+      This worktree already has a live session: {session}.
+    why: >-
+      One session at a time works in a worktree, so that two agents never write the same tree.
+    do: >-
+      Run `{binary} session end` to end it, or continue in it with the flag
+      `--session {session}`; `{binary} session show {session}` says who holds it.
+  - code: AR-E7002
+    category: conflict
+    what: >-
+      The vault is locked by another process: {message}
+    why: >-
+      One process at a time changes the vault. The other still lives, or it ended without releasing
+      its lock and the engine could not take the lock over.
+    do: >-
+      Run `{binary} session list` to see whether a session still works in this vault, wait
+      until the other command ends, and run yours again.
+  - code: AR-E9001
+    category: notfound
+    what: >-
+      There is no folder {path}.
+    why: >-
+      The path named with --vault does not exist.
+    do: >-
+      Correct the path, or run `{binary} init` in the folder of the project to create a vault.
+  - code: AR-E9003
+    category: notfound
+    what: >-
+      There is no session {session} in this vault.
+    why: >-
+      A session exists from the moment its start is recorded in the worklog.
+    do: >-
+      Run `{binary} session list` to see every session.
+  - code: AR-E9004
+    category: notfound
+    what: >-
+      The worktree {worktree} has no live session to end.
+    why: >-
+      A session that was never started, or that ended already, cannot be ended.
+    do: >-
+      Run `{binary} session list` to see every session.

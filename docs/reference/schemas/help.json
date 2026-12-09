@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The help of a command in the JSON envelope.",
+  "properties": {
+    "command": {
+      "type": "string"
+    },
+    "examples": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "args",
+          "what"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "flags": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "takes": {
+            "type": "string"
+          },
+          "use": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "takes",
+          "use"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "global_flags": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "takes": {
+            "type": "string"
+          },
+          "use": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "takes",
+          "use"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "help": {
+      "type": "string"
+    },
+    "purpose": {
+      "type": "string"
+    },
+    "subcommands": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "args",
+          "what"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "usage": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "command",
+    "examples",
+    "flags",
+    "global_flags",
+    "help",
+    "purpose",
+    "subcommands",
+    "usage"
+  ],
+  "type": "object"
+}

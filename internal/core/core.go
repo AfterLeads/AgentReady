@@ -9,22 +9,25 @@ import (
 	"time"
 )
 
-// Exit codes of the engine (04 §4): the codes this package carries constants for are the ones the
-// core types speak about; the CLI maps its errors onto the table.
-const (
-	ExitConfigInvalid = 3 // vault or configuration invalid, unsupported version, migration required
-	ExitLockHeld      = 7 // a live lock survived the bounded wait
-)
+// Exit codes of the engine (04 §4) are the constants of the table in exit.go: ExitTable names every
+// code with its category; the types of this package speak about ExitConfigInvalid and ExitLockHeld.
 
-// Error is the engine's error type: an operation, a message and the exit code the CLI maps it to,
-// with an optional file location for diagnostics (AR-REQ-0107).
+// Error is the engine's error type (02 §9): the exit code with its category, the stable code of the
+// message catalog, an operation and a message, an optional file location for diagnostics
+// (AR-REQ-0107), the details a message is written from, and — once the catalog named them — the
+// three parts of the message: what, why and what to do.
 type Error struct {
-	Code int
-	Op   string
-	Msg  string
-	File string
-	Line int
-	Col  int
+	Code    int    // the exit code (04 §4); it names the category
+	ID      string // the stable code of the message catalog: AR-E and four digits
+	Op      string // what was attempted
+	Msg     string // what went wrong
+	File    string // where, for a diagnostic of an authored file
+	Line    int
+	Col     int
+	Details map[string]any // what the three parts of the message are written from
+	What    string         // set by Describe
+	Why     string
+	Todo    string
 }
 
 func (e *Error) Error() string {

@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The data of the status command in the JSON envelope.",
+  "properties": {
+    "branch": {
+      "type": "string"
+    },
+    "events": {
+      "type": "integer"
+    },
+    "initialised": {
+      "type": "boolean"
+    },
+    "mode": {
+      "type": "string"
+    },
+    "next": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "pending_human": {
+      "additionalProperties": false,
+      "properties": {
+        "approvals": {
+          "type": "integer"
+        },
+        "escalations": {
+          "type": "integer"
+        },
+        "questions": {
+          "type": "integer"
+        },
+        "requests": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "approvals",
+        "escalations",
+        "questions",
+        "requests"
+      ],
+      "type": "object"
+    },
+    "profile": {
+      "type": "string"
+    },
+    "session": {
+      "additionalProperties": false,
+      "properties": {
+        "ended": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "started": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "worktree": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ended",
+        "host",
+        "id",
+        "model",
+        "note",
+        "role",
+        "started",
+        "tool",
+        "worktree"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "vault": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "events",
+    "initialised",
+    "next",
+    "pending_human",
+    "profile",
+    "session",
+    "vault"
+  ],
+  "type": "object"
+}

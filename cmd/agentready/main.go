@@ -1,31 +1,37 @@
-// Command agentready is the only entry point (02 §3 layer 6). It forwards to internal/cli once that
-// package is delivered; until then it serves the version command directly.
+// Command agentready is the only entry point (02 §3, layer 6): it hands the command line to the
+// engine — internal/cli — together with the standard streams, and exits with the code the engine
+// returns. It writes nothing itself. It answers the one question it alone can ask: which of the
+// standard streams is a terminal.
 package main
 
 import (
-	"fmt"
-	"io"
 	"os"
 
-	"github.com/AfterLeads/AgentReady/internal/brand"
+	"github.com/AfterLeads/AgentReady/internal/cli"
+	"github.com/AfterLeads/AgentReady/internal/platform"
 )
 
-// version is pinned by the release process (AR-FEAT-1204) and set at build time:
+// version, commit and buildTime are pinned by the release process (AR-FEAT-1204) and set at build
+// time:
 //
-//	go build -ldflags "-X github.com/AfterLeads/AgentReady/cmd/agentready.version=<v>"
-var version = "0.0.0"
+//	go build -ldflags "-X main.version=<v> -X main.commit=<sha> -X main.buildTime=<rfc3339>"
+var (
+	version   = "0.0.0"
+	commit    = ""
+	buildTime = ""
+)
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
-}
-
-// run serves one command line and returns the exit code. Only this command writes standard output
-// and standard error; every other package is silent (02 §3).
-func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && args[0] == "version" {
-		fmt.Fprintln(stdout, brand.Binary()+" "+version)
-		return 0
-	}
-	fmt.Fprintf(stderr, "usage: %s version\n", brand.Binary())
-	return 1
+	os.Exit(cli.Execute(os.Args[1:], cli.Options{
+		Stdout:    os.Stdout,
+		Stderr:    os.Stderr,
+		Version:   version,
+		Commit:    commit,
+		BuildTime: buildTime,
+		Terminal: cli.Terminal{
+			In:  platform.IsTerminal(os.Stdin),
+			Out: platform.IsTerminal(os.Stdout),
+			Err: platform.IsTerminal(os.Stderr),
+		},
+	}))
 }

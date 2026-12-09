@@ -17,15 +17,21 @@ import (
 // one-file change (AR-REQ-0117, GR-23).
 var VaultDirName = brand.VaultDir()
 
-// Error is the vault package's error with the engine exit code attached (04 §4); a live lock
-// carries code 7 (AR-REQ-0508).
+// Error is the vault package's error with the engine exit code attached (04 §4) and the stable
+// code of the message catalog: a vault that cannot be found is invalid (exit 3), a live lock that
+// survived the wait is a conflict (exit 7, AR-REQ-0508).
 type Error struct {
 	Code int
+	ID   string
 	Op   string
 	Msg  string
 }
 
 func (e *Error) Error() string { return e.Op + ": " + e.Msg }
+
+// Unwrap returns the failure of the engine this error stands for: the same exit code and the same
+// code of the catalog (02 §9).
+func (e *Error) Unwrap() error { return core.Fail(e.Code, e.ID, e.Op, e.Msg, nil) }
 
 // ExitCode returns the engine exit code this error maps to.
 func (e *Error) ExitCode() int { return e.Code }
@@ -137,7 +143,7 @@ func AcquireWith(root string, waitSeconds int, random core.Random) (*LockHandle,
 				}
 			default: // claimFailed
 				if time.Now().After(deadline) {
-					return nil, &Error{Code: core.ExitLockHeld, Op: "acquire the vault lock",
+					return nil, &Error{Code: core.ExitLockHeld, ID: "AR-E7002", Op: "acquire the vault lock",
 						Msg: fmt.Sprintf("the stale lock could not be claimed (waited %d s)", waitSeconds)}
 				}
 			}
@@ -146,10 +152,10 @@ func AcquireWith(root string, waitSeconds int, random core.Random) (*LockHandle,
 		// vanishing lock) must never be dereferenced — the refusal names the fact instead.
 		if time.Now().After(deadline) {
 			if holder == nil {
-				return nil, &Error{Code: 7, Op: "acquire the vault lock",
+				return nil, &Error{Code: 7, ID: "AR-E7002", Op: "acquire the vault lock",
 					Msg: fmt.Sprintf("the lock file could not be read (waited %d s)", waitSeconds)}
 			}
-			return nil, &Error{Code: 7, Op: "acquire the vault lock",
+			return nil, &Error{Code: 7, ID: "AR-E7002", Op: "acquire the vault lock",
 				Msg: fmt.Sprintf("held by pid %d on %s since %s (waited %d s)", holder.Pid, holder.Host, holder.At, waitSeconds)}
 		}
 		time.Sleep(250 * time.Millisecond)
