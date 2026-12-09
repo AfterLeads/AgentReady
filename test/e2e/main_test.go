@@ -48,9 +48,26 @@ func TestMain(m *testing.M) {
 // binary is the built engine.
 var binary string
 
-// hermetic hides what the environment of the developer says to git; the binary in a scenario
-// needs none of it, and neither does a layout the scenarios copy from.
-var hermetic = []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
+// hermetic hides what the environment of the developer says to git, and turns off its automatic
+// maintenance (maintenance.auto, git-config(1)): a command that writes into a repository starts
+// `git maintenance run --auto` in the background, and that process makes and removes
+// .git/objects/maintenance.lock after the command returned. The binary in a scenario needs none
+// of the developer's settings, and neither does a layout the scenarios copy from.
+var hermetic = []string{
+	"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+	"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=maintenance.auto", "GIT_CONFIG_VALUE_0=false",
+}
+
+// The environment the scenarios give the engine turns off the automatic maintenance of git, so
+// no command of the engine leaves a background process behind in a repository of a scenario.
+func TestTheScenarioEnvironmentTurnsOffTheAutomaticMaintenanceOfGit(t *testing.T) {
+	probe := exec.Command("git", "config", "--get", "maintenance.auto")
+	probe.Env = command(t.TempDir(), "version").Env
+	out, err := probe.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "false" {
+		t.Fatalf("the environment of a scenario turns off the automatic maintenance of git, got %q %v", out, err)
+	}
+}
 
 // A layout is a project folder that every folder a scenario runs in is a copy of: made once for
 // the whole run, by the vault package of the engine in this process — until `init` arrives, the

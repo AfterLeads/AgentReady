@@ -104,13 +104,51 @@ func (l *layout) copy(t *testing.T, dir string, build func(root string) error) {
 }
 
 // hideGitSettings keeps the git configuration of the developer away from a test: its hooks and
-// its identity must not reach a vault the test makes.
+// its identity must not reach a vault the test makes. It also turns off the automatic maintenance
+// of git (maintenance.auto, git-config(1)): a command that writes into a repository starts
+// `git maintenance run --auto` in the background, and that process makes and removes
+// .git/objects/maintenance.lock after the command returned. A test that lists the whole tree
+// right after a fixture's commit saw that lock in its listing on a CI runner. The setting goes
+// through the environment (GIT_CONFIG_COUNT), so every git the engine starts in a test reads it.
 func hideGitSettings(t *testing.T) {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "maintenance.auto")
+	t.Setenv("GIT_CONFIG_VALUE_0", "false")
 	t.Setenv(brand.EnvPrefix()+"VAULT", "")
 	t.Setenv(brand.EnvPrefix()+"SESSION", "")
+}
+
+// A fixture that commits must leave no background work of git behind: the git of a prepared
+// folder has the automatic maintenance off, so nothing of git touches the folder after the
+// fixture returned and a listing taken then is a stable one.
+func TestTheFixturesTurnOffTheAutomaticMaintenanceOfGit(t *testing.T) {
+	for name, prepare := range map[string]func(*testing.T, string) project{
+		"tracked":   prepareTracked,
+		"detached":  prepareDetached,
+		"withVault": prepareProject,
+	} {
+		dir := t.TempDir()
+		prepare(t, dir)
+		if got := gitIn(t, dir, "config", "--get", "maintenance.auto"); got != "false" {
+			t.Errorf("%s: the fixture turns off the automatic maintenance of git, got %q", name, got)
+		}
+	}
+	// The setting is read where the commits are made: in a repository the test made itself, and
+	// in the repository of a vault the engine committed in.
+	dir := t.TempDir()
+	prepareFiles(t, dir)
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	if got := gitIn(t, dir, "config", "--get", "maintenance.auto"); got != "false" {
+		t.Errorf("a repository the test made reads the setting too, got %q", got)
+	}
+	if code, _, errText, _ := inPrepared(t, prepareProject, "init"); code != 0 {
+		t.Fatalf("init in a project does its work, got %d %q", code, errText)
+	} else if got := gitIn(t, mustCwd(t), "config", "--get", "maintenance.auto"); got != "false" {
+		t.Errorf("the git the engine started read the setting, got %q", got)
+	}
 }
 
 // prepareProject makes a folder a project with its vault: a copy of the plain layout.
