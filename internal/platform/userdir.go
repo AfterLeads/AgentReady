@@ -1,0 +1,51 @@
+package platform
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+)
+
+// HomeEnv overrides the user directory.
+const HomeEnv = "AGENTREADY_HOME"
+
+// UserDir returns the per-user directory for keys and user settings:
+// %LOCALAPPDATA%\agentready, $XDG_DATA_HOME/agentready, ~/.local/share/agentready or
+// ~/Library/Application Support/agentready; AGENTREADY_HOME overrides it.
+func UserDir() (string, error) {
+	if v := os.Getenv(HomeEnv); v != "" {
+		return filepath.Abs(v)
+	}
+	switch runtime.GOOS {
+	case "windows":
+		if v := os.Getenv("LOCALAPPDATA"); v != "" {
+			return filepath.Join(v, "agentready"), nil
+		}
+	case "darwin":
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(h, "Library", "Application Support", "agentready"), nil
+	default:
+		if v := os.Getenv("XDG_DATA_HOME"); v != "" {
+			return filepath.Join(v, "agentready"), nil
+		}
+	}
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return "", errors.New("cannot determine the home directory; set " + HomeEnv)
+	}
+	return filepath.Join(h, ".local", "share", "agentready"), nil
+}
+
+// UserName returns the operating-system user name, or "unknown".
+func UserName() string {
+	for _, k := range []string{"USER", "USERNAME", "LOGNAME"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return "unknown"
+}

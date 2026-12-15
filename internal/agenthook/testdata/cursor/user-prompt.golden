@@ -1,0 +1,14 @@
+== event
+{
+  "tool": "cursor",
+  "event": "user-prompt",
+  "native": "beforeSubmitPrompt",
+  "session": "c-1",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": "go on"
+}
+== render context (exit 0)
+{"continue":true}
+== fail (exit 0)
+{"continue":true}

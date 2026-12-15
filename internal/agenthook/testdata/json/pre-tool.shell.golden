@@ -1,0 +1,26 @@
+== event
+{
+  "tool": "json",
+  "event": "pre-tool",
+  "session": "s-1",
+  "agent": {},
+  "cwd": "/work/app",
+  "call": {
+    "kind": "shell",
+    "command": "git commit --no-verify -m x",
+    "dialect": "posix",
+    "agent": {}
+  },
+  "prompt": null
+}
+== render allow (exit 0)
+{"decision":"allow"}
+== render ask (exit 0)
+{"decision":"ask","rule":"GR-GIT-09","reason":"amending a commit rewrites it","alternative":"make a new commit"}
+== render deny (exit 0)
+{"decision":"deny","rule":"GR-PROT-01","reason":"a force push rewrites shared history","alternative":"agentready push"}
+== render warn (exit 0)
+{"decision":"allow"}
+== fail (exit 2)
+{"decision":"deny","rule":"GR-FAIL-HOOK","reason":"the hook could not decide (the engine could not answer), so the call is denied","alternative":"run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'"}
+stderr: AgentReady: GR-FAIL-HOOK: the hook could not decide (the engine could not answer), so the call is denied. Instead: run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'

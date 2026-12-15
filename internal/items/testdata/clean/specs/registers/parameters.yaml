@@ -1,0 +1,2 @@
+- {key: auth.max_active_sessions, value: 5, unit: sessions, description: "Most sessions a user may hold"}
+- {key: auth.signin_p95_ms, value: 300, unit: ms}

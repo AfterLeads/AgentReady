@@ -1,0 +1,50 @@
+{
+  "active": [
+    "AR-TASK-0001 Session on sign-in (AR-FEAT-0001)"
+  ],
+  "blocked": [
+    "AR-TASK-0002 Session expiry: needs the session store (dependency; unblocked when AR-TASK-0001 is done)"
+  ],
+  "branch": "feat/p01-sign-in",
+  "default_branch": "main",
+  "dirty": 0,
+  "head": "\u003chead\u003e",
+  "hooks": "installed",
+  "last_known_good": "",
+  "mode": "existing",
+  "next": "agentready next",
+  "notes": [
+    "gate build was proposed by detection and is not confirmed (config.yaml)",
+    "gate lint was proposed by detection and is not confirmed (config.yaml)",
+    "gate unit was proposed by detection and is not confirmed (config.yaml)"
+  ],
+  "pending": [],
+  "phases": [
+    "AR-PHASE-0001 Bootstrap: open, 0 of 1 features merged"
+  ],
+  "profile": "guarded",
+  "project": "\u003cproject\u003e",
+  "session": "AR-SES-0001",
+  "sessions": [
+    {
+      "host": "\u003chost\u003e",
+      "id": "AR-SES-0001",
+      "last_seen": "2026-12-11T09:00:00.000Z",
+      "model": "m",
+      "role": "implementer",
+      "started": "2026-12-11T09:00:00.000Z",
+      "tool": "t",
+      "worktree": "\u003cworktree\u003e"
+    }
+  ],
+  "stop": null,
+  "tasks": {
+    "approved": 0,
+    "blocked": 1,
+    "done": 0,
+    "in_progress": 1,
+    "merged": 0,
+    "planned": 0,
+    "reviewed": 0
+  }
+}

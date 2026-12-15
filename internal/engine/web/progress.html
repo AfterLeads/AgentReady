@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="{{.Lang}}" dir="{{.Dir}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-{{.StyleHash}}'; script-src 'sha256-{{.ScriptHash}}'; img-src data:"><meta name="agentready-note" content="the hashes are of the code on this page, not secrets: agentready:allow-secret SEC-ENTROPY ">
+<meta name="generator" content="{{.Product}} {{.Version}}">
+<title>{{.Product}}</title>
+<style>{{.Style}}</style>
+</head>
+<body>
+<div class="lang" role="group" aria-label="Language / اللغة">
+  <button type="button" data-lang="en" lang="en">EN</button>
+  <button type="button" data-lang="ar" lang="ar">عربي</button>
+</div>
+<header>
+  <h1><span data-t="title"></span></h1>
+  <p class="sub"><span data-t="updated"></span> <time id="updated"></time> · {{.Product}} {{.Version}}</p>
+</header>
+<main>
+  <section class="tiles" id="totals" aria-labelledby="h-totals"><h2 id="h-totals" class="vh" data-t="tasks"></h2></section>
+  <section class="cols">
+    <div class="card" id="pending"><h2 data-t="pending"></h2><ul></ul><p class="none" data-t="nothing"></p></div>
+    <div class="card" id="blocked"><h2 data-t="blocked"></h2><ul></ul><p class="none" data-t="nothing"></p></div>
+  </section>
+  <section class="card" id="plans"><h2 data-t="plans"></h2><div class="rows"></div><p class="none" data-t="noplan"></p></section>
+  <section class="card" id="phases"><h2 data-t="phases"></h2><div class="rows"></div><p class="none" data-t="nothing"></p></section>
+  <section class="card" id="features">
+    <div class="head"><h2 data-t="features"></h2>
+      <input type="search" id="filter" autocomplete="off" data-tp="filter">
+    </div>
+    <div class="rows"></div><p class="none" data-t="nothing"></p>
+  </section>
+  <section class="card" id="recent"><h2 data-t="recent"></h2>
+    <table><thead><tr><th data-t="when"></th><th data-t="what"></th><th data-t="about"></th><th data-t="by"></th></tr></thead><tbody></tbody></table>
+    <p class="none" data-t="nothing"></p>
+  </section>
+  <section class="legend" id="legend" aria-hidden="true"></section>
+</main>
+<script type="application/json" id="data">{{.Data}}</script>
+<script>{{.Script}}</script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+{
+  "window_days": 90,
+  "commits": 5,
+  "hotspots": [
+    {
+      "path": "internal/api/server.go",
+      "changes": 3
+    },
+    {
+      "path": "internal/api/session.go",
+      "changes": 2
+    },
+    {
+      "path": "README.md",
+      "changes": 1
+    },
+    {
+      "path": "go.mod",
+      "changes": 1
+    },
+    {
+      "path": "web/login.html",
+      "changes": 1
+    }
+  ],
+  "activity": [
+    {
+      "area": ".",
+      "last": "2026-12-06"
+    },
+    {
+      "area": "internal",
+      "last": "2026-11-11"
+    },
+    {
+      "area": "web",
+      "last": "2026-11-11"
+    },
+    {
+      "area": "docs",
+      "last": "2026-08-13"
+    }
+  ],
+  "conventional": 0.71,
+  "commit_style": "mixed",
+  "commit_types": [
+    "feat",
+    "fix",
+    "docs"
+  ],
+  "branch_patterns": [
+    "chore-*",
+    "feat/*",
+    "fix/*"
+  ],
+  "merge_style": "mixed",
+  "merges": 2
+}

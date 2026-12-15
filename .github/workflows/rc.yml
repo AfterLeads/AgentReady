@@ -1,0 +1,97 @@
+# Release-candidate verification: build the release set once, then on each platform install the candidate with the
+# platform's install script (from the built files, through AGENTREADY_BASE_URL, so the checksum check runs exactly as
+# it does for a user) and run the end-to-end scenarios against the installed binary. Run it by hand before tagging a
+# release. While the repository is private only Linux runs unless "all platforms" is ticked, to stay inside the free
+# Actions minutes.
+name: rc
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Candidate version, such as 1.0.0-rc.1
+        required: true
+      all_platforms:
+        description: Install and test on Linux, macOS and Windows even while the repository is private
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - name: Version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          v="${INPUT_VERSION#v}"
+          printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "not a version: $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Scan and build the candidate
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: go run ./tools/dev dist "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate
+          path: dist/
+          if-no-files-found: error
+  install-and-test:
+    needs: candidate
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event.repository.private && !inputs.all_platforms && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","macos-latest","windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate
+          path: candidate
+      - name: Configure git for the scenarios
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@localhost
+          git config --global init.defaultBranch main
+      - name: Install with install.sh
+        if: runner.os != 'Windows'
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: |
+          AGENTREADY_BASE_URL="file://$PWD/candidate" sh scripts/install.sh --version "$VERSION" --dir "$RUNNER_TEMP/bin"
+          "$RUNNER_TEMP/bin/agentready" version | grep -F "$VERSION"
+      - name: Install with install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: |
+          $env:AGENTREADY_BASE_URL = ([System.Uri](Join-Path $PWD "candidate")).AbsoluteUri
+          & ./scripts/install.ps1 -Version $env:VERSION -Dir (Join-Path $env:RUNNER_TEMP "bin")
+          $v = & (Join-Path $env:RUNNER_TEMP "bin/agentready.exe") version
+          if ($v -notmatch [regex]::Escape($env:VERSION)) { throw "installed version: $v" }
+      - name: End-to-end scenarios against the installed candidate
+        shell: bash
+        run: |
+          bin="$RUNNER_TEMP/bin/agentready"
+          [ "$RUNNER_OS" != Windows ] || bin="$bin.exe"
+          go run ./tools/dev e2e -bin "$bin"

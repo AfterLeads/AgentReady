@@ -1,0 +1,83 @@
+{
+  "languages": [
+    "go"
+  ],
+  "types": [
+    "cli"
+  ],
+  "ci": true,
+  "agent_config": [
+    "AGENTS.md"
+  ],
+  "gates": [
+    {
+      "id": "build",
+      "run": "go build ./...",
+      "tags": [
+        "build"
+      ],
+      "timeout_seconds": 600,
+      "parser": "none",
+      "report": "",
+      "env": {},
+      "isolated": false,
+      "environment": "",
+      "coverage": {
+        "format": "",
+        "report": "",
+        "min": 0,
+        "ratchet": false
+      },
+      "confirm": true
+    },
+    {
+      "id": "lint",
+      "run": "go vet ./...",
+      "tags": [
+        "lint"
+      ],
+      "timeout_seconds": 600,
+      "parser": "none",
+      "report": "",
+      "env": {},
+      "isolated": false,
+      "environment": "",
+      "coverage": {
+        "format": "",
+        "report": "",
+        "min": 0,
+        "ratchet": false
+      },
+      "confirm": true
+    },
+    {
+      "id": "unit",
+      "run": "go test -json -coverprofile=\"${AGENTREADY_REPORT_DIR:-.}/coverage.out\" ./...",
+      "tags": [
+        "unit"
+      ],
+      "timeout_seconds": 600,
+      "parser": "gotest",
+      "report": "",
+      "env": {},
+      "isolated": false,
+      "environment": "",
+      "coverage": {
+        "format": "gocover",
+        "report": "coverage.out",
+        "min": 0,
+        "ratchet": false
+      },
+      "confirm": true
+    }
+  ],
+  "evidence": [
+    "go.mod"
+  ],
+  "signatures": [
+    "go",
+    "go-cli",
+    "github-actions",
+    "agent-config"
+  ]
+}

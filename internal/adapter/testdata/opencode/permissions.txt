@@ -1,0 +1,366 @@
+shell rm * deny
+shell rmdir * deny
+shell unlink * deny
+shell shred * deny
+shell del * deny
+shell erase * deny
+shell rd * deny
+shell remove-item * deny
+shell rimraf * deny
+shell del-cli * deny
+shell trash * deny
+shell trash-put * deny
+shell srm * deny
+shell wipe * deny
+shell find -delete * deny
+shell find * -delete * deny
+shell git reset --hard * deny
+shell git reset * --hard * deny
+shell git reset --merge * deny
+shell git reset * --merge * deny
+shell git reset --keep * deny
+shell git reset * --keep * deny
+shell git checkout -- * deny
+shell git checkout * -- * deny
+shell git checkout . * deny
+shell git checkout * . * deny
+shell git restore --worktree * deny
+shell git restore * --worktree * deny
+shell git restore -W * deny
+shell git restore * -W * deny
+shell git stash drop * deny
+shell git stash clear * deny
+shell git branch -d * deny
+shell git branch * -d * deny
+shell git branch -D * deny
+shell git branch * -D * deny
+shell git branch -M * deny
+shell git branch * -M * deny
+shell git branch -C * deny
+shell git branch * -C * deny
+shell git branch -f * deny
+shell git branch * -f * deny
+shell git branch --delete * deny
+shell git branch * --delete * deny
+shell git branch --force * deny
+shell git branch * --force * deny
+shell git tag -d * deny
+shell git tag * -d * deny
+shell git tag -f * deny
+shell git tag * -f * deny
+shell git tag --delete * deny
+shell git tag * --delete * deny
+shell git tag --force * deny
+shell git tag * --force * deny
+shell git replace * deny
+shell git update-ref * deny
+shell git reflog expire * deny
+shell git reflog delete * deny
+shell git worktree remove * deny
+shell git worktree prune * deny
+shell git remote remove * deny
+shell git remote rm * deny
+shell git remote set-url * deny
+shell git gc --prune* * deny
+shell git gc * --prune* * deny
+shell git switch -C * deny
+shell git switch * -C * deny
+shell git switch --force-create * deny
+shell git switch * --force-create * deny
+shell git switch -f * deny
+shell git switch * -f * deny
+shell git switch --force * deny
+shell git switch * --force * deny
+shell git switch --discard-changes * deny
+shell git switch * --discard-changes * deny
+shell git checkout -B * deny
+shell git checkout * -B * deny
+shell git checkout -f * deny
+shell git checkout * -f * deny
+shell git checkout --force * deny
+shell git checkout * --force * deny
+shell git config --unset* * deny
+shell git config * --unset* * deny
+shell git config --remove-section * deny
+shell git config * --remove-section * deny
+shell git config --rename-section * deny
+shell git config * --rename-section * deny
+shell git push --force * deny
+shell git push * --force * deny
+shell git push -f * deny
+shell git push * -f * deny
+shell git push --force-with-lease* * deny
+shell git push * --force-with-lease* * deny
+shell git push --force-if-includes * deny
+shell git push * --force-if-includes * deny
+shell git push --mirror * deny
+shell git push * --mirror * deny
+shell git push --delete * deny
+shell git push * --delete * deny
+shell git push -d * deny
+shell git push * -d * deny
+shell git push :* * deny
+shell git push * :* * deny
+shell git push +* * deny
+shell git push * +* * deny
+shell gh pr merge * deny
+shell gh pr review * deny
+shell gh repo delete * deny
+shell gh release delete * deny
+shell git --no-verify * deny
+shell git * --no-verify * deny
+shell git commit -n * deny
+shell git commit * -n * deny
+shell agentready approve * deny
+shell agentready deny * deny
+shell agentready resolve * deny
+shell agentready uninstall * deny
+shell agentready key * deny
+shell agentready hook * deny
+shell agentready adapter remove * deny
+shell agentready vault import * deny
+shell agentready stop --clear * deny
+shell agentready stop * --clear * deny
+shell agentready hooks install --replace * deny
+shell agentready hooks install * --replace * deny
+shell sudo * deny
+shell su * deny
+shell doas * deny
+shell pkexec * deny
+shell runas * deny
+shell gsudo * deny
+shell format * deny
+shell diskpart * deny
+shell mke2fs * deny
+shell fdisk * deny
+shell parted * deny
+shell wipefs * deny
+shell shutdown * deny
+shell reboot * deny
+shell halt * deny
+shell poweroff * deny
+shell format-volume * deny
+shell clear-disk * deny
+shell initialize-disk * deny
+shell stop-computer * deny
+shell restart-computer * deny
+shell apt install * deny
+shell apt reinstall * deny
+shell apt upgrade * deny
+shell apt remove * deny
+shell apt uninstall * deny
+shell apt purge * deny
+shell apt add * deny
+shell apt update * deny
+shell apt-get install * deny
+shell apt-get reinstall * deny
+shell apt-get upgrade * deny
+shell apt-get remove * deny
+shell apt-get uninstall * deny
+shell apt-get purge * deny
+shell apt-get add * deny
+shell apt-get update * deny
+shell aptitude install * deny
+shell aptitude reinstall * deny
+shell aptitude upgrade * deny
+shell aptitude remove * deny
+shell aptitude uninstall * deny
+shell aptitude purge * deny
+shell aptitude add * deny
+shell aptitude update * deny
+shell dnf install * deny
+shell dnf reinstall * deny
+shell dnf upgrade * deny
+shell dnf remove * deny
+shell dnf uninstall * deny
+shell dnf purge * deny
+shell dnf add * deny
+shell dnf update * deny
+shell yum install * deny
+shell yum reinstall * deny
+shell yum upgrade * deny
+shell yum remove * deny
+shell yum uninstall * deny
+shell yum purge * deny
+shell yum add * deny
+shell yum update * deny
+shell zypper install * deny
+shell zypper reinstall * deny
+shell zypper upgrade * deny
+shell zypper remove * deny
+shell zypper uninstall * deny
+shell zypper purge * deny
+shell zypper add * deny
+shell zypper update * deny
+shell apk install * deny
+shell apk reinstall * deny
+shell apk upgrade * deny
+shell apk remove * deny
+shell apk uninstall * deny
+shell apk purge * deny
+shell apk add * deny
+shell apk update * deny
+shell snap install * deny
+shell snap reinstall * deny
+shell snap upgrade * deny
+shell snap remove * deny
+shell snap uninstall * deny
+shell snap purge * deny
+shell snap add * deny
+shell snap update * deny
+shell flatpak install * deny
+shell flatpak reinstall * deny
+shell flatpak upgrade * deny
+shell flatpak remove * deny
+shell flatpak uninstall * deny
+shell flatpak purge * deny
+shell flatpak add * deny
+shell flatpak update * deny
+shell brew install * deny
+shell brew reinstall * deny
+shell brew upgrade * deny
+shell brew remove * deny
+shell brew uninstall * deny
+shell brew purge * deny
+shell brew add * deny
+shell brew update * deny
+shell port install * deny
+shell port reinstall * deny
+shell port upgrade * deny
+shell port remove * deny
+shell port uninstall * deny
+shell port purge * deny
+shell port add * deny
+shell port update * deny
+shell winget install * deny
+shell winget reinstall * deny
+shell winget upgrade * deny
+shell winget remove * deny
+shell winget uninstall * deny
+shell winget purge * deny
+shell winget add * deny
+shell winget update * deny
+shell choco install * deny
+shell choco reinstall * deny
+shell choco upgrade * deny
+shell choco remove * deny
+shell choco uninstall * deny
+shell choco purge * deny
+shell choco add * deny
+shell choco update * deny
+shell scoop install * deny
+shell scoop reinstall * deny
+shell scoop upgrade * deny
+shell scoop remove * deny
+shell scoop uninstall * deny
+shell scoop purge * deny
+shell scoop add * deny
+shell scoop update * deny
+shell nix-env install * deny
+shell nix-env reinstall * deny
+shell nix-env upgrade * deny
+shell nix-env remove * deny
+shell nix-env uninstall * deny
+shell nix-env purge * deny
+shell nix-env add * deny
+shell nix-env update * deny
+shell npm -g * deny
+shell npm * -g * deny
+shell npm --global * deny
+shell npm * --global * deny
+shell npm --system * deny
+shell npm * --system * deny
+shell npm global * deny
+shell npm * global * deny
+shell pnpm -g * deny
+shell pnpm * -g * deny
+shell pnpm --global * deny
+shell pnpm * --global * deny
+shell pnpm --system * deny
+shell pnpm * --system * deny
+shell pnpm global * deny
+shell pnpm * global * deny
+shell yarn -g * deny
+shell yarn * -g * deny
+shell yarn --global * deny
+shell yarn * --global * deny
+shell yarn --system * deny
+shell yarn * --system * deny
+shell yarn global * deny
+shell yarn * global * deny
+shell bun -g * deny
+shell bun * -g * deny
+shell bun --global * deny
+shell bun * --global * deny
+shell bun --system * deny
+shell bun * --system * deny
+shell bun global * deny
+shell bun * global * deny
+shell pip -g * deny
+shell pip * -g * deny
+shell pip --global * deny
+shell pip * --global * deny
+shell pip --system * deny
+shell pip * --system * deny
+shell pip global * deny
+shell pip * global * deny
+shell pip3 -g * deny
+shell pip3 * -g * deny
+shell pip3 --global * deny
+shell pip3 * --global * deny
+shell pip3 --system * deny
+shell pip3 * --system * deny
+shell pip3 global * deny
+shell pip3 * global * deny
+shell gem -g * deny
+shell gem * -g * deny
+shell gem --global * deny
+shell gem * --global * deny
+shell gem --system * deny
+shell gem * --system * deny
+shell gem global * deny
+shell gem * global * deny
+shell cargo -g * deny
+shell cargo * -g * deny
+shell cargo --global * deny
+shell cargo * --global * deny
+shell cargo --system * deny
+shell cargo * --system * deny
+shell cargo global * deny
+shell cargo * global * deny
+read .env deny
+read */.env deny
+read *.pem deny
+read */*.pem deny
+read *.key deny
+read */*.key deny
+read *.p12 deny
+read */*.p12 deny
+read *.pfx deny
+read */*.pfx deny
+read .netrc deny
+read */.netrc deny
+read .npmrc deny
+read */.npmrc deny
+read .pypirc deny
+read */.pypirc deny
+read credentials.json deny
+read */credentials.json deny
+edit .agentready/state/* deny
+edit */.agentready/state/* deny
+edit .agentready/records/* deny
+edit */.agentready/records/* deny
+edit .agentready/views/* deny
+edit */.agentready/views/* deny
+edit .agentready/kit/skills/* deny
+edit */.agentready/kit/skills/* deny
+edit .agentready/kit/agents/* deny
+edit */.agentready/kit/agents/* deny
+edit .agentready/kit/adapters.json deny
+edit */.agentready/kit/adapters.json deny
+edit .agentready/AGENTREADY.md deny
+edit */.agentready/AGENTREADY.md deny
+edit .agentready/memory/ACTIVE.md deny
+edit */.agentready/memory/ACTIVE.md deny
+edit .agentready/config.yaml deny
+edit */.agentready/config.yaml deny

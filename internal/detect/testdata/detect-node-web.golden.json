@@ -1,0 +1,107 @@
+{
+  "languages": [
+    "typescript"
+  ],
+  "types": [
+    "website"
+  ],
+  "package_manager": "pnpm",
+  "ci": false,
+  "hook_manager": "husky",
+  "agent_config": [
+    "CLAUDE.md"
+  ],
+  "gates": [
+    {
+      "id": "build",
+      "run": "pnpm run build",
+      "tags": [
+        "build"
+      ],
+      "timeout_seconds": 600,
+      "parser": "none",
+      "report": "",
+      "env": {},
+      "isolated": false,
+      "environment": "",
+      "coverage": {
+        "format": "",
+        "report": "",
+        "min": 0,
+        "ratchet": false
+      },
+      "confirm": true
+    },
+    {
+      "id": "lint",
+      "run": "pnpm run lint",
+      "tags": [
+        "lint"
+      ],
+      "timeout_seconds": 600,
+      "parser": "none",
+      "report": "",
+      "env": {},
+      "isolated": false,
+      "environment": "",
+      "coverage": {
+        "format": "",
+        "report": "",
+        "min": 0,
+        "ratchet": false
+      },
+      "confirm": true
+    },
+    {
+      "id": "unit",
+      "run": "pnpm run test",
+      "tags": [
+        "unit"
+      ],
+      "timeout_seconds": 600,
+      "parser": "none",
+      "report": "",
+      "env": {},
+      "isolated": false,
+      "environment": "",
+      "coverage": {
+        "format": "",
+        "report": "",
+        "min": 0,
+        "ratchet": false
+      },
+      "confirm": true
+    },
+    {
+      "id": "e2e",
+      "run": "pnpm run test:e2e",
+      "tags": [
+        "e2e"
+      ],
+      "timeout_seconds": 600,
+      "parser": "none",
+      "report": "",
+      "env": {},
+      "isolated": false,
+      "environment": "",
+      "coverage": {
+        "format": "",
+        "report": "",
+        "min": 0,
+        "ratchet": false
+      },
+      "confirm": true
+    }
+  ],
+  "evidence": [
+    "package.json"
+  ],
+  "signatures": [
+    "typescript",
+    "node-scripts",
+    "website",
+    "pnpm",
+    "husky",
+    "agent-config"
+  ]
+}

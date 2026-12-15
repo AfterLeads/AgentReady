@@ -1,0 +1,12 @@
+== event
+{
+  "tool": "claude-code",
+  "event": "stop",
+  "native": "Stop",
+  "session": "abc123",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": null
+}
+== render context (exit 0)
+== fail (exit 0)

@@ -1,0 +1,1 @@
+{"session_id":"abc123","cwd":"/work/app","hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"/work/app/src/a.go","old_string":"x","new_string":"y"},"tool_use_id":"toolu_02","agent_id":"ag_7","agent_type":"agentready-reviewer"}

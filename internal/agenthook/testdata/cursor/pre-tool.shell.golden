@@ -1,0 +1,29 @@
+== event
+{
+  "tool": "cursor",
+  "event": "pre-tool",
+  "native": "beforeShellExecution",
+  "session": "c-1",
+  "agent": {},
+  "cwd": "/work/app",
+  "call": {
+    "tool": "cursor",
+    "kind": "shell",
+    "name": "Shell",
+    "command": "rm -rf .git",
+    "cwd": "/work/app",
+    "agent": {}
+  },
+  "prompt": null
+}
+== render allow (exit 0)
+{"permission":"allow"}
+== render ask (exit 0)
+{"permission":"ask","user_message":"AgentReady: GR-GIT-09: amending a commit rewrites it. Instead: make a new commit","agent_message":"AgentReady: GR-GIT-09: amending a commit rewrites it. Instead: make a new commit"}
+== render deny (exit 0)
+{"permission":"deny","user_message":"AgentReady: GR-PROT-01: a force push rewrites shared history. Instead: agentready push","agent_message":"AgentReady: GR-PROT-01: a force push rewrites shared history. Instead: agentready push"}
+== render warn (exit 0)
+{"permission":"allow","agent_message":"AgentReady: src/x.go is outside the task scope"}
+== fail (exit 2)
+{"permission":"deny","user_message":"AgentReady: GR-FAIL-HOOK: the hook could not decide (the engine could not answer), so the call is denied. Instead: run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'","agent_message":"AgentReady: GR-FAIL-HOOK: the hook could not decide (the engine could not answer), so the call is denied. Instead: run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'"}
+stderr: AgentReady: GR-FAIL-HOOK: the hook could not decide (the engine could not answer), so the call is denied. Instead: run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'

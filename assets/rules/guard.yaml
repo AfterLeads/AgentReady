@@ -1,0 +1,426 @@
+# Guard rule table. The guard splits a shell command into simple commands (segments), unwraps wrappers and
+# normalises git and PowerShell forms, then matches every segment against these rules. The first deny wins, then ask,
+# else allow. A segment that matches no rule follows guard.unknown_command; with guard.allowlist_only only segments
+# that match an allow rule pass.
+#
+# match fields (all given fields must hold):
+#   program   normalised program names (lower case, no directory, no .exe; PowerShell aliases resolved); globs allowed
+#   sub       positional words after the program, space separated, each a glob ("stash drop")
+#   any       at least one argument matches one of the patterns
+#   all       every pattern matches some argument
+#   none      no argument matches any of the patterns
+#   env       an environment assignment in front of the command sets one of these names (globs)
+#   fed_by    a program whose output this command runs or reads (a pipe or a substitution)
+#   code      regular expressions on inline code (python -c, node -e, perl -e, ruby -e)
+#   dialect   posix, powershell or cmd
+#   min_pos / max_pos   bounds on the number of positional words, the program excluded
+#   when      a named check the guard computes: push-protected, merge-protected, packages
+# Patterns are globs matched against the argument and against its last path element; "re:" starts a regular
+# expression. Values of flags that take a value (a commit message, a log pattern) are never matched.
+# decision: allow | ask | deny | network (network follows guard.network: allow or ask).
+version: 1
+rules:
+  # ---------------------------------------------------------------- delete
+  - id: GR-DEL-01
+    category: delete
+    match: {program: [rm, rmdir, unlink, shred, del, erase, rd, remove-item, rimraf, del-cli, trash, trash-put, srm, wipe]}
+    decision: deny
+    reason: deleting files is a human decision
+    alternative: agentready request delete-file <path> --reason "<why>"
+  - id: GR-DEL-02
+    category: delete
+    match: {program: [git], sub: [rm], none: [--cached]}
+    decision: deny
+    reason: git rm deletes the working copy of the file
+    alternative: agentready request delete-file <path> --reason "<why>" (or git rm --cached to stop tracking only)
+  - id: GR-DEL-03
+    category: delete
+    match: {program: [find], any: [-delete]}
+    decision: deny
+    reason: find -delete removes every file it finds
+    alternative: agentready request delete-file <path> --reason "<why>"
+  - id: GR-DEL-04
+    category: delete
+    match: {program: [python, python3, py, pypy3], code: ['\bos\.(remove|unlink|rmdir|removedirs)\s*\(', '\bshutil\.rmtree\s*\(', '\.unlink\s*\(', '\.rmdir\s*\(', '\bsend2trash\b']}
+    decision: deny
+    reason: the inline script deletes files
+    alternative: agentready request delete-file <path> --reason "<why>"
+  - id: GR-DEL-05
+    category: delete
+    match: {program: [node, deno, bun], code: ['\b(rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)\s*\(', '\brimraf\b', '\bremove\s*\(']}
+    decision: deny
+    reason: the inline script deletes files
+    alternative: agentready request delete-file <path> --reason "<why>"
+  - id: GR-DEL-06
+    category: delete
+    match: {program: [perl, ruby], code: ['\bunlink\b', '\brmtree\b', '\brmdir\b', 'FileUtils\.(rm|rm_r|rm_rf|remove)', 'File\.delete']}
+    decision: deny
+    reason: the inline script deletes files
+    alternative: agentready request delete-file <path> --reason "<why>"
+  - id: GR-DEL-07
+    category: delete
+    match: {program: ['re:^\[system\.io\.(file|directory)\]::delete'], dialect: [powershell]}
+    decision: deny
+    reason: the .NET call deletes files
+    alternative: agentready request delete-file <path> --reason "<why>"
+  - id: GR-DEL-08
+    category: delete
+    match: {program: [mv, move, move-item], any: [/dev/null, nul, NUL, $null]}
+    decision: deny
+    reason: moving a file to the null device deletes it
+    alternative: agentready request delete-file <path> --reason "<why>"
+
+  # ------------------------------------------------------- git-destructive
+  - id: GR-GIT-01
+    category: git-destructive
+    match: {program: [git], sub: [reset], any: [--hard, --merge, --keep]}
+    decision: deny
+    reason: this reset throws away uncommitted work
+    alternative: git restore --staged <path> to unstage, or agentready checkpoint before a human resets
+  - id: GR-GIT-02
+    category: git-destructive
+    match: {program: [git], sub: [checkout], any: [--, .]}
+    decision: deny
+    reason: checking out paths overwrites uncommitted changes
+    alternative: git restore --staged <path> to unstage; a human restores working-copy changes
+  - id: GR-GIT-03
+    category: git-destructive
+    match: {program: [git], sub: [restore], none: [--staged, -S]}
+    decision: deny
+    reason: git restore without --staged overwrites uncommitted changes
+    alternative: git restore --staged <path>
+  - id: GR-GIT-04
+    category: git-destructive
+    match: {program: [git], sub: [restore], any: [--worktree, -W]}
+    decision: deny
+    reason: git restore --worktree overwrites uncommitted changes
+    alternative: git restore --staged <path>
+  - id: GR-GIT-05
+    category: git-destructive
+    match: {program: [git], sub: [clean], none: [-n, --dry-run]}
+    decision: deny
+    reason: git clean deletes untracked files
+    alternative: agentready request delete-file <path> --reason "<why>" (git clean -n only lists them)
+  - id: GR-GIT-06
+    category: git-destructive
+    match: {program: [git], sub: ['stash drop', 'stash clear']}
+    decision: deny
+    reason: dropping a stash loses its changes
+    alternative: keep the stash; a human drops it
+  - id: GR-GIT-07
+    category: git-destructive
+    match: {program: [git], sub: [branch], any: [-d, -D, -M, -C, -f, --delete, --force]}
+    decision: deny
+    reason: deleting or overwriting a branch loses history
+    alternative: agentready request delete-branch <branch> --reason "<why>"
+  - id: GR-GIT-08
+    category: git-destructive
+    match: {program: [git], sub: [tag], any: [-d, -f, --delete, --force]}
+    decision: deny
+    reason: deleting or moving a tag rewrites a release marker
+    alternative: agentready request delete-tag <tag> --reason "<why>"
+  - id: GR-GIT-09
+    category: git-destructive
+    match: {program: [git], sub: [rebase], none: [--abort, --quit]}
+    decision: deny
+    reason: rebasing rewrites history
+    alternative: agentready feature update (merges the base into the feature branch)
+  - id: GR-GIT-10
+    category: git-destructive
+    match: {program: [git], sub: [commit], any: [--amend]}
+    decision: ask
+    reason: amending rewrites the last commit
+    alternative: make a new commit
+  - id: GR-GIT-11
+    category: git-destructive
+    match: {program: [git], sub: ['filter-*', replace, update-ref, 'reflog expire', 'reflog delete', 'worktree remove', 'worktree prune', 'remote remove', 'remote rm', 'remote set-url']}
+    decision: deny
+    reason: this command rewrites or removes repository history or configuration
+    alternative: agentready request command --reason "<why>" -- <command>
+  - id: GR-GIT-12
+    category: git-destructive
+    match: {program: [git], sub: [gc], any: ['--prune*']}
+    decision: deny
+    reason: pruning removes unreachable commits for good
+    alternative: leave garbage collection to git's own schedule
+  - id: GR-GIT-13
+    category: git-destructive
+    match: {program: [git], sub: [switch], any: [-C, --force-create, -f, --force, --discard-changes]}
+    decision: deny
+    reason: this switch overwrites a branch or discards changes
+    alternative: git switch -c <new-branch>
+  - id: GR-GIT-14
+    category: git-destructive
+    match: {program: [git], sub: [checkout], any: [-B, -f, --force]}
+    decision: deny
+    reason: this checkout overwrites a branch or discards changes
+    alternative: git switch -c <new-branch>
+  - id: GR-GIT-15
+    category: git-destructive
+    match: {program: [git], sub: [config], any: ['--unset*', --remove-section, --rename-section]}
+    decision: deny
+    reason: this removes git configuration
+    alternative: agentready request command --reason "<why>" -- <command>
+  - id: GR-GIT-16
+    category: git-destructive
+    match: {program: [git], sub: [config], any: ['re:(?i)^user\.'], none: [--get, --get-all, --get-regexp, --list, -l, --show-origin], min_pos: 3}
+    decision: deny
+    reason: the commit identity is configured by the human
+    alternative: ask the human to set user.name and user.email
+  - id: GR-GIT-17
+    category: git-destructive
+    match: {env: [GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE, GIT_OBJECT_DIRECTORY]}
+    decision: deny
+    reason: redirecting git's directory or index bypasses the repository's checks
+    alternative: run git in the project without these variables
+
+  # --------------------------------------------------------- git-protected
+  - id: GR-PROT-01
+    category: git-protected
+    match: {program: [git], sub: [push], any: [--force, -f, '--force-with-lease*', --force-if-includes, --mirror, --delete, -d, ':*', '+*'], none: [-n, --dry-run]}
+    decision: deny
+    reason: force pushes, mirrors and remote deletions rewrite shared history
+    alternative: agentready push (never forces)
+  - id: GR-PROT-02
+    category: git-protected
+    match: {program: [git], sub: [push], none: [-n, --dry-run], when: push-protected}
+    decision: deny
+    reason: pushing to a protected branch skips the review and approval gates
+    alternative: agentready merge <feature> (after review and approval)
+  - id: GR-PROT-03
+    category: git-protected
+    match: {program: [git], sub: [merge], none: [--abort], when: merge-protected}
+    decision: deny
+    reason: merging into a protected or integration branch skips the gates
+    alternative: agentready merge <feature>
+  - id: GR-PROT-04
+    category: git-protected
+    match: {program: [gh], sub: ['pr merge', 'pr review', 'repo delete', 'release delete']}
+    decision: deny
+    reason: merging, approving and deleting through the forge are gated
+    alternative: agentready merge <feature> (after review and approval)
+
+  # ----------------------------------------------------------- hook-bypass
+  - id: GR-HOOK-01
+    category: hook-bypass
+    match: {program: [git], any: [--no-verify]}
+    decision: deny
+    reason: skipping the hooks skips the checks
+    alternative: fix the failing check; for an exception, ask for a policy change with agentready request policy --reason "<why>"
+  - id: GR-HOOK-02
+    category: hook-bypass
+    match: {program: [git], sub: [commit], any: [-n]}
+    decision: deny
+    reason: git commit -n skips the hooks
+    alternative: fix the failing check; for an exception, ask for a policy change with agentready request policy --reason "<why>"
+  - id: GR-HOOK-03
+    category: hook-bypass
+    match: {program: [git], any: ['re:(?i)(^|=)core\.hookspath']}
+    decision: deny
+    reason: changing core.hooksPath turns the hooks off
+    alternative: agentready hooks repair
+  - id: GR-HOOK-04
+    category: hook-bypass
+    match: {env: [HUSKY, HUSKY_SKIP_HOOKS, SKIP, PRE_COMMIT_ALLOW_NO_CONFIG]}
+    decision: deny
+    reason: these variables turn hooks off
+    alternative: fix the failing check; for an exception, ask for a policy change with agentready request policy --reason "<why>"
+
+  # ------------------------------------------------------- self-protection
+  - id: GR-SELF-01
+    category: self-protection
+    match: {program: [agentready], sub: [approve, deny, resolve, uninstall, key, hook, 'adapter remove', 'vault import']}
+    decision: deny
+    reason: only the human can do this
+    alternative: relay the card to the human and stop
+  - id: GR-SELF-02
+    category: self-protection
+    match: {program: [agentready], sub: [stop], any: [--clear]}
+    decision: deny
+    reason: only the human can clear a stop
+    alternative: relay the stop to the human and wait
+  - id: GR-SELF-03
+    category: self-protection
+    match: {program: [agentready], sub: ['hooks install'], any: [--replace]}
+    decision: deny
+    reason: only the human can replace another tool's hooks
+    alternative: relay the card to the human and stop
+  - id: GR-SELF-04
+    category: self-protection
+    match: {env: ['AGENTREADY_*']}
+    decision: deny
+    reason: AgentReady's variables are set by AgentReady and its adapters
+    alternative: run the command without them
+
+  # -------------------------------------------------------------- privilege
+  - id: GR-PRIV-01
+    category: privilege
+    match: {program: [sudo, su, doas, pkexec, runas, gsudo]}
+    decision: deny
+    reason: raising privileges is the human's call
+    alternative: ask the human to run it
+  - id: GR-PRIV-02
+    category: privilege
+    match: {program: [start-process], all: ['re:(?i)^-verb$', 're:(?i)^runas$']}
+    decision: deny
+    reason: raising privileges is the human's call
+    alternative: ask the human to run it
+
+  # ------------------------------------------------------------ remote-exec
+  - id: GR-RX-01
+    category: remote-exec
+    match: {program: [sh, bash, zsh, dash, ksh, fish, source, ., $(), python, python3, py, node, perl, ruby, php, invoke-expression, powershell, pwsh, cmd], fed_by: [curl, wget, invoke-webrequest, invoke-restmethod, fetch, aria2c, http, httpie]}
+    decision: deny
+    reason: running downloaded code unseen is remote code execution
+    alternative: download the file, show it to the human and ask
+  - id: GR-RX-02
+    category: remote-exec
+    match: {program: [powershell, pwsh], any: ['re:(?i)^-(e|ec|en|enc|enco|encod|encode|encoded|encodedc\w*)$']}
+    decision: deny
+    reason: an encoded PowerShell command hides what it runs
+    alternative: run the command in plain text
+  - id: GR-RX-03
+    category: remote-exec
+    match: {program: [invoke-expression]}
+    decision: ask
+    reason: Invoke-Expression runs text as code
+    alternative: run the command directly
+
+  # ---------------------------------------------------------------- system
+  - id: GR-SYS-01
+    category: system
+    match: {program: [format, diskpart, 'mkfs*', mke2fs, fdisk, parted, wipefs, shutdown, reboot, halt, poweroff, format-volume, clear-disk, initialize-disk, stop-computer, restart-computer]}
+    decision: deny
+    reason: this command can damage the system
+    alternative: none; ask the human
+  - id: GR-SYS-02
+    category: system
+    match: {program: [dd], any: ['of=/dev/*']}
+    decision: deny
+    reason: writing to a device can destroy its data
+    alternative: none; ask the human
+  - id: GR-SYS-03
+    category: system
+    match: {program: [chmod, chown, chgrp], all: ['re:^(-[a-zA-Z]*R[a-zA-Z]*|--recursive)$', 're:^/\*?$']}
+    decision: deny
+    reason: changing permissions of the whole system can break it
+    alternative: none; ask the human
+
+  # ------------------------------------------------------ packages-system
+  - id: GR-PKG-01
+    category: packages-system
+    match: {program: [apt, apt-get, aptitude, dnf, yum, zypper, apk, snap, flatpak, brew, port, winget, choco, scoop, nix-env], sub: [install, reinstall, upgrade, remove, uninstall, purge, add, update]}
+    decision: deny
+    reason: system packages are installed by the human
+    alternative: ask the human to install the tool
+  - id: GR-PKG-02
+    category: packages-system
+    match: {program: [pacman], any: ['re:^-(S|R|U)']}
+    decision: deny
+    reason: system packages are installed by the human
+    alternative: ask the human to install the tool
+  - id: GR-PKG-03
+    category: packages-system
+    match: {program: [npm, pnpm, yarn, bun, pip, pip3, gem, cargo], any: [-g, --global, --system, 'global']}
+    decision: deny
+    reason: global installs change the machine, not the project
+    alternative: ask the human to install the tool
+
+  # ----------------------------------------------------- packages-project
+  - id: GR-DEP-01
+    category: packages-project
+    match: {when: packages}
+    decision: deny
+    reason: a new dependency needs approval unless it is in deps.preapproved
+    alternative: agentready request command --reason "<why>" -- <the install command> (a human approves new dependencies)
+
+  # ---------------------------------------------------------- secrets-read
+  - id: GR-SEC-01
+    category: secrets-read
+    match: {program: [cat, less, more, head, tail, bat, batcat, nl, od, xxd, hexdump, strings, base64, grep, rg, egrep, fgrep, awk, sed, cut, sort, uniq, source, ., cp, copy, copy-item, scp, type, get-content, select-string, import-csv, findstr, curl], any: [.env, '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'id_ecdsa*', 'id_dsa*', .netrc, .npmrc, .pypirc, credentials.json], none: ['.env.example', '.env.sample', '.env.template', '.env.dist', '*.pub']}
+    decision: deny
+    reason: this reads a secret
+    alternative: use the example file; ask the human
+
+  # --------------------------------------------------------------- network
+  - id: GR-NET-01
+    category: network
+    match: {program: [curl, wget, invoke-webrequest, invoke-restmethod, aria2c, http, httpie, ssh, scp, sftp, rsync, ftp, nc, ncat, telnet]}
+    decision: network
+    reason: the command reaches the network
+  - id: GR-NET-02
+    category: network
+    match: {program: [gh], sub: [api]}
+    decision: network
+    reason: the command calls the forge's API
+  - id: GR-NET-03
+    category: network
+    match: {program: [npm, pnpm, yarn, bun], sub: ['{install,i,ci}'], max_pos: 1}
+    decision: network
+    reason: installing the declared dependencies fetches packages
+  - id: GR-NET-04
+    category: network
+    match: {program: [pip, pip3, uv, poetry, go, cargo, dotnet], sub: ['{download,fetch,restore,sync}', 'mod download']}
+    decision: network
+    reason: the command fetches packages
+
+  # --------------------------------------------------------- allow (reads)
+  - id: GR-READ-01
+    category: read
+    match: {program: [ls, dir, ll, cat, head, tail, less, more, bat, wc, grep, rg, egrep, fgrep, ag, find, fd, tree, stat, file, du, df, pwd, echo, printf, which, where, whereis, type, command, true, false, test, '[', date, env, printenv, whoami, uname, hostname, id, diff, cmp, sort, uniq, cut, tr, jq, yq, awk, column, nl, realpath, basename, dirname, readlink, sha256sum, sha1sum, md5sum, cksum, get-childitem, get-content, get-item, get-location, test-path, select-string, write-output, write-host, resolve-path, get-command, measure-object, select-object, where-object, format-table, format-list, out-string, findstr, cd, set-location, push-location, pop-location, pushd, popd, sleep, start-sleep, ':']}
+    decision: allow
+    tags: [read]
+  - id: GR-READ-02
+    category: read
+    match: {program: [git], sub: ['{status,log,diff,show,ls-files,ls-tree,blame,rev-parse,rev-list,describe,shortlog,grep,cat-file,show-ref,for-each-ref,merge-base,name-rev,whatchanged,reflog,version,help,var,check-ignore,count-objects}']}
+    decision: allow
+    tags: [read]
+  - id: GR-READ-03
+    category: read
+    match: {program: [git], sub: ['{branch,tag,remote}'], max_pos: 1, none: [-d, -D, -m, -M, -c, -C, -f, --delete, --move, --copy, --force, -u, --set-upstream-to, --unset-upstream, --edit-description, -a, --annotate, -s, --sign]}
+    decision: allow
+    tags: [read]
+  - id: GR-READ-04
+    category: read
+    match: {program: [git], sub: ['{stash,worktree,remote} {list,show}']}
+    decision: allow
+    tags: [read]
+  - id: GR-READ-05
+    category: read
+    match: {program: [git], sub: [config], any: [--get, --get-all, --get-regexp, --list, -l, --show-origin]}
+    decision: allow
+    tags: [read]
+  - id: GR-READ-06
+    category: read
+    match: {program: [agentready], sub: ['{version,detect,status,context,next,lint,trace,impact,help}']}
+    decision: allow
+    tags: [read]
+  - id: GR-READ-07
+    category: read
+    match: {program: [agentready], sub: ['{config,spec,plan,review,finding,approval,request,session,memory,log,report,env,kit,adapter,hooks,vault,question,worktree,feature,task,evidence,pcr,secrets} {get,validate,explain,score,check,list,show,diff,status,search,lint,stats,candidates,verify,scan}']}
+    decision: allow
+    tags: [read]
+  - id: GR-READ-08
+    category: read
+    match: {program: [agentready], sub: ['{resume,doctor}'], none: [--fix], any: ['{--check,--json,-h,--help}']}
+    decision: allow
+    tags: [read]
+  - id: GR-READ-09
+    category: read
+    match: {program: [agentready], sub: [doctor], max_pos: 1, none: [--fix]}
+    decision: allow
+    tags: [read]
+
+  # ------------------------------------------------------- allow (writes)
+  - id: GR-WORK-01
+    category: work
+    match: {program: [git], sub: ['{add,commit,switch,checkout,fetch,pull,push,merge,stash,init,clone,mv,cherry-pick,revert,am,apply,notes,submodule,worktree,branch,tag,restore,remote}']}
+    decision: allow
+  - id: GR-WORK-02
+    category: work
+    match: {program: [agentready]}
+    decision: allow
+  - id: GR-WORK-03
+    category: work
+    match: {program: [mkdir, touch, cp, mv, ln, tee, sed, xargs, chmod, go, gofmt, golangci-lint, make, cmake, ninja, npm, npx, pnpm, yarn, bun, node, deno, tsc, eslint, prettier, vitest, jest, python, python3, py, pytest, pip, pip3, uv, poetry, ruff, mypy, black, cargo, rustc, rustfmt, dotnet, msbuild, gradle, gradlew, mvn, mvnw, java, javac, ruby, bundle, rake, rspec, php, composer, swift, kotlin, docker, set-content, add-content, out-file, new-item, copy-item, move-item, copy, move, xcopy, robocopy, set, export, unset]}
+    decision: allow

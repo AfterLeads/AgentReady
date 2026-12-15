@@ -1,0 +1,1 @@
+{"conversation_id":"c-1","hook_event_name":"beforeMCPExecution","tool_name":"create_issue","tool_input":"{\"title\":\"x\"}","mcp_server_name":"linear","url":"https://mcp.linear.app/sse","workspace_roots":["/work/app"]}

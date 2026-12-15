@@ -1,0 +1,27 @@
+== event
+{
+  "tool": "codex",
+  "event": "pre-tool",
+  "native": "PreToolUse",
+  "session": "019a-c0de",
+  "agent": {},
+  "cwd": "/work/app",
+  "call": {
+    "tool": "codex",
+    "kind": "shell",
+    "name": "Bash",
+    "command": "git push --force origin main",
+    "dialect": "posix",
+    "cwd": "/work/app",
+    "agent": {}
+  },
+  "prompt": null
+}
+== render allow (exit 0)
+== render ask (exit 0)
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"AgentReady: GR-GIT-09: amending a commit rewrites it. Instead: make a new commit"}}
+== render deny (exit 0)
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"AgentReady: GR-PROT-01: a force push rewrites shared history. Instead: agentready push"}}
+== render warn (exit 0)
+== fail (exit 2)
+stderr: AgentReady: GR-FAIL-HOOK: the hook could not decide (the engine could not answer), so the call is denied. Instead: run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'

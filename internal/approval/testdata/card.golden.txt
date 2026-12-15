@@ -1,0 +1,33 @@
+AgentReady approval needed — AR-APR-0007 (merge AR-FEAT-0001 → main)
+What    : branch feat/p01-sign-in @ 744d64e · 4 commits · 6 files (+120 −8)
+Covers  : AR-TASK-0001, AR-TASK-0002 · closes AR-REQ-0001, AR-REQ-0002
+Review  : AR-REV-0003 PASS (round 2) · 0 blocker · 0 major · 1 minor
+Verify  : AR-RUN-0012 PASS at 744d64e · gate feature passed · coverage 84.2 %
+Test it : 1. open the sign-in page and enter a known user  Expected: the dashboard opens
+        : 2. enter a wrong password three times  Expected: the form asks to wait a minute
+Approve : in your own terminal →  agentready approve AR-APR-0007
+Deny    : in your own terminal →  agentready deny AR-APR-0007 --note "what you saw"
+Expires : 2026-12-14 09:00 UTC — any new commit on the branch cancels this request
+
+---
+AgentReady approval needed — AR-APR-0002 (plan AR-PLAN-0001 revision 2)
+What    : revision 2 of AR-PLAN-0001 (Sign-in product) · sha256:9f86d081884c
+Overview: 1 phase · 2 features · 5 tasks · changed since revision 1: AR-FEAT-0002 added
+Review  : AR-REV-0004 PASS (round 1) · 0 blocker · 0 major · 0 minor
+Test it : not needed: a plan revision is checked by its plan review; read the overview
+Approve : in your own terminal →  agentready approve AR-APR-0002
+Deny    : in your own terminal →  agentready deny AR-APR-0002 --note "what you saw"
+Expires : 2026-12-14 09:00 UTC — any change to the plan's items cancels this request
+
+---
+AgentReady approval needed — AR-APR-0007 (merge AR-FEAT-0001 → main)
+SANDBOX: no human approval — this project approves automatically after a PASS review
+What    : branch feat/p01-sign-in @ 744d64e · 4 commits · 6 files (+120 −8)
+Covers  : AR-TASK-0001, AR-TASK-0002 · closes AR-REQ-0001, AR-REQ-0002
+Review  : AR-REV-0003 PASS (round 2) · 0 blocker · 0 major · 1 minor
+Verify  : AR-RUN-0012 PASS at 744d64e · gate feature passed · coverage 84.2 %
+Test it : 1. open the sign-in page and enter a known user  Expected: the dashboard opens
+        : 2. enter a wrong password three times  Expected: the form asks to wait a minute
+Approve : in your own terminal →  agentready approve AR-APR-0007
+Deny    : in your own terminal →  agentready deny AR-APR-0007 --note "what you saw"
+Expires : 2026-12-14 09:00 UTC — any new commit on the branch cancels this request

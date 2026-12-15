@@ -1,0 +1,18 @@
+id: {{id}}
+title: {{title}}
+project: main
+mode: new
+goal: {{goal}}
+depends_on: []
+priority: {{priority}}
+roadmap:
+  - phase: {{phase}}
+    title: Bootstrap
+    goal: "A repository, a toolchain, CI and the guardrails, so that every later change is built, tested and reviewed."
+    exit_criteria:
+      - "The repository has a root commit and a protected default branch."
+      - "The toolchain is pinned and the build runs from a clean checkout."
+      - "CI runs the build, the linters and the tests on every change."
+      - "AgentReady's hooks and gates are installed and proven to block a direct commit."
+    epics:
+      - {epic: {{epic}}, title: Bootstrap, features: []}

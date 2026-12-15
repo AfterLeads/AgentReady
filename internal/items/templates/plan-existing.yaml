@@ -1,0 +1,15 @@
+id: {{id}}
+title: {{title}}
+project: main
+mode: existing
+goal: {{goal}}
+depends_on: []
+priority: {{priority}}
+roadmap:
+  - phase: {{phase}}
+    title: "<first phase>"
+    goal: "<what this phase delivers>"
+    exit_criteria:
+      - "<an observable condition that closes the phase>"
+    epics:
+      - {epic: {{epic}}, title: "<first epic>", features: []}

@@ -1,0 +1,14 @@
+== event
+{
+  "tool": "cursor",
+  "event": "session-start",
+  "native": "sessionStart",
+  "session": "c-1",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": null
+}
+== render context (exit 0)
+{"additional_context":"AgentReady: orientation"}
+== fail (exit 0)
+{}

@@ -1,0 +1,14 @@
+== event
+{
+  "tool": "codex",
+  "event": "session-start",
+  "native": "SessionStart",
+  "session": "019a-c0de",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": null,
+  "source": "startup"
+}
+== render context (exit 0)
+{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"AgentReady: orientation"}}
+== fail (exit 0)

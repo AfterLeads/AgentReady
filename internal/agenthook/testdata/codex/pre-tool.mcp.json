@@ -1,0 +1,1 @@
+{"session_id":"019a-c0de","cwd":"/work/app","hook_event_name":"PreToolUse","tool_name":"mcp__github__create_issue","tool_input":{"title":"x"},"tool_use_id":"call_03"}

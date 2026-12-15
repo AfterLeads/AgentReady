@@ -1,0 +1,9 @@
+impact of AR-REQ-0001
+  requirements: AR-REQ-0001
+  criteria: AR-AC-0001
+  specifications: —
+  features: AR-FEAT-0001
+  tasks: AR-TASK-0001
+  tests: TestAR_AC_0001_SessionStarts
+  reviews: AR-REV-0001
+  approvals: AR-APR-0001

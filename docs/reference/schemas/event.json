@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "actor": {
+      "additionalProperties": false,
+      "description": "Who caused the event.",
+      "properties": {
+        "model": {
+          "description": "The model the tool reported, if any.",
+          "type": "string"
+        },
+        "os_user": {
+          "description": "The operating-system user that ran the command.",
+          "type": "string"
+        },
+        "role": {
+          "description": "implementer, reviewer or human.",
+          "type": "string"
+        },
+        "session": {
+          "description": "The session that acted, if any.",
+          "type": "string"
+        },
+        "tool": {
+          "description": "The agent tool, for example claude-code.",
+          "type": "string"
+        }
+      },
+      "required": null,
+      "type": "object"
+    },
+    "data": {
+      "additionalProperties": {},
+      "description": "Type-specific facts. events.md lists them for each type.",
+      "type": "object"
+    },
+    "git": {
+      "additionalProperties": false,
+      "description": "Where the repository stood when the event happened.",
+      "properties": {
+        "branch": {
+          "description": "The checked-out branch.",
+          "type": "string"
+        },
+        "dirty": {
+          "description": "True when the worktree had uncommitted changes.",
+          "type": "boolean"
+        },
+        "head": {
+          "description": "The commit at HEAD.",
+          "type": "string"
+        },
+        "worktree": {
+          "description": "The worktree name, main for the primary checkout.",
+          "type": "string"
+        }
+      },
+      "required": null,
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "hash": {
+      "description": "sha256: and the hex SHA-256 of the canonical JSON of this event without hash.",
+      "type": "string"
+    },
+    "key": {
+      "description": "An idempotency key, when the command was given one.",
+      "type": "string"
+    },
+    "prev": {
+      "description": "The hash of the previous event, or 64 zeros for the first.",
+      "type": "string"
+    },
+    "seq": {
+      "description": "The position of the event in the worklog, starting at 1.",
+      "type": "integer"
+    },
+    "subject": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "The identifiers the event is about, such as session or task.",
+      "type": "object"
+    },
+    "ts": {
+      "description": "When the engine recorded the event, in UTC with milliseconds.",
+      "type": "string"
+    },
+    "type": {
+      "description": "The event type. events.md lists every type.",
+      "type": "string"
+    },
+    "v": {
+      "description": "The event format version.",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "actor",
+    "hash",
+    "prev",
+    "seq",
+    "ts",
+    "type",
+    "v"
+  ],
+  "title": "agentready worklog event",
+  "type": "object"
+}

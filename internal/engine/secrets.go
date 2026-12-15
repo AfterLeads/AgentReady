@@ -1,0 +1,123 @@
+package engine
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/afterleads/agentready/internal/brand"
+	"github.com/afterleads/agentready/internal/core"
+	"github.com/afterleads/agentready/internal/memory/secrets"
+)
+
+// engineOwned are the vault folders that only the engine writes from data it already checked or produced itself:
+// the worklog, the snapshot and leases. The scan still reports them; only the commit guard leaves them out, because
+// a hash-chained log cannot be edited to remove a value.
+func engineOwned(p string) bool {
+	return strings.HasPrefix(p, "state/") || strings.HasPrefix(p, ".git/")
+}
+
+// vaultGuard refuses a vault commit whose added lines hold a secret. The message names the rule and
+// the place, never the value.
+func (e *Engine) vaultGuard(staged []byte) error {
+	allow, err := e.secretsAllowlist()
+	if err != nil {
+		return err
+	}
+	var parts []string
+	for _, f := range secrets.ScanDiff(staged, engineOwned) {
+		if !allow.Allows(f) {
+			parts = append(parts, f.Rule+" at "+f.Where()+" ("+f.Hash+")")
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return core.M("AR-E0617", "{n}", strconv.Itoa(len(parts)), "{findings}", capList(parts, 5))
+}
+
+// SecretsReport is the result of a scan.
+type SecretsReport struct {
+	Scope    string            `json:"scope"`    // vault or project
+	Files    int               `json:"files"`    // files read
+	Findings []secrets.Finding `json:"findings"` // not allowlisted
+	Allowed  int               `json:"allowed"`  // findings the allowlist exempts
+}
+
+// SecretsScan reads every file of the vault (scope "vault") or every tracked file of the project ("project") and
+// reports the secrets the allowlist does not exempt. Lockfiles are scanned for known token formats only.
+func (e *Engine) SecretsScan(scope string) (*SecretsReport, error) {
+	allow, err := e.secretsAllowlist()
+	if err != nil {
+		return nil, err
+	}
+	r := &SecretsReport{Scope: scope, Findings: []secrets.Finding{}}
+	var root string
+	var files []string
+	switch scope {
+	case "vault":
+		root = e.V.Dir
+		err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if d.Name() == ".git" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			rel, _ := filepath.Rel(root, p)
+			files = append(files, filepath.ToSlash(rel))
+			return nil
+		})
+		if err != nil {
+			return nil, core.Internal(err)
+		}
+	case "project":
+		root = e.Work.Dir
+		out, err := e.Work.Run("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range strings.Split(out, "\x00") {
+			if f != "" && !strings.HasPrefix(f, brand.VaultDir+"/") { // the vault is scanned on its own
+				files = append(files, f)
+			}
+		}
+	default:
+		return nil, core.M("AR-E0703", "{value}", scope, "{what}", "scan scope", "{allowed}", "vault, project")
+	}
+	sort.Strings(files)
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+		if err != nil || binary(b) {
+			continue
+		}
+		r.Files++
+		for _, x := range secrets.Scan(f, string(b)) {
+			if allow.Allows(x) {
+				r.Allowed++
+				continue
+			}
+			r.Findings = append(r.Findings, x)
+		}
+	}
+	return r, nil
+}
+
+// binary reports whether content looks binary: a NUL byte in its first 8000 bytes, as git decides.
+func binary(b []byte) bool {
+	n := len(b)
+	if n > 8000 {
+		n = 8000
+	}
+	for _, c := range b[:n] {
+		if c == 0 {
+			return true
+		}
+	}
+	return false
+}

@@ -1,0 +1,138 @@
+# Review lenses and their checklists. Every item is answered pass, fail or na with a note; a fail needs a finding.
+feature:
+  - id: spec
+    title: Specification compliance and requirement coverage
+    items:
+      - Every task of the feature is done and nothing outside its scope changed
+      - The behaviour matches each cited requirement and specification section
+      - Every criterion has a test that would fail if the behaviour were wrong
+      - Nothing contradicts an accepted decision
+  - id: tests
+    title: Test adequacy
+    items:
+      - Tests assert behaviour, not implementation
+      - Failure and edge cases are covered
+      - No test was skipped, deleted or weakened
+      - Coverage did not decrease
+      - The tests fail when the change is reverted (spot check)
+  - id: quality
+    title: Code quality
+    items:
+      - Readable and consistent with the conventions
+      - Errors are handled, not swallowed
+      - No dead code, placeholder or duplicated logic
+      - Names are precise
+      - Complexity is justified
+  - id: architecture
+    title: Architecture
+    items:
+      - Package and component boundaries are respected
+      - No new dependency direction
+      - Follows the architecture specification and decisions
+  - id: security
+    title: Security
+    items:
+      - Input is validated
+      - No secret in code, logs or tests
+      - Least privilege
+      - No injection through shell, path or query
+      - Failure is closed
+  - id: performance
+    title: Performance
+    items:
+      - No avoidable quadratic work, unbounded growth or blocking call on a hot path
+      - The budgets of the non-functional requirements are respected
+  - id: regression
+    title: Regression
+    items:
+      - The full suite passes
+      - Existing behaviour is unchanged where not intended
+      - Interfaces used elsewhere still hold
+  - id: dependencies
+    title: Dependencies
+    items:
+      - Each new or changed dependency is necessary, maintained, licensed from the allowlist, pinned and has a dependency record
+  - id: docs
+    title: Documentation
+    items:
+      - User documentation, reference and changelog are updated
+      - Examples run
+      - Memory candidates are recorded
+  - id: git
+    title: Git hygiene
+    items:
+      - The branch starts from the right base and is correctly named
+      - Atomic commits with trailers and policy-conforming messages
+      - No unrelated change
+      - Nothing from the vault is committed
+  - id: data
+    title: Data
+    items:
+      - The migration is reversible or has a recorded rollback
+      - Constraints and indexes match the data specification
+      - Existing data is handled
+  - id: api
+    title: API
+    items:
+      - The contract matches the API specification
+      - Errors and authorisation are as specified
+      - Compatible, or versioned with a decision
+  - id: ui
+    title: User interface
+    items:
+      - Every specified state exists (empty, loading, error, success)
+      - Keyboard and screen-reader basics
+      - Responsive rules
+plan:
+  - id: completeness
+    title: Completeness
+    items:
+      - Every goal of the request maps to requirements
+      - Every requirement has criteria and a verification method
+      - Required specification types exist with all sections
+      - Non-functional requirements are measurable
+  - id: consistency
+    title: Consistency
+    items:
+      - No duplicate or contradictory requirement
+      - Every contradiction candidate pair is judged
+      - Parameters are used instead of literals
+      - Decisions agree with the specifications
+  - id: feasibility
+    title: Feasibility
+    items:
+      - Tasks are atomic and sized within budgets
+      - Dependencies form a sensible order
+      - External facts are verified with sources
+      - Risks have mitigations
+  - id: testability
+    title: Testability
+    items:
+      - Every criterion can be decided by a test or a stated manual check
+      - The test strategy covers every level the criteria use
+  - id: traceability
+    title: Traceability
+    items:
+      - Trace and plan check are clean
+      - Every feature closes requirements
+      - Every task cites what it relies on
+  - id: risk
+    title: Risk
+    items:
+      - High-impact risks have owners and mitigations
+      - Assumptions have validation plans
+      - Open questions that block work are flagged
+  - id: simplicity
+    title: Simplicity
+    items:
+      - Nothing is planned that no requirement asks for
+      - Existing capabilities are not rebuilt
+      - Phases deliver something runnable
+adversarial:
+  - Which requirement could have been misunderstood?
+  - What happens with invalid input?
+  - What happens when a dependency (database, network, file system) is unavailable?
+  - What happens under concurrent use?
+  - Does the change introduce a new architectural dependency?
+  - Does it solve the original problem?
+  - Could these tests pass while the specification is violated?

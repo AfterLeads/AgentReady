@@ -1,0 +1,39 @@
+{
+  "languages": [
+    "hcl"
+  ],
+  "types": [
+    "infrastructure"
+  ],
+  "ci": false,
+  "agent_config": [],
+  "gates": [
+    {
+      "id": "lint",
+      "run": "terraform validate",
+      "tags": [
+        "lint"
+      ],
+      "timeout_seconds": 600,
+      "parser": "none",
+      "report": "",
+      "env": {},
+      "isolated": false,
+      "environment": "",
+      "coverage": {
+        "format": "",
+        "report": "",
+        "min": 0,
+        "ratchet": false
+      },
+      "confirm": true
+    }
+  ],
+  "evidence": [
+    "*.tf"
+  ],
+  "signatures": [
+    "terraform",
+    "infrastructure"
+  ]
+}

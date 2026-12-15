@@ -1,0 +1,46 @@
+# Project-type signatures. Two types are decided after the signatures, from what they found: library (a
+# language and no other type) and documentation (no language, no type, and Markdown files).
+- id: go-cli
+  kind: type
+  all: [{file: go.mod}]
+  any: [{file: "cmd/*/main.go"}, {file: main.go}]
+  facts: {types: [cli]}
+- id: node-cli
+  kind: type
+  any: [{json: {file: package.json, key: bin}}]
+  facts: {types: [cli]}
+- id: python-cli
+  kind: type
+  any: [{contains: {file: pyproject.toml, text: "[project.scripts]"}}]
+  facts: {types: [cli]}
+- id: monorepo
+  kind: type
+  any: [{file: go.work}, {file: pnpm-workspace.yaml}, {file: nx.json}, {file: turbo.json}, {file: lerna.json},
+        {json: {file: package.json, key: workspaces}}, {contains: {file: Cargo.toml, text: "[workspace]"}}]
+  facts: {types: [monorepo]}
+- id: infrastructure
+  kind: type
+  any: [{file: "*.tf"}, {file: Pulumi.yaml}, {file: Dockerfile}, {file: "docker-compose*.y*ml"}, {file: "compose.y*ml"},
+        {file: Chart.yaml}, {file: kustomization.yaml}]
+  facts: {types: [infrastructure]}
+- id: website
+  kind: type
+  any: [{file: "next.config.*"}, {file: "vite.config.*"}, {file: "astro.config.*"}, {file: "nuxt.config.*"},
+        {file: "svelte.config.*"}, {file: index.html}]
+  facts: {types: [website]}
+- id: api
+  kind: type
+  any: [{file: "openapi.*"}, {file: "swagger.*"}, {file: "*.proto"}, {file: "api/*.proto"}, {file: "proto/*.proto"}]
+  facts: {types: [api]}
+- id: mobile
+  kind: type
+  any: [{dir: android}, {dir: ios}, {file: pubspec.yaml}, {json: {file: package.json, key: dependencies.react-native}}]
+  facts: {types: [mobile]}
+- id: data
+  kind: type
+  any: [{file: dvc.yaml}, {file: "*.ipynb"}, {file: "notebooks/*.ipynb"}]
+  facts: {types: [data]}
+- id: documentation-site
+  kind: type
+  any: [{file: mkdocs.yml}, {file: "docusaurus.config.*"}, {file: "book.toml"}]
+  facts: {types: [documentation]}

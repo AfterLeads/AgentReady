@@ -1,0 +1,1 @@
+{"session_id":"abc123","cwd":"/work/app","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"go test ./..."},"tool_response":{"stdout":"ok","exit_code":1}}

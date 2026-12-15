@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "api": {
+      "description": "The version of this envelope. It changes only when a field is removed or changes meaning.",
+      "type": "integer"
+    },
+    "command": {
+      "description": "The command path with dots between words, for example session.start.",
+      "type": "string"
+    },
+    "data": {
+      "description": "The command's result. Its shape depends on the command; null when the command refused."
+    },
+    "error": {
+      "additionalProperties": false,
+      "description": "Why the command refused or failed, or null on success.",
+      "properties": {
+        "category": {
+          "description": "The exit category. exit-codes.md maps each category to its exit code.",
+          "type": "string"
+        },
+        "code": {
+          "description": "The stable message code, for example AR-E0001. messages.md lists every code.",
+          "type": "string"
+        },
+        "details": {
+          "additionalProperties": {},
+          "description": "Extra machine-readable facts about the refusal.",
+          "type": "object"
+        },
+        "do": {
+          "description": "The next step that resolves it.",
+          "type": "string"
+        },
+        "what": {
+          "description": "What went wrong, in one sentence.",
+          "type": "string"
+        },
+        "why": {
+          "description": "Why it matters or what caused it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "code",
+        "do",
+        "what",
+        "why"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "ok": {
+      "description": "True when the command succeeded.",
+      "type": "boolean"
+    },
+    "version": {
+      "description": "The agentready version that answered.",
+      "type": "string"
+    },
+    "warnings": {
+      "description": "Problems that did not stop the command. Always present, possibly empty.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The stable message code.",
+            "type": "string"
+          },
+          "message": {
+            "description": "The warning in plain words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "api",
+    "command",
+    "data",
+    "error",
+    "ok",
+    "version",
+    "warnings"
+  ],
+  "title": "agentready --json output",
+  "type": "object"
+}

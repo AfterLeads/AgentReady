@@ -1,0 +1,23 @@
+== event
+{
+  "tool": "claude-code",
+  "event": "post-tool",
+  "native": "PostToolUse",
+  "session": "abc123",
+  "agent": {},
+  "cwd": "/work/app",
+  "call": {
+    "tool": "claude-code",
+    "kind": "shell",
+    "name": "Bash",
+    "command": "go test ./...",
+    "dialect": "posix",
+    "cwd": "/work/app",
+    "agent": {},
+    "attested": true
+  },
+  "prompt": null,
+  "exit": 1
+}
+== render context (exit 0)
+== fail (exit 0)

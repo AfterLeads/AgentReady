@@ -1,0 +1,1 @@
+{"session_id":"019a-c0de","cwd":"/work/app","hook_event_name":"PreToolUse","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Update File: .agentready/config.yaml\n@@\n-profile: guarded\n+profile: open\n*** Delete File: src/old.go\n*** Add File: src/new.go\n+package src\n*** End Patch\n"},"tool_use_id":"call_02"}

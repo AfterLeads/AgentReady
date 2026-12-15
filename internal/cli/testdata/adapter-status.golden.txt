@@ -1,0 +1,15 @@
+generic · any tool that reads AGENTS.md (pointer block and skills under .agents/skills/)
+Files    : 13 managed, 0 drifted, 0 missing
+Engine   : <engine> (ok)
+Hook     : ok
+Protection                                           Level
+  Engine gates (start, done, review, approval, merge) active
+  Git hooks                                          active
+  Always-on pointer                                  `AGENTS.md`
+  Skills and slash entry points                      file read
+  Reviewer as separate agent                         separate session
+  Guard on tool calls                                —
+  Agent identity attested to the guard               —
+  Prompt-hook approval                               —
+  Session-start orientation                          first command
+  Automatic checkpoints and command observation      —

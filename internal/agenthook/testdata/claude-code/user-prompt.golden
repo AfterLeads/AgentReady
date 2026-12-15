@@ -1,0 +1,13 @@
+== event
+{
+  "tool": "claude-code",
+  "event": "user-prompt",
+  "native": "UserPromptSubmit",
+  "session": "abc123",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": "approve AR-APR-0001"
+}
+== render context (exit 0)
+{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"AgentReady: orientation"}}
+== fail (exit 0)

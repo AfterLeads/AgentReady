@@ -1,0 +1,25 @@
+version: "2"
+run:
+  timeout: 5m
+linters:
+  default: standard
+  enable:
+    - errorlint
+    - misspell
+    - nilerr
+    - unconvert
+    - copyloopvar
+    - usestdlibvars
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - fmt.Fprint
+    errorlint:
+      comparison: true
+      asserts: false
+      errorf: false
+formatters:
+  enable:
+    - gofmt

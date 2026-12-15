@@ -1,0 +1,1 @@
+{"conversation_id":"c-1","generation_id":"g-1","hook_event_name":"beforeShellExecution","workspace_roots":["/work/app"],"command":"rm -rf .git","cwd":"","sandbox":false}

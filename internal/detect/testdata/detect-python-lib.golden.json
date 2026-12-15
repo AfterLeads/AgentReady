@@ -1,0 +1,82 @@
+{
+  "languages": [
+    "python"
+  ],
+  "types": [
+    "library"
+  ],
+  "ci": false,
+  "hook_manager": "pre-commit",
+  "agent_config": [],
+  "gates": [
+    {
+      "id": "unit",
+      "run": "pytest --junitxml=\"${AGENTREADY_REPORT_DIR:-.}/junit.xml\"",
+      "tags": [
+        "unit"
+      ],
+      "timeout_seconds": 600,
+      "parser": "junit",
+      "report": "junit.xml",
+      "env": {},
+      "isolated": false,
+      "environment": "",
+      "coverage": {
+        "format": "",
+        "report": "",
+        "min": 0,
+        "ratchet": false
+      },
+      "confirm": true
+    },
+    {
+      "id": "lint",
+      "run": "ruff check .",
+      "tags": [
+        "lint"
+      ],
+      "timeout_seconds": 600,
+      "parser": "none",
+      "report": "",
+      "env": {},
+      "isolated": false,
+      "environment": "",
+      "coverage": {
+        "format": "",
+        "report": "",
+        "min": 0,
+        "ratchet": false
+      },
+      "confirm": true
+    },
+    {
+      "id": "typecheck",
+      "run": "mypy .",
+      "tags": [
+        "typecheck"
+      ],
+      "timeout_seconds": 600,
+      "parser": "none",
+      "report": "",
+      "env": {},
+      "isolated": false,
+      "environment": "",
+      "coverage": {
+        "format": "",
+        "report": "",
+        "min": 0,
+        "ratchet": false
+      },
+      "confirm": true
+    }
+  ],
+  "evidence": [
+    "pyproject.toml"
+  ],
+  "signatures": [
+    "python",
+    "python-ruff",
+    "python-mypy",
+    "pre-commit"
+  ]
+}

@@ -1,0 +1,11 @@
+== event
+{
+  "tool": "json",
+  "event": "user-prompt",
+  "session": "s-1",
+  "agent": {},
+  "prompt": "hello"
+}
+== render context (exit 0)
+{"context":"AgentReady: orientation"}
+== fail (exit 0)

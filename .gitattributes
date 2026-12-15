@@ -1,0 +1,10 @@
+# Line endings: shell scripts, hook shims and golden files keep LF on every platform.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.png -text
+*.ico -text
+*.zip -text
+*.gz -text
+*.bundle -text

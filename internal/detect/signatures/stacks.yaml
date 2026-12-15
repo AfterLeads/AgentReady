@@ -1,0 +1,83 @@
+# Stack signatures: languages and the gates to propose. A signature matches when every `all` probe holds,
+# at least one `any` probe holds (if any are listed) and no `none` probe holds. Gates are proposals: `init` writes
+# them with confirm: true, so a human confirms each before it counts. `{pm}` is the detected package manager, and a
+# gate with `script` is proposed only when package.json defines that script.
+- id: go
+  kind: stack
+  any: [{file: go.mod}]
+  facts: {languages: [go]}
+  gates:
+    - {id: build, run: "go build ./...", tags: [build]}
+    - {id: lint, run: "go vet ./...", tags: [lint]}
+    - {id: unit, run: 'go test -json -coverprofile="${AGENTREADY_REPORT_DIR:-.}/coverage.out" ./...', tags: [unit], parser: gotest,
+       coverage: {format: gocover, report: coverage.out}}
+- id: typescript
+  kind: stack
+  all: [{file: package.json}]
+  any: [{json: {file: package.json, key: devDependencies.typescript}}, {json: {file: package.json, key: dependencies.typescript}}, {file: tsconfig.json}]
+  facts: {languages: [typescript]}
+- id: javascript
+  kind: stack
+  all: [{file: package.json}]
+  none: [{json: {file: package.json, key: devDependencies.typescript}}, {json: {file: package.json, key: dependencies.typescript}}, {file: tsconfig.json}]
+  facts: {languages: [javascript]}
+- id: node-scripts
+  kind: stack
+  all: [{file: package.json}]
+  gates:
+    - {id: build, run: "{pm} run build", tags: [build], script: build}
+    - {id: lint, run: "{pm} run lint", tags: [lint], script: lint}
+    - {id: typecheck, run: "{pm} run typecheck", tags: [typecheck], script: typecheck}
+    - {id: unit, run: "{pm} run test", tags: [unit], script: test}
+    - {id: e2e, run: "{pm} run test:e2e", tags: [e2e], script: "test:e2e"}
+- id: python
+  kind: stack
+  any: [{file: pyproject.toml}, {file: "requirements*.txt"}, {file: setup.py}]
+  facts: {languages: [python]}
+  gates:
+    - {id: unit, run: 'pytest --junitxml="${AGENTREADY_REPORT_DIR:-.}/junit.xml"', tags: [unit], parser: junit, report: junit.xml}
+- id: python-ruff
+  kind: tool
+  any: [{contains: {file: pyproject.toml, text: ruff}}, {file: ruff.toml}, {file: .ruff.toml}]
+  gates:
+    - {id: lint, run: "ruff check .", tags: [lint]}
+- id: python-mypy
+  kind: tool
+  any: [{contains: {file: pyproject.toml, text: "[tool.mypy]"}}, {file: mypy.ini}]
+  gates:
+    - {id: typecheck, run: "mypy .", tags: [typecheck]}
+- id: rust
+  kind: stack
+  any: [{file: Cargo.toml}]
+  facts: {languages: [rust]}
+  gates:
+    - {id: build, run: "cargo build", tags: [build]}
+    - {id: lint, run: "cargo clippy -- -D warnings", tags: [lint]}
+    - {id: unit, run: "cargo test", tags: [unit]}
+- id: maven
+  kind: stack
+  any: [{file: pom.xml}]
+  facts: {languages: [java]}
+  gates:
+    - {id: build, run: "mvn -q -DskipTests package", tags: [build]}
+    - {id: unit, run: "mvn -q test", tags: [unit]}
+- id: gradle
+  kind: stack
+  any: [{file: "build.gradle*"}]
+  facts: {languages: [java]}
+  gates:
+    - {id: build, run: "./gradlew assemble", tags: [build]}
+    - {id: unit, run: "./gradlew test", tags: [unit]}
+- id: dotnet
+  kind: stack
+  any: [{file: "*.csproj"}, {file: "*.sln"}]
+  facts: {languages: [csharp]}
+  gates:
+    - {id: build, run: "dotnet build", tags: [build]}
+    - {id: unit, run: "dotnet test", tags: [unit]}
+- id: terraform
+  kind: stack
+  any: [{file: "*.tf"}]
+  facts: {languages: [hcl]}
+  gates:
+    - {id: lint, run: "terraform validate", tags: [lint]}

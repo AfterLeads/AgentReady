@@ -1,0 +1,13 @@
+{
+  "languages": [],
+  "types": [
+    "documentation"
+  ],
+  "ci": false,
+  "agent_config": [],
+  "gates": [],
+  "evidence": [],
+  "signatures": [
+    "documentation-site"
+  ]
+}

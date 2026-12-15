@@ -1,0 +1,37 @@
+# Local secrets and environment files: never tracked
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+
+# Build, test and development output
+/bin/
+/dist/
+/.dev/
+*.test
+*.out
+coverage.out
+coverage.html
+coverage.xml
+coverage.txt
+test-report.jsonl
+*.bundle
+
+# Files that AgentReady writes into a project when a developer tries it inside this repository
+/.claude/
+/.opencode/
+/opencode.json
+/.cursor/
+/.codex/
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

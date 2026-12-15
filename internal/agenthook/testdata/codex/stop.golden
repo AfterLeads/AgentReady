@@ -1,0 +1,14 @@
+== event
+{
+  "tool": "codex",
+  "event": "stop",
+  "native": "Stop",
+  "session": "019a-c0de",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": null
+}
+== render context (exit 0)
+{}
+== fail (exit 0)
+{}

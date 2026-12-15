@@ -1,0 +1,6 @@
+- id: AR-Q-0001
+  question: "Should revoked sessions be notified by mail?"
+  status: answered
+  answer: "No"
+  answered_by: owner
+  answered_at: "2026-12-01T10:00:00Z"

@@ -1,0 +1,87 @@
+# Product CI: format, vet, lint, vulnerabilities, dependency policy, tests with coverage, the end-to-end scenarios
+# and the performance budgets, on Linux, macOS and Windows, plus every test with the oldest supported git (2.34).
+# While the repository is private Linux and Windows run (macOS minutes cost the most); a public repository runs all
+# three, and a manual run with "all platforms" ticked runs all three in a private one. Windows is slower: starting git
+# and the binary costs more there, so its jobs get a longer limit.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      all_platforms:
+        description: Run on Linux, macOS and Windows even while the repository is private
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event.repository.private && !inputs.all_platforms && fromJSON('["ubuntu-latest","windows-latest"]') || fromJSON('["ubuntu-latest","macos-latest","windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 75 || 30 }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          install-only: true
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - name: Configure git for the scenarios
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@localhost
+          git config --global init.defaultBranch main
+      - name: Verify
+        run: go run ./tools/dev verify
+      - name: Performance budgets
+        # Shared runners are slower and noisier than a developer machine; the factor widens every budget.
+        env:
+          AGENTREADY_PERF_SLACK: "2"
+        run: go run ./tools/dev bench
+  min-git:
+    # Ubuntu 22.04's own archive carries git 2.34.1, the oldest version AgentReady supports; the runner image ships a
+    # newer git from a PPA, so the archive's version is installed over it.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install git 2.34
+        run: |
+          sudo apt-get update -q
+          v=$(apt-cache madison git | awk '$3 ~ /^1:2\.34\./ {print $3; exit}')
+          test -n "$v" || { echo "git 2.34 is not in the archive"; exit 1; }
+          sudo apt-get install -y -q --allow-downgrades "git=$v" "git-man=$v"
+          git version
+      - name: Configure git for the scenarios
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@localhost
+          git config --global init.defaultBranch main
+      - name: Tests and scenarios with git 2.34
+        env:
+          AGENTREADY_E2E_GIT: "2.34"
+        run: |
+          go test -count=1 -timeout=40m ./internal/... ./test/...
+          go run ./tools/dev e2e

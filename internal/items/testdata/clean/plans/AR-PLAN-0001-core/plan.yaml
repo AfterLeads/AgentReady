@@ -1,0 +1,11 @@
+id: AR-PLAN-0001
+title: Core
+mode: new
+goal: "Sign-in with a session limit."
+priority: 1
+roadmap:
+  - phase: AR-PHASE-0001
+    title: Sessions
+    exit_criteria: ["The session limit works end to end."]
+    epics:
+      - {epic: AR-EPIC-0001, title: Sessions, features: [AR-FEAT-0001]}

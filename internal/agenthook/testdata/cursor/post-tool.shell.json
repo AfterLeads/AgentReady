@@ -1,0 +1,1 @@
+{"conversation_id":"c-1","hook_event_name":"afterShellExecution","workspace_roots":["/work/app"],"command":"go build ./...","output":"","exit_code":0,"duration":120}

@@ -1,0 +1,23 @@
+== event
+{
+  "tool": "cursor",
+  "event": "post-tool",
+  "native": "afterShellExecution",
+  "session": "c-1",
+  "agent": {},
+  "cwd": "/work/app",
+  "call": {
+    "tool": "cursor",
+    "kind": "shell",
+    "name": "Shell",
+    "command": "go build ./...",
+    "cwd": "/work/app",
+    "agent": {}
+  },
+  "prompt": null,
+  "exit": 0
+}
+== render context (exit 0)
+{}
+== fail (exit 0)
+{}

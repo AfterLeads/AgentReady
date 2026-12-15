@@ -1,0 +1,22 @@
+== event
+{
+  "tool": "codex",
+  "event": "post-tool",
+  "native": "PostToolUse",
+  "session": "019a-c0de",
+  "agent": {},
+  "cwd": "/work/app",
+  "call": {
+    "tool": "codex",
+    "kind": "shell",
+    "name": "Bash",
+    "command": "go test ./...",
+    "dialect": "posix",
+    "cwd": "/work/app",
+    "agent": {}
+  },
+  "prompt": null,
+  "exit": 1
+}
+== render context (exit 0)
+== fail (exit 0)

@@ -1,0 +1,13 @@
+== event
+{
+  "tool": "codex",
+  "event": "user-prompt",
+  "native": "UserPromptSubmit",
+  "session": "019a-c0de",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": "approve AR-APR-0004"
+}
+== render context (exit 0)
+{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"AgentReady: orientation"}}
+== fail (exit 0)

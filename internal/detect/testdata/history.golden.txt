@@ -1,0 +1,15 @@
+History (90 days): 5 commits
+  hotspots:
+    3  internal/api/server.go
+    2  internal/api/session.go
+    1  README.md
+    1  go.mod
+    1  web/login.html
+  last activity:
+    2026-12-06  .
+    2026-11-11  internal
+    2026-11-11  web
+    2026-08-13  docs
+  commits: mixed (71% Conventional; types feat, fix, docs)
+  branches: chore-*, feat/*, fix/*
+  merges: mixed (2 merge commits)

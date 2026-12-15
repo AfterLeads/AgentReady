@@ -1,0 +1,16 @@
+# Tool signatures: package managers (the first match wins), CI, hook managers and existing agent
+# configuration.
+- {id: pnpm, kind: tool, all: [{file: package.json}], any: [{file: pnpm-lock.yaml}], facts: {package_manager: pnpm}}
+- {id: yarn, kind: tool, all: [{file: package.json}], any: [{file: yarn.lock}], facts: {package_manager: yarn}}
+- {id: bun, kind: tool, all: [{file: package.json}], any: [{file: bun.lockb}, {file: bun.lock}], facts: {package_manager: bun}}
+- {id: npm, kind: tool, all: [{file: package.json}], none: [{file: pnpm-lock.yaml}, {file: yarn.lock}, {file: bun.lockb}, {file: bun.lock}],
+   facts: {package_manager: npm}}
+- {id: github-actions, kind: tool, any: [{dir: .github/workflows}], facts: {ci: true}}
+- {id: gitlab-ci, kind: tool, any: [{file: .gitlab-ci.yml}], facts: {ci: true}}
+- {id: husky, kind: tool, any: [{dir: .husky}], facts: {hook_manager: husky}}
+- {id: lefthook, kind: tool, any: [{file: lefthook.yml}, {file: lefthook.yaml}], facts: {hook_manager: lefthook}}
+- {id: pre-commit, kind: tool, any: [{file: .pre-commit-config.yaml}], facts: {hook_manager: pre-commit}}
+- id: agent-config
+  kind: tool
+  any: [{file: AGENTS.md}, {file: CLAUDE.md}, {dir: .claude}, {dir: .opencode}, {file: opencode.json}, {dir: .cursor}, {dir: .codex}]
+  facts: {agent_config: true}

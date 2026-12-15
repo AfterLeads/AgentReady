@@ -1,0 +1,1 @@
+{"session_id":"019a-c0de","cwd":"/work/app","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"go test ./..."},"tool_response":{"exit_code":1,"output":"FAIL"},"tool_use_id":"call_04"}

@@ -1,0 +1,76 @@
+# Release: on a version tag, scan and build the release set (six archives, SHA256SUMS, a CycloneDX bill of
+# materials), attest where the archives came from, and create a DRAFT release. A maintainer reviews the draft and
+# publishes it; this workflow never publishes. A manual run with a version is a dry run: it builds and scans the same
+# set and uploads it as a workflow artifact, with no tag, attestation or release.
+name: release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to build for the dry run, such as 1.0.0-rc.1
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the draft release
+      id-token: write # sign the provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - name: Version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then v="${REF_NAME#v}"; else v="${INPUT_VERSION#v}"; fi
+          printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "not a version: $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Scan and build the release set
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: go run ./tools/dev dist "$VERSION"
+      - name: Check the release set
+        working-directory: dist
+        run: |
+          sha256sum -c SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 6
+          test -s sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ steps.version.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+      - name: Attest the archives' provenance
+        # Artifact attestations need a public repository (or GitHub Enterprise Cloud for a private one).
+        if: github.event_name == 'push' && !github.event.repository.private
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+      - name: Create the draft release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" \
+            --notes "Draft created by the release workflow. Check each archive against SHA256SUMS; a maintainer publishes this release." \
+            dist/*.tar.gz dist/*.zip dist/SHA256SUMS dist/sbom.cdx.json
