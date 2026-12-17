@@ -108,7 +108,7 @@ when_changed = ["api/**"]
 require_changed = ["docs/api.md"]
 
 [agents]
-enabled = ["claude-code", "generic", "windsurf"]
+enabled = ["claude-code", "generic", "windsurf", "aider"]
 
 [agents.mcp]
 require_pinned = true
@@ -156,11 +156,12 @@ func TestAR_AC_01347_ImportRepoWillRules(t *testing.T) {
 		"skip  gates.fmt: it is off or manual",
 		"skip  waivers.W-2: only exceptions to checks",
 		"skip  dependencies.network: AgentReady makes no network calls",
-		"skip  agents.enabled: windsurf has no AgentReady adapter",
+		"skip  agents.enabled: aider has no AgentReady adapter",
 		"skip  guards: AgentReady's guard has a fixed table",
 		"skip  engine: ",
 		"skip  extends: ",
 		"next  agentready adapter install claude-code",
+		"next  agentready adapter install windsurf",
 		"next  the RepoWill baseline is not carried over",
 		"settings to apply; run again with --write",
 	} {

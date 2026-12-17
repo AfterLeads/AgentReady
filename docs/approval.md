@@ -57,6 +57,10 @@ shown instead of steps.
 
 Otherwise the command exits 5 and records nothing. Pressing Enter without a code cancels (exit 8).
 
+**On Windows.** PowerShell, Command Prompt and Windows Terminal (with any shell, Git Bash included) are terminals.
+Git Bash's own window, MinTTY, passes pipes to Windows programs, so it is not: there the command says so
+(`AR-E0404`); run it in one of the others, or in Git Bash as `winpty agentready approve <ID>`.
+
 **The prompt hook.** Where `approval.channels` lists `prompt-hook`, a Claude Code chat message that is exactly
 `approve <ID>` or `deny <ID> [note]` is a decision too, recorded with channel `prompt-hook` (see
 [adapters.md](adapters.md#claude-code)). The message comes from the person typing in the chat, not from the agent, so

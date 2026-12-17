@@ -2,6 +2,7 @@ package agenthook
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/afterleads/agentready/internal/guard"
@@ -12,7 +13,8 @@ import (
 //
 //	{"tool": "bash", "args": {...}, "cwd": "...", "session_id": "...", "agent_name": "build", "prompt": "...", "source": "startup"}
 //
-// with OpenCode's own tool name and arguments (checked against OpenCode's built-in tools in December 2026). The
+// with OpenCode's own tool name and arguments (checked against OpenCode 1.x and 2.6 in December 2026: 2.x names a
+// file "path" where 1.x says "filePath", and gives a shell call a "workdir"). The
 // answer is {"decision","reason","alternative","rule","context"}; a stop answer whose gates failed is
 // {"decision":"feedback","reason":...}, which the plugin gives the agent as its next message.
 type openCode struct{}
@@ -42,6 +44,13 @@ func (openCode) Parse(event string, payload []byte) (*Event, error) {
 		c := openCodeCall(name, sub(m, "args"))
 		// OpenCode names the agent of every call it hands a plugin; a call without one is the session's.
 		c.Tool, c.Cwd, c.Agent, c.Attested = "opencode", ev.Cwd, ev.Agent, ev.Agent.Type != ""
+		if wd := str(sub(m, "args"), "workdir"); wd != "" && c.Kind == guard.KindShell {
+			// OpenCode 2.x runs a shell call in its workdir: relative paths in the command are relative to it.
+			if !filepath.IsAbs(wd) && ev.Cwd != "" {
+				wd = filepath.Join(ev.Cwd, wd)
+			}
+			c.Cwd = wd
+		}
 		if c.Kind == guard.KindShell && strings.TrimSpace(c.Command) == "" {
 			return nil, fmt.Errorf("a %s call without a command", name)
 		}
@@ -74,10 +83,10 @@ func openCodeCall(name string, in map[string]any) guard.Call {
 		path("path")
 	case "write":
 		c.Kind = guard.KindWrite
-		path("filePath", "file_path")
+		path("filePath", "file_path", "path")
 	case "edit", "multiedit":
 		c.Kind = guard.KindPatch
-		path("filePath", "file_path")
+		path("filePath", "file_path", "path")
 	case "patch", "apply_patch":
 		c.Kind = guard.KindPatch
 		c.Paths, c.Deletes = patchFiles(firstStr(in, "patchText", "patch", "input"))

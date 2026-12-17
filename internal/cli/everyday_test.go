@@ -106,6 +106,39 @@ func TestAR_AC_01350_UndoOfAnImportNeedsAPerson(t *testing.T) {
 	}
 }
 
+// TestAR_AC_01350_UndoOfAWeakeningImport: an import that weakens the approved policy blocks further work, and undoing it
+// is how the weakening is removed, so the undo is not refused for it; doing the import again is refused as a weakening.
+func TestAR_AC_01350_UndoOfAWeakeningImport(t *testing.T) {
+	r, dir := verifyProject(t)
+	cfgPath := filepath.Join(dir, ".agentready", "config.yaml")
+	testkit.AcceptPolicy(t, dir, r.Clock)
+	before, _ := os.ReadFile(cfgPath)
+	testkit.WriteFile(t, dir, ".repowill/policy.toml", "[dependencies.licenses]\nallowed = [\"MIT\", \"Zlib\"]\n")
+	if res := r.Run("import", "repowill"); !strings.Contains(res.Stdout, "weakens the approved policy (deps.licences now contains Zlib)") {
+		t.Fatalf("the plan does not say it weakens the policy: %d %s", res.Code, res.Stdout)
+	}
+	if res := r.RunHuman("import", "repowill", "--write"); res.Code != 0 {
+		t.Fatalf("%d %s %s", res.Code, res.Stdout, res.Stderr)
+	}
+	if res := r.Run("checkpoint", "list"); res.Code != 0 {
+		t.Fatalf("reading still works: %d %s", res.Code, res.Stderr)
+	}
+	if res := r.RunHuman("undo"); res.Code != 0 || !strings.Contains(res.Stdout, "Undid the import") {
+		t.Fatalf("undo of a weakening: %d %s %s", res.Code, res.Stdout, res.Stderr)
+	}
+	if now, _ := os.ReadFile(cfgPath); string(now) != string(before) {
+		t.Fatal("config.yaml is not the earlier file")
+	}
+	newest := r.Must(t, "undo", "--list", "--json").JSON(t)["data"].([]any)[0].(map[string]any)
+	undoSeq := strconv.FormatInt(int64(newest["seq"].(float64)), 10)
+	if res := r.RunHuman("undo", undoSeq); res.Code == 0 || !strings.Contains(res.Stderr, "AR-E0930") {
+		t.Fatalf("the redo of a weakening: %d %s %s", res.Code, res.Stdout, res.Stderr)
+	}
+	if now, _ := os.ReadFile(cfgPath); string(now) != string(before) {
+		t.Fatal("a refused redo changed config.yaml")
+	}
+}
+
 // TestAR_AC_01351_OverlapNamesFeaturesThatChangeTheSameFiles: overlap and feature status name the other features in
 // flight that change the same files, even when they merge cleanly.
 func TestAR_AC_01351_OverlapNamesFeaturesThatChangeTheSameFiles(t *testing.T) {

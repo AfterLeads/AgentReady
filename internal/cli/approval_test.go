@@ -98,6 +98,11 @@ func TestAR_AC_08021_ApproveNeedsTheHumanChannelAndRecordsASealedDecision(t *tes
 	if res := h.Run("approve", p.approval); res.Code != 5 || !strings.Contains(res.Stderr, "AR-E0401") {
 		t.Fatalf("no terminal: %d %s", res.Code, res.Stderr)
 	}
+	// Git Bash's MinTTY window is not a terminal either; the person there is told where to run it.
+	mintty := &testkit.Runner{Dir: p.dir, Clock: p.clock, Env: map[string]string{"MSYSTEM": "MINGW64", "TERM_PROGRAM": "mintty"}}
+	if res := mintty.Run("approve", p.approval); res.Code != 5 || !strings.Contains(res.Stderr, "AR-E0404") || !strings.Contains(res.Stderr, "winpty agentready approve "+p.approval) {
+		t.Fatalf("MinTTY: %d %s", res.Code, res.Stderr)
+	}
 	// A terminal, but an agent marker in the environment.
 	marked := &testkit.Runner{Dir: p.dir, Clock: p.clock, Env: map[string]string{"CLAUDECODE": "1"}}
 	if res := marked.RunHuman("approve", p.approval); res.Code != 5 || !strings.Contains(res.Stderr, "AR-E0401") {

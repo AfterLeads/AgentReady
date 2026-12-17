@@ -32,6 +32,7 @@ func init() {
 		"AR-E0309": {CatConflict, "the working tree has uncommitted changes", "{reason}", "commit or stash them first (git status shows them)"},
 
 		"AR-E0401": {CatHuman, "this command needs a human at an interactive terminal", "{cmd} is a human decision; agents and scripts cannot make it", "ask the human to run in their own terminal: agentready {cmd}"},
+		"AR-E0404": {CatHuman, "this window is not seen as an interactive terminal", "{cmd} is a human decision made at a terminal, and Git Bash's own window (MinTTY) does not look like one to Windows programs", "run it in PowerShell or Windows Terminal, or in Git Bash as: winpty agentready {cmd}"},
 		"AR-E0402": {CatCancel, "cancelled", "the confirmation code did not match", "run the command again and type the code shown"},
 
 		"AR-E1001": {CatInvalid, "the worklog is broken at event {seq}", "{reason}", "run 'agentready log verify' for details; a human decides how to proceed"},

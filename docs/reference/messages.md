@@ -45,6 +45,7 @@ Every refusal names what happened, why, and what to do. The code is stable; sear
 | AR-E0401 | 5 | this command needs a human at an interactive terminal | {cmd} is a human decision; agents and scripts cannot make it | ask the human to run in their own terminal: agentready {cmd} |
 | AR-E0402 | 8 | cancelled | the confirmation code did not match | run the command again and type the code shown |
 | AR-E0403 | 5 | the confirmation code did not match | the code typed back differs from the one shown, so nothing was recorded | run the command again in your own terminal and type the code it shows |
+| AR-E0404 | 5 | this window is not seen as an interactive terminal | {cmd} is a human decision made at a terminal, and Git Bash's own window (MinTTY) does not look like one to Windows programs | run it in PowerShell or Windows Terminal, or in Git Bash as: winpty agentready {cmd} |
 | AR-E0501 | 7 | this worktree already has a live session {holder} | one session works in one worktree at a time ({tool}, started {started}) | continue that session with --session {holder}, or end it with 'agentready session end --session {holder}' |
 | AR-E0502 | 9 | session {id} was not found | no session with this identifier was started in this vault | run 'agentready session list' |
 | AR-E0503 | 1 | a {role} may not run {cmd} | the session's role decides which commands it may run (C-06) | {do} |

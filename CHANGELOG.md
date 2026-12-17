@@ -110,6 +110,14 @@ projects, everyday commands, messages in Arabic, signed merge evidence and GitHu
 - On Windows, `verify`, `undo` and checkpoints no longer fail when an untracked file has a name Windows reserves (such
   as `aux.txt`): git there refuses to index it, so the snapshot of the working tree leaves it out, and
   `builtin:portability` still reports it.
+- With OpenCode 2.x the plugin no longer blocks every `edit` as "names no file", and checks `write` and `edit` calls
+  that name their file `path` (1.x says `filePath`); a `shell` call's `workdir` is now the folder its relative paths
+  are judged from.
+- `import repowill` maps a RepoWill `windsurf` agent to the windsurf adapter instead of skipping it.
+- `undo` of an import that weakened the approved policy is no longer refused for that weakening: the policy check
+  judges the config.yaml the undo puts back. The import plan now says when the settings would weaken the policy.
+- In Git Bash's own window (MinTTY), which Windows programs do not see as a terminal, the human commands now say so
+  and name the way out (`AR-E0404`: PowerShell, Windows Terminal or `winpty`) instead of calling the person an agent.
 
 ## [1.0.0]
 

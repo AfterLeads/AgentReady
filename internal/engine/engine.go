@@ -50,6 +50,9 @@ type Engine struct {
 	// PolicyExempt skips the policy check for the commands that must work while config.yaml is weaker
 	// than the approved policy: filing and deciding the policy request, stop, and repair.
 	PolicyExempt bool
+	// policyNext, when set, is the configuration the running change puts in place of config.yaml: the policy check
+	// judges it rather than the current file, so undoing a weakening is not refused for the weakening it removes.
+	policyNext *config.Config
 	// InHook marks an engine that a git hook opened. A hook decides nothing by the clock except its own tokens: it
 	// leaves time-based expiry to the next command, whose clock is the project's (tests use a simulated one).
 	InHook bool

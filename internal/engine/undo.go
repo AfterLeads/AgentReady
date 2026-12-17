@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/afterleads/agentready/internal/config"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/eventlog"
 	"github.com/afterleads/agentready/internal/gitx"
@@ -209,6 +210,16 @@ func (e *Engine) Undo(seq int64) (*UndoResult, error) {
 	})
 	inv, _ := inverseOf(ev)
 	res := &UndoResult{Undid: pick.Seq, What: inv.what}
+	if inv.kind == "file" && inv.target == "config.yaml" {
+		// The policy check judges the configuration the undo restores: putting back a stronger config.yaml is how a
+		// weakening is undone, so the weakening must not refuse it. A restored file that weakens is still refused.
+		if b, rerr := os.ReadFile(e.V.Path(inv.to)); rerr == nil {
+			if next, perr := config.Parse(b); perr == nil {
+				e.policyNext = &next
+				defer func() { e.policyNext = nil }()
+			}
+		}
+	}
 	err = e.Mutate("undo", func(t *Tx) error {
 		if why := e.blocked(inv); why != "" { // nothing may have moved since the list was read
 			return core.M("AR-E0988", "{what}", inv.what, "{why}", why)

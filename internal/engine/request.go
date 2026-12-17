@@ -736,7 +736,11 @@ func (e *Engine) approvedPolicy() (*config.Policy, error) {
 // equal passes, stricter becomes the approved policy, weaker passes only with an approved policy request for exactly
 // this configuration.
 func (e *Engine) checkPolicy(tx *Tx) error {
-	cur := config.PolicyOf(e.Cfg)
+	cfg := e.Cfg
+	if e.policyNext != nil {
+		cfg = *e.policyNext
+	}
+	cur := config.PolicyOf(cfg)
 	h := cur.Hash()
 	if e.State.Policy != nil && e.State.Policy.Hash == h {
 		return nil

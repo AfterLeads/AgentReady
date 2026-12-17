@@ -288,12 +288,7 @@ func runHumanAnswering(r *testkit.Runner, answer string, args ...string) testkit
 	var out bytes.Buffer
 	w := &answering{w: pw, answer: answer}
 	code := cli.Main(args, cli.IO{Stdin: pr, Stdout: &out, Stderr: w, IsTTY: func() bool { return true },
-		Getenv: func(k string) string {
-			if v, ok := r.Env[k]; ok {
-				return v
-			}
-			return os.Getenv(k)
-		}, Cwd: r.Dir, Clock: r.Clock})
+		Getenv: r.Getenv, Cwd: r.Dir, Clock: r.Clock})
 	_ = pw.Close()
 	return testkit.Result{Code: code, Stdout: out.String(), Stderr: w.buf.String()}
 }

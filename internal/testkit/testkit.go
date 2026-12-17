@@ -197,19 +197,29 @@ type Runner struct {
 	Clock core.Clock
 }
 
+// consoleVars describe the console the tests happen to run in (Git Bash's MinTTY window sets them). They change what
+// the human channel answers, so a Runner sees them only when its Env sets them.
+var consoleVars = map[string]bool{"MSYSTEM": true, "TERM_PROGRAM": true}
+
+// Getenv is the environment a Runner gives the command: its Env, then the process's, without the console's.
+func (r *Runner) Getenv(k string) string {
+	if v, ok := r.Env[k]; ok {
+		return v
+	}
+	if consoleVars[k] {
+		return ""
+	}
+	return os.Getenv(k)
+}
+
 // Run runs agentready with args.
 func (r *Runner) Run(args ...string) Result {
 	var out, errb bytes.Buffer
 	code := cli.Main(args, cli.IO{
 		Stdin: strings.NewReader(r.Input), Stdout: &out, Stderr: &errb,
-		IsTTY: func() bool { return r.TTY },
-		Getenv: func(k string) string {
-			if v, ok := r.Env[k]; ok {
-				return v
-			}
-			return os.Getenv(k)
-		},
-		Cwd: r.Dir, Clock: r.Clock,
+		IsTTY:  func() bool { return r.TTY },
+		Getenv: r.Getenv,
+		Cwd:    r.Dir, Clock: r.Clock,
 	})
 	return Result{Code: code, Stdout: out.String(), Stderr: errb.String()}
 }
@@ -237,12 +247,7 @@ func (r *Runner) RunHuman(args ...string) Result {
 	var out bytes.Buffer
 	errw := &codeEcho{w: pw}
 	code := cli.Main(args, cli.IO{Stdin: pr, Stdout: &out, Stderr: errw, IsTTY: func() bool { return true },
-		Getenv: func(k string) string {
-			if v, ok := r.Env[k]; ok {
-				return v
-			}
-			return os.Getenv(k)
-		}, Cwd: r.Dir, Clock: r.Clock})
+		Getenv: r.Getenv, Cwd: r.Dir, Clock: r.Clock})
 	_ = pw.Close()
 	return Result{Code: code, Stdout: out.String(), Stderr: errw.buf.String()}
 }

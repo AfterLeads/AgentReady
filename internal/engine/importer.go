@@ -156,7 +156,7 @@ var importStages = map[string]string{"pre-commit": "task", "pre-push": "feature"
 
 // importAgents maps RepoWill's agent names to AgentReady's adapters.
 var importAgents = map[string]string{"claude-code": "claude-code", "opencode": "opencode", "codex": "codex", "copilot": "copilot",
-	"gemini": "gemini", "cursor": "cursor", "cline": "cline"}
+	"gemini": "gemini", "cursor": "cursor", "cline": "cline", "windsurf": "windsurf"}
 
 // handledSections are the top-level parts of the rules file an import reads; every other part is reported.
 var handledSections = map[string]string{"schema_version": "", "min_repowill_version": "", "project": "", "identity": "",
@@ -222,6 +222,14 @@ func (e *Engine) ImportRepoWill(dir string, write bool) (*ImportReport, error) {
 	}
 	if err := im.cfg.Validate(); err != nil {
 		return nil, err
+	}
+	if old, perr := e.approvedPolicy(); perr == nil && old != nil && len(rep.Changes) > 0 {
+		// Only what the import itself weakens: a weakening config.yaml already holds is reported by doctor.
+		already := config.Weakenings(*old, config.PolicyOf(e.Cfg))
+		w := slices.DeleteFunc(config.Weakenings(*old, config.PolicyOf(im.cfg)), func(x string) bool { return slices.Contains(already, x) })
+		if len(w) > 0 {
+			rep.Next = append(rep.Next, "this weakens the approved policy ("+strings.Join(w, "; ")+"): once written, work stops until a human approves 'agentready request policy --reason \"…\"', or 'agentready undo' puts the earlier config.yaml back")
+		}
 	}
 	if !write || len(rep.Changes) == 0 {
 		return rep, nil

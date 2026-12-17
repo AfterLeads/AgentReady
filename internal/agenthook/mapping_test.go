@@ -1,6 +1,7 @@
 package agenthook
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -59,6 +60,9 @@ func TestToolCallMappings(t *testing.T) {
 		{"opencode", openCodeCall, "list", map[string]any{"path": "d"}, want{kind: guard.KindRead, path: "d"}},
 		{"opencode", openCodeCall, "write", map[string]any{"file_path": "b"}, want{kind: guard.KindWrite, path: "b"}},
 		{"opencode", openCodeCall, "multiedit", map[string]any{"filePath": "c"}, want{kind: guard.KindPatch, path: "c"}},
+		{"opencode", openCodeCall, "write", map[string]any{"path": "v2w"}, want{kind: guard.KindWrite, path: "v2w"}},
+		{"opencode", openCodeCall, "edit", map[string]any{"path": "v2e", "oldString": "a", "newString": "b"}, want{kind: guard.KindPatch, path: "v2e"}},
+		{"opencode", openCodeCall, "read", map[string]any{"path": "v2r"}, want{kind: guard.KindRead, path: "v2r"}},
 		{"opencode", openCodeCall, "websearch", map[string]any{"query": "q"}, want{kind: guard.KindFetch, cmd: "q"}},
 		{"opencode", openCodeCall, "todowrite", map[string]any{}, want{kind: guard.KindOther}},
 		{"cursor", func(n string, in map[string]any) guard.Call { return cursorTool(n, in) }, "Shell", map[string]any{"command": "ls"}, want{kind: guard.KindShell, cmd: "ls"}},
@@ -239,6 +243,10 @@ func TestMoreToolsParseAndRender(t *testing.T) {
 	ev, err = oc.Parse(PreTool, []byte(`{"tool":"bash","agent":"opencode","args":{"command":"ls"}}`))
 	if err != nil || ev.Agent.Type != "" || ev.Call.Attested {
 		t.Errorf("opencode's own name is taken for an agent: %+v %v", ev, err)
+	}
+	ev, err = oc.Parse(PreTool, []byte(`{"tool":"shell","cwd":"/w/app","args":{"command":"rm x","workdir":"sub"}}`))
+	if err != nil || ev.Call.Cwd != filepath.Join("/w/app", "sub") {
+		t.Errorf("opencode 2.x workdir: %+v %v", ev, err)
 	}
 	ev, err = oc.Parse(UserPrompt, []byte(`{"prompt":"p"}`))
 	if err != nil || *ev.Prompt != "p" {

@@ -29,6 +29,10 @@ func (c *Ctx) HumanChannel(what string) error {
 		}
 	}
 	if c.IO.IsTTY == nil || !c.IO.IsTTY() || c.G.JSON {
+		if !c.G.JSON && c.getenv("MSYSTEM") != "" && c.getenv("TERM_PROGRAM") == "mintty" {
+			// Git Bash's MinTTY window passes pipes, not a console: a person there is told how to reach a terminal.
+			return core.M("AR-E0404", "{cmd}", cmd)
+		}
 		return core.M("AR-E0401", "{cmd}", cmd)
 	}
 	code, err := core.RandomCode(core.SystemRandom{}, CodeAlphabet, 4)
