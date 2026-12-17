@@ -355,6 +355,24 @@ func (r Repo) Identity() (name, email string, err error) {
 	return strings.TrimSpace(out[:lt]), out[lt+1 : gt], nil
 }
 
+// Ident returns the author ("GIT_AUTHOR_IDENT") or committer ("GIT_COMMITTER_IDENT") identity the next commit
+// gets, from the environment and configuration as git decides. Empty values mean git has none.
+func (r Repo) Ident(which string) (name, email string, err error) {
+	out, err := r.Run("-c", "user.useConfigOnly=true", "var", which)
+	if err != nil {
+		var ge *Error
+		if errors.As(err, &ge) {
+			return "", "", nil
+		}
+		return "", "", err
+	}
+	lt, gt := strings.IndexByte(out, '<'), strings.IndexByte(out, '>')
+	if lt < 0 || gt < lt {
+		return "", "", nil
+	}
+	return strings.TrimSpace(out[:lt]), out[lt+1 : gt], nil
+}
+
 // StatusEntry is one line of `git status --porcelain=v1 -z`.
 type StatusEntry struct {
 	XY   string

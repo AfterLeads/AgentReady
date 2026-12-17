@@ -62,10 +62,13 @@ func (e *Engine) GuardContext() guard.Context {
 		ProtectedBranches: e.protectedBranches(),
 		UnknownCommand:    e.Cfg.Guard.UnknownCommand,
 		AllowlistOnly:     e.Cfg.Guard.AllowlistOnly,
+		Packs:             e.Cfg.Guard.Packs,
 		Network:           e.Cfg.Guard.Network,
 		ProtectedPaths:    e.Cfg.Guard.ProtectedPaths,
 		ScopeEnforcement:  e.Cfg.Scope.Enforcement,
 		Preapproved:       e.Cfg.Deps.Preapproved,
+		LookalikeProtect:  e.Cfg.Deps.LookalikeProtect,
+		LookalikeIgnore:   e.Cfg.Deps.LookalikeIgnore,
 		Approved:          map[string]guard.ApprovedItem{},
 	}
 	if rel, err := filepath.Rel(e.V.Root, e.V.Dir); err == nil {
@@ -158,8 +161,9 @@ func (e *Engine) promptApproval(prompt string) (string, error) {
 	return line, nil
 }
 
-// AgentHook answers one normalised hook event. Only pre-tool decides; the other events record or inform
-// and never block. orient renders the session-start orientation.
+// AgentHook answers one normalised hook event. Pre-tool decides; config-change blocks a change that removes what an
+// adapter installed; stop may send the stop gates' failures back as feedback; the other events record or inform and
+// never block. orient renders the session-start orientation.
 func (e *Engine) AgentHook(ev *agenthook.Event, orient func() string) (agenthook.Output, error) {
 	if e.Cfg.Limits.LockWaitSeconds > HookLockWait {
 		e.Cfg.Limits.LockWaitSeconds = HookLockWait // a hook never keeps the agent waiting on the lock
@@ -180,11 +184,17 @@ func (e *Engine) AgentHook(ev *agenthook.Event, orient func() string) (agenthook
 		}
 		ctx := e.GuardContext()
 		d := g.Decide(&ctx, call)
+		if d.Decision != guard.Deny {
+			if m := e.mcpCheck(call); m != nil {
+				d = *m
+			}
+		}
 		out.Decision = &d
 		if d.Decision != guard.Allow && !e.DryRun {
 			e.recordDecision(ev, &call, d)
 		}
 	case agenthook.UserPrompt:
+		e.resetStopRounds(ev)
 		if ev.Prompt != nil {
 			line, err := e.promptApproval(*ev.Prompt)
 			if err != nil {
@@ -210,6 +220,18 @@ func (e *Engine) AgentHook(ev *agenthook.Event, orient func() string) (agenthook
 			}
 		}
 		e.hookCheckpoint(ev.Event, false)
+		if ev.Event == agenthook.Stop {
+			out.Feedback = e.stopFeedback(ev)
+		}
+	case agenthook.ConfigChange:
+		if d := e.configChange(ev); d != nil {
+			out.Decision = d
+			if !e.DryRun {
+				e.recordDecision(ev, &guard.Call{Kind: "config", Paths: []string{ev.File}}, *d)
+			}
+		}
+	case agenthook.InstructionsLoaded:
+		out.Warning = e.instructionsWarning(ev)
 	case agenthook.PreCompact:
 		e.hookCheckpoint(ev.Event, false)
 		out.Context = orient()

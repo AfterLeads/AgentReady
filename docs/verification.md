@@ -28,7 +28,7 @@ env:
 | Field | Meaning |
 |---|---|
 | `id` | A short lower-case name, unique among the gates |
-| `run` | The command line, run from the repository root with `sh -c` (on Windows without `sh`, `cmd /C`), or `builtin:docs-links` for the built-in documentation gate. Required |
+| `run` | The command line, run from the repository root with `sh -c` (on Windows without `sh`, `cmd /C`), or a built-in gate: `builtin:docs-links` (below), `builtin:secrets` (see [hooks.md](hooks.md#secrets)) or one of the repository checks in [checks.md](checks.md). Required |
 | `timeout_seconds` | How long the gate may run; default 600. On timeout the whole process tree is stopped |
 | `parser` | `none` (exit code only), `junit`, `gotest` or `tap` |
 | `report` | The file the parser reads. Empty: standard output is parsed |
@@ -36,6 +36,7 @@ env:
 | `env` | Extra environment variables for the gate |
 | `tags`, `environment` | Labels: the kind of check (its test level among them), and where it ran. A phase can require both |
 | `isolated` | `true` runs the gate in a temporary checkout of the head commit instead of the working tree |
+| `paths` | Globs that limit the gate to work that changes a matching file (see [Path-scoped gates](#path-scoped-gates)) |
 
 A gate without a command, an unknown parser or an unknown coverage format is a configuration error that names the
 gate.
@@ -97,6 +98,38 @@ in the system's temporary folder and removed afterwards. Untracked files, ignore
 changes in your working tree cannot make it pass or fail, so it shows what a clean checkout of the commit does. The
 run records `isolated: true` for the gate. Its reports and coverage files are looked for in the run's folder and then
 in that checkout. An isolated gate needs a commit; before the first one it ends with `ERROR`.
+
+## Path-scoped gates
+
+A gate with `paths` runs only when the work changes a file they match. On a branch, the work is what the branch
+changed since it left its target (a feature's target, or the default branch), with the files not yet committed. When
+none of those matches, the gate is not run: it is recorded as passed with `skipped: true` and a summary that names its
+globs. On the target branch itself, where what changed is not known, the gate always runs, so skipping never hides a
+failure.
+
+```yaml
+gates:
+  - {id: web, run: "npm test", paths: ["web/**", "package.json", "package-lock.json"]}
+```
+
+Once a gate is in the approved policy, giving it `paths` or dropping one of its globs is a weakening that needs a
+human's approval; adding a glob, or removing `paths`, is not.
+
+## Reusing a passing result
+
+A gate with `inputs` runs once and reuses its passing result while nothing it depends on has changed: the content
+of every file its globs match, the gate's settings and the AgentReady version. A run that reuses a result says so in
+the gate's summary and names the run in `reused`. Failures are never reused, `agentready verify --fresh` runs every
+gate, and an isolated gate always runs (it cannot also have `inputs`).
+
+```yaml
+gates:
+  - {id: unit, run: "go test ./...", inputs: ["**/*.go", "go.mod", "go.sum", "testdata/**"]}
+```
+
+List every file the gate reads: a file outside the inputs does not make the gate run again. Giving a gate `inputs`,
+or dropping one of its globs, is a weakening that needs a human's approval; adding a glob, or removing `inputs`, is
+not.
 
 ## The documentation gate
 

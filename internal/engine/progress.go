@@ -39,6 +39,9 @@ type Progress struct {
 	Pending  []string        `json:"pending"`
 	Blocked  []string        `json:"blocked"`
 	Recent   []Activity      `json:"recent"`
+	Gates    []GateView      `json:"gates"`
+	Branches []BranchView    `json:"branches"`
+	Rules    []RuleView      `json:"rules"`
 }
 
 // RecentLimit is how many events the progress view lists.
@@ -156,6 +159,11 @@ func (e *Engine) BuildProgress() (*Progress, error) {
 	if len(p.Recent) > 0 {
 		p.Updated = p.Recent[0].TS
 	}
+	titles := map[string]string{}
+	for id, f := range s.Features {
+		titles[id] = f.Title
+	}
+	p.Gates, p.Branches, p.Rules = e.gateViews(), e.branchViews(titles), e.ruleViews()
 	return p, nil
 }
 

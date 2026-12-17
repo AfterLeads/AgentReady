@@ -44,11 +44,14 @@ type ProtectionView struct {
 	Remote   string        `json:"remote"`
 	Branch   string        `json:"branch"`
 	Mode     string        `json:"mode"` // git.merge.mode
-	Settings *Protection   `json:"settings"`
+	Settings *Protection   `json:"settings,omitempty"`
+	Ruleset  *Ruleset      `json:"ruleset,omitempty"` // with --rulesets, in place of Settings
 	Command  string        `json:"command"`
 	Explain  []string      `json:"explain"`
 	Limits   []string      `json:"limits"`
 	Request  *ApprovalView `json:"request,omitempty"`
+
+	rulesetID int64 // the existing ruleset to update; 0 creates one
 }
 
 var githubRemote = regexp.MustCompile(`^(?:https://(?:[^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
@@ -111,7 +114,7 @@ func protectionLimits() []string {
 
 // RemoteProtect shows the protection settings for a branch (the default branch unless named) and, with apply, files a
 // remote-protect request; 'request run' applies it after the human approved.
-func (e *Engine) RemoteProtect(branch string, apply bool, reason string) (*ProtectionView, error) {
+func (e *Engine) RemoteProtect(branch string, apply, rulesets bool, reason string) (*ProtectionView, error) {
 	repo, err := e.githubRepo()
 	if err != nil {
 		return nil, err
@@ -127,11 +130,25 @@ func (e *Engine) RemoteProtect(branch string, apply bool, reason string) (*Prote
 	if mode == "" {
 		mode = "local"
 	}
-	p, explain := e.protectionFor(mode)
-	v := &ProtectionView{Repo: repo, Remote: e.Cfg.Git.Remote, Branch: branch, Mode: mode, Settings: p, Explain: explain, Limits: protectionLimits()}
-	v.Command = "gh " + request.Shell(protectArgv(repo, branch)) + " < settings.json"
+	v := &ProtectionView{Repo: repo, Remote: e.Cfg.Git.Remote, Branch: branch, Mode: mode, Limits: protectionLimits()}
+	if rulesets {
+		v.Ruleset, v.Explain = rulesetFor(mode, branch)
+		v.Limits = rulesetLimits()
+		v.Command = "gh " + request.Shell(rulesetArgv(repo, 0)) + " < ruleset.json"
+	} else {
+		v.Settings, v.Explain = e.protectionFor(mode)
+		v.Command = "gh " + request.Shell(protectArgv(repo, branch)) + " < settings.json"
+	}
 	if !apply {
 		return v, nil
+	}
+	if rulesets {
+		// A ruleset of the same name is updated in place, so applying again repairs drift instead of adding a second one.
+		id, err := e.rulesetID(repo, v.Ruleset.Name)
+		if err != nil {
+			return nil, err
+		}
+		v.rulesetID = id
 	}
 	if strings.TrimSpace(reason) == "" {
 		reason = "protect " + branch + " on GitHub to match the local rules"
@@ -153,13 +170,21 @@ func (e *Engine) protectRequest(q *approval.Request, v *ProtectionView) (string,
 	if v == nil {
 		return "", core.M("AR-E0828", "{kind}", q.Kind, "{why}", request.Internal[q.Kind])
 	}
-	body, err := json.Marshal(v.Settings)
+	var settings any = v.Settings
+	argv, what := protectArgv(v.Repo, v.Branch), "set branch protection on "
+	if v.Ruleset != nil {
+		settings, argv, what = v.Ruleset, rulesetArgv(v.Repo, v.rulesetID), "create the ruleset "+v.Ruleset.Name+" on "
+		if v.rulesetID != 0 {
+			what = "update the ruleset " + v.Ruleset.Name + " on "
+		}
+	}
+	body, err := json.Marshal(settings)
 	if err != nil {
 		return "", err
 	}
-	q.Argv, q.Payload, q.Ref = protectArgv(v.Repo, v.Branch), string(body), "refs/heads/"+v.Branch
+	q.Argv, q.Payload, q.Ref = argv, string(body), "refs/heads/"+v.Branch
 	q.Exact = "gh " + request.Shell(q.Argv) + " <<< '" + string(body) + "'"
-	q.Effect = "set branch protection on " + v.Repo + " " + v.Branch + " (" + v.Mode + " mode): " + strings.Join(v.Explain, "; ")
+	q.Effect = what + v.Repo + " " + v.Branch + " (" + v.Mode + " mode): " + strings.Join(v.Explain, "; ")
 	q.Risk = request.Risk(q.Kind, false)
 	return v.Repo + ":" + v.Branch, nil
 }
@@ -174,7 +199,7 @@ func (e *Engine) runRemoteProtect(tx *Tx, r *approval.Record) error {
 			stderr, _ = ce.Details["stderr"].(string)
 		}
 		low := strings.ToLower(stderr + " " + err.Error())
-		repo := strings.TrimSuffix(strings.TrimPrefix(q.Argv[3], "repos/"), "/protection")
+		repo := repoOfPath(q.Argv[3])
 		switch {
 		case strings.Contains(low, "upgrade to github pro") || strings.Contains(low, "make this repository public"):
 			return core.M("AR-E0859", "{repo}", repo, "{reason}", "branch protection needs a paid plan for a private repository",
@@ -185,5 +210,9 @@ func (e *Engine) runRemoteProtect(tx *Tx, r *approval.Record) error {
 		}
 		return err
 	}
-	return e.markRan(tx, r, "applied branch protection to "+strings.TrimPrefix(q.Ref, "refs/heads/")+" on GitHub", true)
+	what := "applied branch protection to "
+	if strings.Contains(q.Argv[3], "/rulesets") {
+		what = "applied the ruleset to "
+	}
+	return e.markRan(tx, r, what+strings.TrimPrefix(q.Ref, "refs/heads/")+" on GitHub", true)
 }

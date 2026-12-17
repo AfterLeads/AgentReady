@@ -1,0 +1,16 @@
+== event
+{
+  "tool": "claude-code",
+  "event": "instructions-loaded",
+  "native": "InstructionsLoaded",
+  "session": "abc123",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": null,
+  "source": "session_start",
+  "file": "/work/app/.claude/rules/agentready.md"
+}
+== render context (exit 0)
+== render warning (exit 0)
+{"systemMessage":"AgentReady: .claude/rules/agentready.md no longer holds the instructions"}
+== fail (exit 0)

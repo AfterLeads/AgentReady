@@ -117,6 +117,7 @@ type ReleaseTagged struct {
 	Commit  string `json:"commit"`
 	Already bool   `json:"already"`
 	Pushed  bool   `json:"pushed"`
+	Run     string `json:"run,omitempty"` // the passing run of the release profile, when gate_profiles.release lists gates
 }
 
 // ReleaseTag creates an annotated release tag at the tip of a protected branch. The name must
@@ -158,6 +159,9 @@ func (e *Engine) ReleaseTag(name, branch, message string) (*ReleaseTagged, error
 		res.Already = true
 		return res, nil
 	}
+	if res.Run, err = e.releaseGate(branch, commit); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(message) == "" {
 		message = "Release " + name
 	}
@@ -165,8 +169,11 @@ func (e *Engine) ReleaseTag(name, branch, message string) (*ReleaseTagged, error
 		if _, err := e.Repo.Run("tag", "-a", "-m", message+"\n\nAgentReady-Release: "+name+" on "+branch, name, commit); err != nil {
 			return gitx.Wrap(err)
 		}
-		if err := t.Emit(eventlog.Event{Type: "release.tagged", Subject: map[string]string{},
-			Data: map[string]any{"tag": name, "branch": branch, "commit": commit}}); err != nil {
+		data := map[string]any{"tag": name, "branch": branch, "commit": commit}
+		if res.Run != "" {
+			data["run"] = res.Run
+		}
+		if err := t.Emit(eventlog.Event{Type: "release.tagged", Subject: map[string]string{}, Data: data}); err != nil {
 			return err
 		}
 		t.Commit("release " + name + " tagged on " + branch + " at " + gitx.ShortOid(commit))
@@ -181,4 +188,27 @@ func (e *Engine) ReleaseTag(name, branch, message string) (*ReleaseTagged, error
 		}
 	}
 	return res, nil
+}
+
+// releaseGate finds the passing run of the release profile at the commit, on a clean tree, when gate_profiles.release
+// lists gates; with none it asks for nothing.
+func (e *Engine) releaseGate(branch, commit string) (string, error) {
+	if gates, _ := e.Cfg.ProfileGates("release"); len(gates) == 0 {
+		return "", nil
+	}
+	newest := "no run of the release profile yet"
+	runs := e.verifyRuns(func(r *VerifyRecord) bool { return r.Profile == "release" })
+	for _, r := range runs {
+		if r.Head == commit && !r.Dirty && r.Result == "pass" {
+			return r.ID, nil
+		}
+	}
+	if len(runs) > 0 {
+		r := runs[0]
+		newest = "the newest run is " + r.ID + " " + strings.ToUpper(r.Result) + " at " + gitx.ShortOid(r.Head)
+		if r.Dirty {
+			newest += " on a changed working tree"
+		}
+	}
+	return "", core.M("AR-E0997", "{branch}", branch, "{commit}", gitx.ShortOid(commit), "{newest}", newest)
 }

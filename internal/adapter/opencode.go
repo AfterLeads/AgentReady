@@ -1,9 +1,32 @@
 package adapter
 
 import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
 	"sort"
 	"strings"
 )
+
+// OpenCodePlugin is the optional part that adds the live guard plugin (adapter install opencode --with plugin).
+const OpenCodePlugin = "plugin"
+
+// OpenCodePluginPath is where OpenCode loads the project's plugins from.
+const OpenCodePluginPath = ".opencode/plugins/agentready.ts"
+
+// enginePlaceholder is where a plugin template takes the engine's path, as a JavaScript string.
+const enginePlaceholder = "__AGENTREADY_ENGINE__"
+
+// OpenCodePluginFile renders the plugin for an OpenCode major version ("1" or "2"): the template with the engine's
+// absolute path.
+func OpenCodePluginFile(kit fs.FS, format, engine string) ([]byte, error) {
+	b, err := fs.ReadFile(kit, "plugins/opencode-v"+format+".ts")
+	if err != nil {
+		return nil, fmt.Errorf("no OpenCode plugin for version %s.x: %w", format, err)
+	}
+	q, _ := json.Marshal(engine)
+	return []byte(strings.Replace(string(b), enginePlaceholder, string(q), 1)), nil
+}
 
 // OpenCodePermissions renders the OpenCode V2 permission rules from the guard policy. OpenCode
 // matches a rule against the whole value, "*" also crossing "/", and the last matching rule wins; the adapter's
@@ -66,8 +89,12 @@ func firstSentence(s string) string {
 }
 
 func init() {
-	Register(&Tool{Name: ToolOpenCode, Summary: "OpenCode (skills, commands and subagents in .opencode/, instructions and permission rules in opencode.json)",
-		Matrix: []string{"active", "active", "instructions entry", "native + commands", "subagent", "permission rules", "—", "—", "first command", "—"},
+	Register(&Tool{Name: ToolOpenCode, Summary: "OpenCode (skills, commands and subagents in .opencode/, instructions and permission rules in opencode.json; the live guard plugin with --with plugin)",
+		Matrix: []string{"active", "active", "instructions entry", "native + commands", "subagent", "permission rules; plugin (with plugin)", "plugin (with plugin)",
+			"plugin (with plugin)", "plugin (with plugin), else first command", "plugin (with plugin)"},
+		Options: map[string]string{
+			OpenCodePlugin: "the live guard plugin in .opencode/plugins/ that sends tool calls through the guard and runs the stop gates (written only when its self-test passes)",
+		},
 		Files: func(in Input) ([]File, error) {
 			files, err := SkillFiles(in, ".opencode/skills")
 			if err != nil {
@@ -87,6 +114,14 @@ func init() {
 				}
 			}
 			files = append(files, File{Path: "opencode.json", Data: OpenCodeConfig(in), Mode: ModeJSON, Alt: ".opencode/opencode.json"})
+			// The engine sets PluginFormat only when the plugin's self-test passed.
+			if in.With(OpenCodePlugin) && in.PluginFormat != "" {
+				b, err := OpenCodePluginFile(in.Kit, in.PluginFormat, in.Engine)
+				if err != nil {
+					return nil, err
+				}
+				files = append(files, File{Path: OpenCodePluginPath, Data: b, Mode: ModeWhole})
+			}
 			return files, nil
 		}})
 }

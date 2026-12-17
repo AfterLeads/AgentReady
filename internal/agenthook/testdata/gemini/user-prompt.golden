@@ -1,0 +1,13 @@
+== event
+{
+  "tool": "gemini",
+  "event": "user-prompt",
+  "native": "BeforeAgent",
+  "session": "g-1",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": "/agentready-start AR-TASK-0001"
+}
+== render context (exit 0)
+{"hookSpecificOutput":{"hookEventName":"BeforeAgent","additionalContext":"AgentReady: orientation"}}
+== fail (exit 0)

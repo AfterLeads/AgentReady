@@ -1,0 +1,1 @@
+{"clineVersion":"3.40.0","hookName":"PreToolUse","taskId":"t-7","workspaceRoots":["/work/app"],"preToolUse":{"toolName":"use_mcp_tool","parameters":{"server_name":"github","tool_name":"create_issue","arguments":"{}"}}}

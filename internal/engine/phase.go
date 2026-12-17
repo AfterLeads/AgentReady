@@ -158,7 +158,7 @@ func (e *Engine) phaseDoD(s *items.Set, id string) (*PhaseDoD, error) {
 	gates, known := e.Cfg.ProfileGates(d.Profile)
 	switch {
 	case !known:
-		p2.Detail = append(p2.Detail, d.Profile+" is not a gate profile; the profiles are task, feature, merge and phase")
+		p2.Detail = append(p2.Detail, d.Profile+" is not a gate profile; the profiles are task, feature, merge, phase and release")
 		p2.Command = "set the phase's profile to phase, or leave it out"
 	case len(gates) == 0:
 		p2.Detail = append(p2.Detail, "gate_profiles."+d.Profile+" lists no gates; a phase closes only on a passing profile")

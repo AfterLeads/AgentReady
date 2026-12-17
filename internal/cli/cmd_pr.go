@@ -3,7 +3,10 @@ package cli
 import (
 	"encoding/json"
 	"flag"
+	"strconv"
 
+	"github.com/afterleads/agentready/internal/core"
+	"github.com/afterleads/agentready/internal/engine"
 	"github.com/afterleads/agentready/internal/gitx"
 )
 
@@ -28,17 +31,43 @@ func init() {
 			Run: runPRSync},
 		&Command{Path: "remote protect", Summary: "Show, or apply after approval, branch protection on GitHub",
 			Help: "Prints the branch-protection settings that match git.merge.mode for a protected branch (the default branch " +
-				"unless --branch names another), why each is set, and the plan limits of GitHub. With --apply it files a " +
+				"unless --branch names another), why each is set, and the plan limits of GitHub. --rulesets uses a repository " +
+				"ruleset named 'agentready <branch>' instead, updated in place when applied again. With --apply it files a " +
 				"remote-protect request; after the human approves it, 'agentready request run <RQ>' applies the settings with " +
 				"'gh api'. Nothing changes on GitHub without that approval.",
-			Examples: []string{"agentready remote protect", "agentready remote protect --apply --reason \"protect main on GitHub\""},
-			Who:      WhoImplementer, Mutates: true,
+			Examples: []string{"agentready remote protect", "agentready remote protect --rulesets",
+				"agentready remote protect --rulesets --apply --reason \"protect main on GitHub\""},
+			Who: WhoImplementer, Mutates: true,
 			Flags: func(fs *flag.FlagSet, c *Ctx) {
 				c.StrFlag(fs, "branch", "", "the protected branch (default: the default branch)")
 				c.BoolFlag(fs, "apply", "file the request that applies the settings after approval")
+				c.BoolFlag(fs, "rulesets", "use a repository ruleset instead of classic branch protection")
 				c.StrFlag(fs, "reason", "", "why, for the request card")
 			},
 			Run: runRemoteProtect},
+		&Command{Path: "remote check", Summary: "Compare the rules GitHub applies to a protected branch with the merge mode",
+			Help: "Reads with gh every ruleset and the classic branch protection that apply to a protected branch (the default " +
+				"branch unless --branch names another) and compares them with what git.merge.mode needs: no force push, no " +
+				"deletion, merge commits allowed, and a pull request required in pr mode only. It changes nothing; it exits 1 " +
+				"when GitHub has drifted, and 'agentready remote protect --apply' repairs it.",
+			Examples: []string{"agentready remote check", "agentready remote check --branch release --json"},
+			Who:      WhoAny,
+			Flags: func(fs *flag.FlagSet, c *Ctx) {
+				c.StrFlag(fs, "branch", "", "the protected branch (default: the default branch)")
+			},
+			Run: runRemoteCheck},
+		&Command{Path: "ci init", Summary: "Write a GitHub Actions workflow that checks the evidence of every merge",
+			Help: "Writes " + engine.CIWorkflowPath + ": on each push to the default branch and each pull request it fetches the " +
+				"evidence notes and runs 'agentready evidence verify', with --key when " + engine.EvidencePublicKey + " is " +
+				"committed. The token is read-only, the action is pinned to a full commit hash and the release is installed after " +
+				"its checksum is checked. It never replaces an existing file unless --force is set; --dry-run prints it.",
+			Examples: []string{"agentready ci init", "agentready ci init --dry-run"},
+			Who:      WhoAny,
+			Flags: func(fs *flag.FlagSet, c *Ctx) {
+				c.BoolFlag(fs, "force", "replace an existing workflow file")
+				c.BoolFlag(fs, "dry-run", "print the workflow and write nothing")
+			},
+			Run: runCIInit},
 	)
 }
 
@@ -94,12 +123,17 @@ func runRemoteProtect(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, err := e.RemoteProtect(c.String("branch"), c.Bool("apply"), c.String("reason"))
+	v, err := e.RemoteProtect(c.String("branch"), c.Bool("apply"), c.Bool("rulesets"), c.String("reason"))
 	if err != nil {
 		return nil, err
 	}
-	body, _ := json.MarshalIndent(v.Settings, "", "  ")
-	c.Printf("Branch protection for %s on %s (%s mode):\n%s\n", v.Branch, v.Repo, v.Mode, body)
+	if v.Ruleset != nil {
+		body, _ := json.MarshalIndent(v.Ruleset, "", "  ")
+		c.Printf("Ruleset %q for %s on %s (%s mode):\n%s\n", v.Ruleset.Name, v.Branch, v.Repo, v.Mode, body)
+	} else {
+		body, _ := json.MarshalIndent(v.Settings, "", "  ")
+		c.Printf("Branch protection for %s on %s (%s mode):\n%s\n", v.Branch, v.Repo, v.Mode, body)
+	}
 	c.Println("Why:")
 	for _, x := range v.Explain {
 		c.Printf("  - %s\n", x)
@@ -115,4 +149,49 @@ func runRemoteProtect(c *Ctx) (any, error) {
 	c.Printf("%s\n", v.Request.Card)
 	c.Printf("Filed %s. After the human approves it: agentready request run %s\n", v.Request.ID, v.Request.ID)
 	return v, nil
+}
+
+func runRemoteCheck(c *Ctx) (any, error) {
+	e, err := c.Engine()
+	if err != nil {
+		return nil, err
+	}
+	rc, err := e.RemoteCheckBranch(c.String("branch"))
+	if err != nil {
+		return nil, err
+	}
+	c.Printf("GitHub rules for %s on %s (%s mode)\n", rc.Branch, rc.Repo, rc.Mode)
+	for _, f := range rc.Findings {
+		mark := "ok   "
+		if !f.OK {
+			mark = "DRIFT"
+		}
+		c.Printf("  %s  %-13s %s (want: %s)\n", mark, f.Setting, f.Have, f.Want)
+	}
+	if rc.Drift > 0 {
+		return nil, core.M("AR-E0995", "{repo}", rc.Repo, "{branch}", rc.Branch, "{n}", strconv.Itoa(rc.Drift)).With("findings", rc.Findings)
+	}
+	c.Println("GitHub matches the local rules.")
+	return rc, nil
+}
+
+func runCIInit(c *Ctx) (any, error) {
+	e, err := c.Engine()
+	if err != nil {
+		return nil, err
+	}
+	res, err := e.CIInit(c.Bool("force"), c.Bool("dry-run"))
+	if err != nil {
+		return nil, err
+	}
+	if !res.Written {
+		c.Printf("%s", res.Content)
+		return res, nil
+	}
+	c.Printf("Wrote %s (installs AgentReady %s", res.Path, res.Version)
+	if res.Key {
+		c.Printf(", checks signatures against %s", engine.EvidencePublicKey)
+	}
+	c.Printf(").\nCommit it, and push the notes: git push origin refs/notes/agentready-evidence\n")
+	return res, nil
 }

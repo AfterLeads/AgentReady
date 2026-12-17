@@ -9,6 +9,11 @@
       when: "When", what: "What", about: "About", by: "By", nothing: "Nothing here.",
       noplan: "No plan yet. Ask your agent to plan the work.", filter: "Filter features", of: "of", tasksWord: "tasks",
       never: "no activity yet", noMatch: "No feature matches the filter.",
+      branches: "Branches in flight", feature: "Feature", branch: "Branch", changed: "Files changed",
+      alsoChanged: "Also changed by", nobranch: "No feature branch is in flight.", gates: "Gates", gate: "Gate",
+      result: "Latest result", summary: "Summary", nogate: "No gate is configured.", notRun: "not run yet",
+      rules: "Rules in effect", setting: "Setting", value: "Value",
+      r: { pass: "Pass", fail: "Fail", timeout: "Timed out", error: "Error" },
       s: { planned: "Planned", in_progress: "In progress", blocked: "Blocked", done: "Done", reviewed: "Reviewed",
         approved: "Approved", merged: "Merged" },
       st: { draft: "Draft", proposed: "Proposed", active: "Active", paused: "Paused", completed: "Completed",
@@ -21,6 +26,11 @@
       when: "متى", what: "ماذا", about: "بخصوص", by: "بواسطة", nothing: "لا شيء هنا.",
       noplan: "لا توجد خطة بعد. اطلب من وكيلك أن يخطط للعمل.", filter: "تصفية الميزات", of: "من", tasksWord: "مهام",
       never: "لا يوجد نشاط بعد", noMatch: "لا توجد ميزة تطابق التصفية.",
+      branches: "الفروع قيد العمل", feature: "الميزة", branch: "الفرع", changed: "الملفات المتغيّرة",
+      alsoChanged: "يغيّرها أيضًا", nobranch: "لا يوجد فرع ميزة قيد العمل.", gates: "البوابات", gate: "البوابة",
+      result: "آخر نتيجة", summary: "الملخص", nogate: "لا توجد بوابة مُعدّة.", notRun: "لم تعمل بعد",
+      rules: "القواعد السارية", setting: "الإعداد", value: "القيمة",
+      r: { pass: "نجحت", fail: "فشلت", timeout: "انتهت مهلتها", error: "خطأ" },
       s: { planned: "مخطّطة", in_progress: "قيد التنفيذ", blocked: "متوقّفة", done: "منجزة", reviewed: "تمت مراجعتها",
         approved: "معتمدة", merged: "مدموجة" },
       st: { draft: "مسودة", proposed: "مقترحة", active: "نشطة", paused: "متوقفة مؤقتًا", completed: "مكتملة",
@@ -82,6 +92,14 @@
     var none = box.querySelector(".none");
     none.textContent = T()[empty];
     none.hidden = groups.length > 0;
+  }
+  function table(section, items, cells) {
+    var box = document.getElementById(section);
+    var tb = box.querySelector("tbody");
+    tb.textContent = "";
+    items.forEach(function (x) { tb.appendChild(el("tr", {}, cells(x))); });
+    box.querySelector("table").hidden = !items.length;
+    box.querySelector(".none").hidden = items.length > 0;
   }
   function T() { return text[lang]; }
   // statusText translates a group's status; a phase's "approved at <tag>" keeps its tag.
@@ -154,6 +172,23 @@
     });
     document.querySelector("#recent table").hidden = !(data.recent || []).length;
     document.querySelector("#recent .none").hidden = (data.recent || []).length > 0;
+
+    table("branches", data.branches || [], function (b) {
+      var also = (b.overlaps || []).map(function (o) { return o.with + " (" + o.files.join(", ") + ")"; }).join("; ");
+      return [el("td", {}, [el("b", { text: b.title || b.feature }), el("small", {}, [el("code", { text: " " + b.feature })])]),
+        el("td", {}, [el("code", { text: b.branch })]), el("td", { text: String(b.changed) }),
+        el("td", { text: also || "—" })];
+    });
+    table("gates", data.gates || [], function (g) {
+      var res = g.result ? (t.r[g.result] || g.result) : t.notRun;
+      var tone = g.result === "pass" ? "merged" : (g.result ? "blocked" : "planned");
+      return [el("td", {}, [el("code", { text: g.id })]),
+        el("td", {}, [el("span", { "class": "badge", style: "border-color:var(--" + tone + ")", text: res })]),
+        el("td", {}, [el("time", { datetime: g.at || "", text: fmtTime(g.at) })]), el("td", { text: g.summary || "" })];
+    });
+    table("rules", data.rules || [], function (r) {
+      return [el("td", {}, [el("code", { text: r.key })]), el("td", {}, [el("code", { text: r.value })])];
+    });
 
     var legend = document.getElementById("legend");
     legend.textContent = "";

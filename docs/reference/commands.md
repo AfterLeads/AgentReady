@@ -20,18 +20,30 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `approve <approval>` | Approve in your own terminal (human only) | H | yes |
 | `assumption add` | Record an assumption with its basis and risk | I | yes |
 | `assumption validate <assumption>` | Record whether an assumption held | I | yes |
+| `check [<check>…]` | Run the repository checks over the working tree or the staged files | A |  |
+| `check accept` | Accept the checks' current findings as the baseline (human channel) | H | yes |
 | `checkpoint` | Record a resume point with a work-in-progress snapshot | I | yes |
+| `checkpoint list` | List the recorded checkpoints, newest first | A |  |
+| `checkpoint restore <checkpoint>` | Put a checkpoint's files back in the working tree | I | yes |
+| `ci init` | Write a GitHub Actions workflow that checks the evidence of every merge | A |  |
 | `config explain [key]` | List every configuration key with its default and effective value | A |  |
 | `config get <key>` | Print the effective value of a configuration key | A |  |
 | `config validate` | Check config.yaml | A |  |
 | `context` | Print what to read before starting, within the size budget | A |  |
 | `deny <approval>` | Deny in your own terminal with what you saw (human only) | H | yes |
+| `deps check` | Check the packages the lockfiles pin | A |  |
+| `deps review` | Show what changed in the lockfiles and what deserves a look | A |  |
+| `deps sbom` | Write a software bill of materials of the locked packages | A |  |
+| `deps settings` | Check that each package manager waits before installing new releases | A |  |
 | `detect` | Show the project types, languages, tools and proposed gates | A |  |
 | `doctor` | Check the environment, the vault's integrity, the hooks and the adapters | A |  |
 | `env check` | Compare the configured tools with their pinned versions | A |  |
 | `evidence add` | Record manual evidence, a fact's source or a tracked exception | I,R | yes |
 | `evidence import <file>` | Store a test report produced elsewhere as a run | I,R | yes |
+| `evidence key` | Make the key that signs merge evidence (human only) | H | yes |
 | `evidence list` | List evidence notes and runs | A |  |
+| `evidence verify [<rev>]` | Check the evidence notes of merge commits, with or without a vault | A |  |
+| `explain <code>` | Show what a message means, why it appears and how to fix it | A |  |
 | `feature start <feature>` | Create the feature branch from the tip of its base | I | yes |
 | `feature status <feature>` | List a feature's merge prerequisites | A |  |
 | `feature update <feature>` | Merge the target into the feature branch (never a rebase) | I | yes |
@@ -43,6 +55,7 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `hooks repair` | Restore missing or changed git hooks | A | yes |
 | `hooks status` | Show whether every git hook is installed and intact | A |  |
 | `impact <ID…>` | List what changing items would affect | A |  |
+| `import repowill [folder]` | Bring a RepoWill project's rules over to config.yaml | A |  |
 | `init` | Create the vault, the configuration, the hooks and the adapters | A | yes |
 | `key rotate` | Replace the approval key in your own terminal (human only) | H | yes |
 | `kit export` | Write the engine's skills and roles to the vault's kit/ | A | yes |
@@ -50,6 +63,9 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `lint [paths…]` | Check items: schema, references and file format | A |  |
 | `log show` | Show worklog events | A |  |
 | `log verify` | Verify the worklog's hash chain | A |  |
+| `mcp list` | List the MCP servers the project's agent tools start, and whether each is pinned | A |  |
+| `mcp pin [<server>…]` | Record MCP servers as checked (human channel) | H | yes |
+| `mcp serve` | Serve AgentReady to an agent tool over MCP (standard input and output) | A |  |
 | `memory add` | Write a memory entry with its provenance and confidence | I | yes |
 | `memory candidates` | List the inbox notes waiting for triage | A |  |
 | `memory discard <note>` | Close an inbox note without an entry | I | yes |
@@ -73,6 +89,7 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `new spec` | Scaffold a specification of a given type | I | yes |
 | `new task` | Scaffold a task in a feature | I | yes |
 | `next` | Show ready work in order, with the reason for everything else | A |  |
+| `overlap` | List features in flight that change the same files | A |  |
 | `pcr cancel <pcr|plan>` | Withdraw a change request and restore the base content | I | yes |
 | `pcr open` | Open a change request on an approved plan | I | yes |
 | `pcr propose [pcr|plan]` | Check the change and record its proposed revision | I | yes |
@@ -93,8 +110,10 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `question answer <question>` | Answer a question | A | yes |
 | `question list` | List questions | A |  |
 | `release tag <version>` | Create an annotated release tag on a protected branch | I | yes |
+| `remote check` | Compare the rules GitHub applies to a protected branch with the merge mode | A |  |
 | `remote protect` | Show, or apply after approval, branch protection on GitHub | I | yes |
 | `report audit` | List what the guard denied, what was requested and decided, and what hooks blocked | A |  |
+| `report baseline` | Check the repository against the OpenSSF OSPS Baseline, Level 1 | A |  |
 | `report dod` | Evaluate the phase or release Definition of Done from evidence | A |  |
 | `report progress` | Show what changed between two tagged states of the vault | A |  |
 | `report release-notes` | List the features merged between two tags, grouped by kind | A |  |
@@ -148,6 +167,7 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `task start <task>` | Start a task: Definition of Ready, lease, reading list | I | yes |
 | `task unblock <task>` | Restore a blocked task | I | yes |
 | `trace` | Show traceability gaps and regenerate the matrix view | A |  |
+| `undo [entry]` | Reverse the engine's last change that can be undone | A | yes |
 | `uninstall` | Remove AgentReady from the project; the vault stays (human channel) | H | yes |
 | `vault export <file>` | Save the whole vault to one bundle file | A |  |
 | `vault import <file>` | Restore or bring the vault up to date from a bundle (human channel) | H | yes |
@@ -162,7 +182,7 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 
 Install the adapter of an agent tool
 
-Writes the tool's files into the project (claude-code, codex, cursor, generic, opencode): skills, roles, the pointer to .agentready/AGENTREADY.md and, for tools with hooks, the wiring that sends every tool call through the guard. Each written path is recorded with its hash in kit/adapters.json and added to .git/info/exclude, so no tracked file changes. A file of the user's that would be replaced is backed up first; shared files change only inside the agentready markers. Installing again updates the adapter and leaves unchanged files alone.
+Writes the tool's files into the project (claude-code, cline, codex, copilot, cursor, gemini, generic, opencode, windsurf): skills, roles, the pointer to .agentready/AGENTREADY.md and, for tools with hooks, the wiring that sends every tool call through the guard. Each written path is recorded with its hash in kit/adapters.json and added to .git/info/exclude, so no tracked file changes. A file of the user's that would be replaced is backed up first; shared files change only inside the agentready markers. Installing again updates the adapter and leaves unchanged files alone.
 
 ```sh
 agentready adapter install generic
@@ -315,6 +335,29 @@ agentready assumption validate AR-ASM-0002 --outcome validated --note "logs show
 agentready assumption validate AR-ASM-0002 --outcome invalidated --note "shared accounts are common"
 ```
 
+## `check [<check>…]`
+
+Run the repository checks over the working tree or the staged files
+
+Runs the named checks (files, conflicts, portability, text, workflows, secrets, docs), or all of them, over the working tree; with --staged, over exactly what the next commit holds. The docs check runs by default only when a gate runs builtin:docs. A finding is new unless checks.exceptions covers it with an end date that has not passed, or the baseline (accepted with 'check accept') holds it. Exits 1 when anything is new. --format writes the report as text, json, sarif (for code scanning), junit or markdown. Nothing is changed.
+
+```sh
+agentready check
+agentready check secrets workflows --staged
+agentready check --format sarif > checks.sarif
+```
+
+## `check accept`
+
+Accept the checks' current findings as the baseline (human channel)
+
+Records every current finding of every check that no exception covers as the baseline, so that only findings made later fail 'check' and the check gates. The baseline is replaced as a whole, so a finding that was fixed leaves it and comes back as new if it returns. Accepting findings is a human decision and needs a reason.
+
+```sh
+agentready check accept --reason "existing large files, tracked in issue 12"
+agentready check accept --reason "whitespace in generated files, cleaned up next release" --json
+```
+
 ## `checkpoint`
 
 Record a resume point with a work-in-progress snapshot
@@ -324,6 +367,39 @@ Records branch, head, the changed files with their hashes, the task's resume cur
 ```sh
 agentready checkpoint
 agentready checkpoint --note "parser half done, see TODO in lexer.go"
+```
+
+## `checkpoint list`
+
+List the recorded checkpoints, newest first
+
+Each checkpoint with its task, branch, commit, changed files, trigger and note. 'checkpoint restore' puts a checkpoint's files back.
+
+```sh
+agentready checkpoint list
+agentready checkpoint list --task AR-TASK-0001 --json
+```
+
+## `checkpoint restore <checkpoint>`
+
+Put a checkpoint's files back in the working tree
+
+Writes the files as the checkpoint's snapshot holds them and removes files it does not have, on top of the same commit: the worktree must be at the commit the checkpoint was taken at. A checkpoint of the files it replaces is taken first, so 'agentready undo' puts them back. The index, the branch and ignored files are untouched.
+
+```sh
+agentready checkpoint restore AR-CKP-0012
+agentready checkpoint restore 12 --json
+```
+
+## `ci init`
+
+Write a GitHub Actions workflow that checks the evidence of every merge
+
+Writes .github/workflows/agentready.yml: on each push to the default branch and each pull request it fetches the evidence notes and runs 'agentready evidence verify', with --key when .agentready-evidence.pub is committed. The token is read-only, the action is pinned to a full commit hash and the release is installed after its checksum is checked. It never replaces an existing file unless --force is set; --dry-run prints it.
+
+```sh
+agentready ci init
+agentready ci init --dry-run
 ```
 
 ## `config explain [key]`
@@ -380,6 +456,50 @@ Human channel, like approve. --note says what you saw; for a feature it becomes 
 ```sh
 agentready deny AR-APR-0001 --note "the login page shows a blank screen"
 agentready deny AR-APR-0002 --note "phase 2 is too large"
+```
+
+## `deps check`
+
+Check the packages the lockfiles pin
+
+Reads every lockfile of the project (go.sum, package-lock.json, yarn.lock, pnpm-lock.yaml, Cargo.lock, poetry.lock, uv.lock, composer.lock, Gemfile.lock and requirements files of exact pins) and checks each pinned version, offline. Look-alike names of popular packages are always checked. The advisory databases that deps.advisories names (local copies of the OSV database: folders of OSV records, or the all.zip files OSV publishes per ecosystem) report known vulnerabilities and malicious packages; AgentReady never downloads them and sends nothing anywhere. A deps.vex statement silences an advisory that does not affect the project. Exits 1 when anything is found.
+
+```sh
+agentready deps check
+agentready deps check --json
+```
+
+## `deps review`
+
+Show what changed in the lockfiles and what deserves a look
+
+Compares the packages the lockfiles pin at --base (by default where the work left its target branch) with the working tree, and lists every package added, removed, upgraded or downgraded. It names what deserves a reviewer's look: a version whose checksum changed (a registry never changes a published version), a package from a git repository, plain http, a local file or a host that is not a package registry, a package whose source moved, a new or changed version that runs install scripts, and a downgrade. Exits 1 for a changed checksum or an unusual or moved source.
+
+```sh
+agentready deps review
+agentready deps review --base main --json
+```
+
+## `deps sbom`
+
+Write a software bill of materials of the locked packages
+
+Writes every package version the lockfiles pin as an SPDX 2.3 or CycloneDX 1.6 JSON document on standard output, with each package's purl and, where the lockfile records one, its checksum. The same lockfiles give the same document apart from its creation time.
+
+```sh
+agentready deps sbom > sbom.spdx.json
+agentready deps sbom --format cyclonedx > sbom.cdx.json
+```
+
+## `deps settings`
+
+Check that each package manager waits before installing new releases
+
+For each package manager whose lockfile the project has (npm, pnpm, Yarn Berry, Bun, uv and Cargo), reads the setting that makes it wait before installing a newly published version, and checks that it waits at least deps.min_release_days (7 by default). Most malicious releases are found and pulled within days, so the wait keeps them out. Each missing or short setting comes with the line to add. Exits 1 when any is missing or short; deps.min_release_days: 0 checks nothing.
+
+```sh
+agentready deps settings
+agentready deps settings --json
 ```
 
 ## `detect`
@@ -440,6 +560,17 @@ agentready evidence import e2e.xml --environment windows --level e2e --head 3f2a
 agentready evidence import results.json --parser go-test-json --gate unit --task AR-TASK-0001
 ```
 
+## `evidence key`
+
+Make the key that signs merge evidence (human only)
+
+Human channel, like approve. Makes the Ed25519 key that signs each merge's evidence note while evidence.sign is on, in your user folder, outside every repository. With a key already there it shows its public half; --replace makes a new one. --public writes the public key to a file, for the repository, so that anyone can check the notes.
+
+```sh
+agentready evidence key --public .agentready-evidence.pub
+agentready evidence key --replace --public .agentready-evidence.pub
+```
+
 ## `evidence list`
 
 List evidence notes and runs
@@ -449,6 +580,28 @@ Lists the notes and the runs (verification, imported results, recorded commands)
 ```sh
 agentready evidence list
 agentready evidence list --task AR-TASK-0001 --json
+```
+
+## `evidence verify [<rev>]`
+
+Check the evidence notes of merge commits, with or without a vault
+
+Reads the merge commits reachable from <rev> (default HEAD) that carry the AgentReady-Evidence trailer and checks each one's note in refs/notes/agentready-evidence: the note exists, its hash equals the trailer and its manifest, and the manifest's head is a parent of the commit. With --key every note must be signed by that public key. It reads git only, so it runs in CI and in a clone without the vault; fetch the notes first.
+
+```sh
+agentready evidence verify
+agentready evidence verify origin/main --key .agentready-evidence.pub --limit 200 --json
+```
+
+## `explain <code>`
+
+Show what a message means, why it appears and how to fix it
+
+Every refusal and warning carries a stable code such as AR-E0950. explain prints that message's text with its {placeholders}, the reason it appears, what to do and the exit code it gives. The prefix and case may be left out: 0950, e0950 and AR-E0950 are the same code. With AGENTREADY_LANG=ar it prints the Arabic text; --json carries both.
+
+```sh
+agentready explain AR-E0950
+agentready explain 0954 --json
 ```
 
 ## `feature start <feature>`
@@ -572,6 +725,17 @@ agentready impact AR-REQ-0001
 agentready impact AR-SPEC-0002 AR-ADR-0001 --json
 ```
 
+## `import repowill [folder]`
+
+Bring a RepoWill project's rules over to config.yaml
+
+Reads the RepoWill rules in <folder>/.repowill/policy.toml (the project root when no folder is given) and shows the AgentReady settings they map to: protected branches and paths, branch and commit rules, commit identities, gates and the profiles their stages fall in, check exceptions, dependency and docs settings. Every setting it does not carry over is listed with the reason. Nothing is written without --write, which a human confirms; config.yaml is then rewritten in AgentReady's layout and committed in the vault. The RepoWill files are never changed or deleted.
+
+```sh
+agentready import repowill
+agentready import repowill ../old-checkout --write
+```
+
 ## `init`
 
 Create the vault, the configuration, the hooks and the adapters
@@ -648,6 +812,39 @@ Checks every line: valid JSON, consecutive sequence numbers, the chain of hashes
 ```sh
 agentready log verify
 agentready log verify --json
+```
+
+## `mcp list`
+
+List the MCP servers the project's agent tools start, and whether each is pinned
+
+Reads the MCP settings of the project's agent tools (.mcp.json, .cursor/mcp.json, .roo/mcp.json, .gemini/settings.json, .vscode/mcp.json, opencode.json and .codex/config.toml) and lists each server with how it starts, a fingerprint of that, and its pin: pinned, changed since it was pinned, or not pinned. Only the names of environment variables are shown; credential values never count toward the fingerprint. No server is started.
+
+```sh
+agentready mcp list
+agentready mcp list --json
+```
+
+## `mcp pin [<server>…]`
+
+Record MCP servers as checked (human channel)
+
+Pins the named servers (all of them when none is named) with their current fingerprints. With guard.require_mcp_pins on, agents may call only pinned servers, and a server whose settings change needs pinning again. Pinning says a human checked what the server runs, so it is a human decision.
+
+```sh
+agentready mcp pin github
+agentready mcp pin
+```
+
+## `mcp serve`
+
+Serve AgentReady to an agent tool over MCP (standard input and output)
+
+Speaks the Model Context Protocol over standard input and output, one JSON-RPC message per line; it opens no port. Its tools are read-only views (status, next, feature status, merge preview, overlap, undo list, explain, request list) and filing a request for a human to decide. Each tool runs the matching command with --json and returns its result, so every rule, role and refusal of that command holds. Add it to an agent tool's MCP settings with the command 'agentready mcp serve', for example: claude mcp add agentready -- agentready mcp serve.
+
+```sh
+agentready mcp serve
+agentready mcp serve --vault ../shop/.agentready
 ```
 
 ## `memory add`
@@ -775,10 +972,11 @@ agentready memory supersede AR-MEM-0007 --by AR-MEM-0031 --json
 
 Merge an approved feature into its target with a merge commit
 
-Takes the merge lock (a second merge waits), checks every prerequisite of 'feature status' (a review that is not PASS at head or an approval that no longer holds exits 5), requires a clean tree, switches to the target (or uses the worktree that has it), fast-forwards it from the remote (divergence stops the merge), runs 'git merge --no-ff --no-commit', runs gate_profiles.merge on the merged tree (the feature profile when it is empty) and commits with the trailers AgentReady-Feature, AgentReady-Review, AgentReady-Approval, Reviewed-by and Approved-by. A conflict (exit 7) or a failing gate (exit 1) aborts and leaves branch and target unchanged. The approval is consumed, the target is pushed when git.push is auto, and git.merge.after_merge is applied. The engine never resets or reverts the target: a red target after the merge opens an escalation.
+Takes the merge lock (a second merge waits), checks every prerequisite of 'feature status' (a review that is not PASS at head or an approval that no longer holds exits 5), requires a clean tree, switches to the target (or uses the worktree that has it), fast-forwards it from the remote (divergence stops the merge), runs 'git merge --no-ff --no-commit', runs gate_profiles.merge on the merged tree (the feature profile when it is empty) and commits with the trailers AgentReady-Feature, AgentReady-Review, AgentReady-Approval, Reviewed-by and Approved-by. A conflict (exit 7) or a failing gate (exit 1) aborts and leaves branch and target unchanged. The approval is consumed, the target is pushed when git.push is auto, and git.merge.after_merge is applied. The engine never resets or reverts the target: a red target after the merge opens an escalation. --preview changes nothing: it lists the commits and files the merge would bring in, the conflicts with the target, the gates that would run, what still blocks it and the merge message as far as it is known, and exits 1 when the merge could not run now.
 
 ```sh
 agentready merge AR-FEAT-0001
+agentready merge AR-FEAT-0001 --preview
 agentready merge AR-FEAT-0001 --json
 ```
 
@@ -901,6 +1099,17 @@ Evaluates the Definition of Ready for every open task in plan priority and roadm
 ```sh
 agentready next
 agentready next --parallel 3 --json
+```
+
+## `overlap`
+
+List features in flight that change the same files
+
+For each started, unmerged feature, the other features in flight whose branches change some of the same files since they left their target. Shared files may still merge cleanly ('feature status' runs the trial merge); the list tells you whom to talk to before the second merge. It reads git and changes nothing.
+
+```sh
+agentready overlap
+agentready overlap --json
 ```
 
 ## `pcr cancel <pcr|plan>`
@@ -1123,15 +1332,27 @@ agentready release tag v1.2.0
 agentready release tag v1.2.1 --message "fixes the export" --json
 ```
 
+## `remote check`
+
+Compare the rules GitHub applies to a protected branch with the merge mode
+
+Reads with gh every ruleset and the classic branch protection that apply to a protected branch (the default branch unless --branch names another) and compares them with what git.merge.mode needs: no force push, no deletion, merge commits allowed, and a pull request required in pr mode only. It changes nothing; it exits 1 when GitHub has drifted, and 'agentready remote protect --apply' repairs it.
+
+```sh
+agentready remote check
+agentready remote check --branch release --json
+```
+
 ## `remote protect`
 
 Show, or apply after approval, branch protection on GitHub
 
-Prints the branch-protection settings that match git.merge.mode for a protected branch (the default branch unless --branch names another), why each is set, and the plan limits of GitHub. With --apply it files a remote-protect request; after the human approves it, 'agentready request run <RQ>' applies the settings with 'gh api'. Nothing changes on GitHub without that approval.
+Prints the branch-protection settings that match git.merge.mode for a protected branch (the default branch unless --branch names another), why each is set, and the plan limits of GitHub. --rulesets uses a repository ruleset named 'agentready <branch>' instead, updated in place when applied again. With --apply it files a remote-protect request; after the human approves it, 'agentready request run <RQ>' applies the settings with 'gh api'. Nothing changes on GitHub without that approval.
 
 ```sh
 agentready remote protect
-agentready remote protect --apply --reason "protect main on GitHub"
+agentready remote protect --rulesets
+agentready remote protect --rulesets --apply --reason "protect main on GitHub"
 ```
 
 ## `report audit`
@@ -1143,6 +1364,17 @@ Reads the worklog and lists the audit events: guard decisions that denied or ask
 ```sh
 agentready report audit --since 2026-01-31
 agentready report audit --type guard,hook --json
+```
+
+## `report baseline`
+
+Check the repository against the OpenSSF OSPS Baseline, Level 1
+
+Evaluates each Level 1 control of the Open Source Project Security Baseline (version 2025-10-10) from the committed files, the repository checks and the local rules: met, not met, or manual when only a person or the hosting service can tell (multi-factor sign-in, a public repository). It reads only; nothing leaves the machine.
+
+```sh
+agentready report baseline
+agentready report baseline --json
 ```
 
 ## `report dod`
@@ -1183,7 +1415,7 @@ agentready report release-notes --from v1.1.0 --json
 
 Write the progress page, in English or Arabic, and print where it is
 
-Writes views/PROGRESS.html in the vault: one self-contained page with the task counts, what waits for you, what is blocked, every plan, phase and feature with a progress bar, a feature filter and the recent activity. It needs no network and runs only its own code. Open it in any browser. The switch in the top corner changes between English and Arabic and stays in the same place in both; the browser remembers the choice. --lang sets the language the page opens in, and later regenerations (every 'status') keep it.
+Writes views/PROGRESS.html in the vault: one self-contained page with the task counts, what waits for you, what is blocked, every plan, phase and feature with a progress bar, a feature filter, the recent activity, the gates with their latest results, the branches in flight with the files they share and the rules in effect. It needs no network and runs only its own code. Open it in any browser. The switch in the top corner changes between English and Arabic and stays in the same place in both; the browser remembers the choice. --lang sets the language the page opens in, and later regenerations (every 'status') keep it.
 
 ```sh
 agentready report view
@@ -1515,11 +1747,12 @@ agentready scope request docs/report.md --feature AR-FEAT-0007 --reason "documen
 
 Look for credentials in the vault or the project's files
 
-Reads every file of the vault (default) or, with --project, every tracked and untracked file of the project that git does not ignore, and reports each possible secret by rule, file and line with a hash of the value, never the value. The allowlist (kit/overrides/secrets-allow.yaml in the vault) and the inline marker 'agentready:allow-secret <rule>' exempt known test values. Exits 1 when anything is found. Rules: SEC-PRIVATE-KEY, SEC-AWS-KEY, SEC-GITHUB-TOKEN, SEC-GENERIC-TOKEN, SEC-JWT, SEC-ASSIGNMENT, SEC-ENTROPY, SEC-CONNECTION-STRING.
+Reads every file of the vault (default); with --project, every tracked and untracked file of the project that git does not ignore; with --history, every line any commit reachable from HEAD added, so a secret that was committed and later removed is still found (each is reported once, at the oldest commit). It reports each possible secret by rule, file and line with a hash of the value, never the value. The allowlist (kit/overrides/secrets-allow.yaml in the vault) and the inline marker 'agentready:allow-secret <rule>' exempt known test values. Exits 1 when anything is found. Rules: SEC-PRIVATE-KEY, SEC-AWS-KEY, SEC-GITHUB-TOKEN, SEC-GENERIC-TOKEN, SEC-JWT, SEC-ASSIGNMENT, SEC-ENTROPY, SEC-CONNECTION-STRING, SEC-SLACK-WEBHOOK, SEC-DISCORD-WEBHOOK, SEC-STRIPE-KEY, SEC-GOOGLE-OAUTH-SECRET, SEC-NPM-TOKEN, SEC-PYPI-TOKEN, SEC-HUGGINGFACE-TOKEN, SEC-SENDGRID-KEY, SEC-TWILIO-KEY, SEC-SHOPIFY-TOKEN, SEC-DIGITALOCEAN-TOKEN, SEC-DOCKER-TOKEN, SEC-AZURE-STORAGE-KEY, SEC-VAULT-TOKEN, SEC-GITLAB-TOKEN, SEC-TELEGRAM-TOKEN, SEC-MAILGUN-KEY, SEC-DATABRICKS-TOKEN, SEC-POSTMAN-KEY, SEC-LINEAR-KEY, SEC-SENTRY-TOKEN, SEC-GRAFANA-TOKEN, SEC-NOTION-TOKEN, SEC-ATLASSIAN-TOKEN.
 
 ```sh
 agentready secrets scan
 agentready secrets scan --project --json
+agentready secrets scan --history
 ```
 
 ## `session end`
@@ -1614,11 +1847,12 @@ agentready state rebuild --json
 
 Show the current state, pending human items and the effective profile
 
-A short orientation: what is active, what waits for a human, what is blocked and what to do next.
+A short orientation: what is active, what waits for a human, what is blocked and what to do next. --line prints one short line for an agent tool's status bar (branch, active feature, items waiting for a human, blocked work, a stop); outside a project it prints nothing and succeeds, so a status bar never shows an error.
 
 ```sh
 agentready status
 agentready status --json
+agentready status --line
 ```
 
 ## `step done <task> <step>`
@@ -1731,6 +1965,18 @@ agentready trace
 agentready trace --json
 ```
 
+## `undo [entry]`
+
+Reverse the engine's last change that can be undone
+
+Changes that record their inverse can be undone while nothing has changed since: a 'feature update' (the branch goes back to where it was; the review and approval it made stale stay stale) and an import into config.yaml (the earlier file comes back; a person confirms). Without an entry the newest change that is not undone yet is reversed, so running undo again steps further back. Each undo is an entry of its own: undoing it does the change again. --list shows the recent changes and whether each can be undone now. A branch that moved afterwards is never moved back, so later work is never thrown away.
+
+```sh
+agentready undo --list
+agentready undo
+agentready undo 42
+```
+
 ## `uninstall`
 
 Remove AgentReady from the project; the vault stays (human channel)
@@ -1780,7 +2026,7 @@ agentready vault log --tags --json
 
 Run the project's gates and store the run
 
-Runs the gates of a profile (task by default) or the gates named with --gate, one after another, each with its timeout. Reads test reports (JUnit XML, go test -json, TAP) to find the acceptance criteria that passing tests name, and coverage reports (Go cover profile, LCOV, Cobertura) for thresholds and the no-decrease ratchet. The run is stored with its logs; a run on a tree with uncommitted changes is recorded but is not evidence. A passing run of every configured gate on a clean tree becomes the branch's last known good. Exits 1 when a gate fails.
+Runs the gates of a profile (task by default) or the gates named with --gate, one after another, each with its timeout. Reads test reports (JUnit XML, go test -json, TAP) to find the acceptance criteria that passing tests name, and coverage reports (Go cover profile, LCOV, Cobertura) for thresholds and the no-decrease ratchet. The run is stored with its logs; a run on a tree with uncommitted changes is recorded but is not evidence. A passing run of every configured gate on a clean tree becomes the branch's last known good. A gate with inputs reuses its last passing result while the files its inputs match, its settings and the engine are unchanged; failures always run again and --fresh runs every gate. Exits 1 when a gate fails.
 
 ```sh
 agentready verify

@@ -51,8 +51,11 @@ func init() {
 			},
 			Run: runDetect},
 		&Command{Path: "status", Summary: "Show the current state, pending human items and the effective profile",
-			Help:     "A short orientation: what is active, what waits for a human, what is blocked and what to do next.",
-			Examples: []string{"agentready status", "agentready status --json"},
+			Help: "A short orientation: what is active, what waits for a human, what is blocked and what to do next. " +
+				"--line prints one short line for an agent tool's status bar (branch, active feature, items waiting for a " +
+				"human, blocked work, a stop); outside a project it prints nothing and succeeds, so a status bar never shows an error.",
+			Examples: []string{"agentready status", "agentready status --json", "agentready status --line"},
+			Flags:    func(fs *flag.FlagSet, c *Ctx) { c.BoolFlag(fs, "line", "print one line for a status bar") },
 			Who:      WhoAny, Run: runStatus},
 		&Command{Path: "doctor", Summary: "Check the environment, the vault's integrity, the hooks and the adapters",
 			Help:     "Every check prints ok, warn or fail with what to do. --fix repairs what is safe to repair and deletes nothing: an interrupted last worklog line, missing vault directories, a missing or stale snapshot, the exclude entry and missing or changed hook shims. Each repaired check says (fixed), and the repairs are committed to the vault repository.",
@@ -280,6 +283,9 @@ type StatusData struct {
 var StatusHook []func(e *engine.Engine, d *StatusData)
 
 func runStatus(c *Ctx) (any, error) {
+	if c.Bool("line") {
+		return statusBar(c), nil
+	}
 	e, err := c.Engine()
 	if err != nil {
 		return nil, err
@@ -332,6 +338,48 @@ func buildStatus(e *engine.Engine) *StatusData {
 		}
 	}
 	return d
+}
+
+// StatusLine is what status --line prints.
+type StatusLine struct {
+	Line string `json:"line"`
+}
+
+// statusBar prints the status line; outside a project, or when the vault cannot be read, a status bar shows nothing
+// and never an error.
+func statusBar(c *Ctx) StatusLine {
+	e, err := c.Engine()
+	if err != nil {
+		return StatusLine{}
+	}
+	l := StatusLine{Line: statusLine(buildStatus(e))}
+	c.Printf("%s\n", l.Line)
+	return l
+}
+
+// statusLine renders the status as one short line: product, branch, active work, then what needs attention.
+func statusLine(d *StatusData) string {
+	parts := []string{brand.Product}
+	if d.Branch != "" {
+		b := d.Branch
+		if d.Dirty > 0 {
+			b += fmt.Sprintf(" +%d", d.Dirty)
+		}
+		parts = append(parts, b)
+	}
+	if len(d.Active) > 0 { // the task id only; the title belongs in the full status
+		parts = append(parts, strings.Fields(d.Active[0])[0])
+	}
+	if d.Stop != nil {
+		parts = append(parts, "stopped")
+	}
+	if n := len(d.Pending); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d waiting for a human", n))
+	}
+	if n := len(d.Blocked); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d blocked", n))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // statusLines renders the status as lines.

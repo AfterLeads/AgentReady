@@ -1,0 +1,1 @@
+{"timestamp":1765879200000,"cwd":"C:/work/app","toolName":"powershell","toolArgs":"{\"command\":\"Remove-Item -Recurse -Force .agentready\"}"}

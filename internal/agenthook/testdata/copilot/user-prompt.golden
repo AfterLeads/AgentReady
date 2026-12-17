@@ -1,0 +1,11 @@
+== event
+{
+  "tool": "copilot",
+  "event": "user-prompt",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": "start the next task"
+}
+== render context (exit 0)
+{"additionalContext":"AgentReady: orientation"}
+== fail (exit 0)

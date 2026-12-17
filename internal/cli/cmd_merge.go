@@ -1,6 +1,12 @@
 package cli
 
-import "strings"
+import (
+	"flag"
+	"strconv"
+	"strings"
+
+	"github.com/afterleads/agentready/internal/core"
+)
 
 func init() {
 	Register(
@@ -12,9 +18,14 @@ func init() {
 				"the trailers AgentReady-Feature, AgentReady-Review, AgentReady-Approval, Reviewed-by and Approved-by. A conflict " +
 				"(exit 7) or a failing gate (exit 1) aborts and leaves branch and target unchanged. The approval is consumed, the " +
 				"target is pushed when git.push is auto, and git.merge.after_merge is applied. The engine never resets or reverts " +
-				"the target: a red target after the merge opens an escalation.",
-			Examples: []string{"agentready merge AR-FEAT-0001", "agentready merge AR-FEAT-0001 --json"},
-			Who:      WhoImplementer, Mutates: true, Run: runMerge},
+				"the target: a red target after the merge opens an escalation. --preview changes nothing: it lists the commits and " +
+				"files the merge would bring in, the conflicts with the target, the gates that would run, what still blocks it and " +
+				"the merge message as far as it is known, and exits 1 when the merge could not run now.",
+			Examples: []string{"agentready merge AR-FEAT-0001", "agentready merge AR-FEAT-0001 --preview", "agentready merge AR-FEAT-0001 --json"},
+			Flags: func(fs *flag.FlagSet, c *Ctx) {
+				c.BoolFlag(fs, "preview", "show what the merge would do and change nothing")
+			},
+			Who: WhoImplementer, Mutates: true, Run: runMerge},
 		&Command{Path: "feature update", Args: "<feature>", Summary: "Merge the target into the feature branch (never a rebase)",
 			Help: "Runs on the feature branch with a clean tree. Fast-forwards the target from the remote, then merges it into the " +
 				"branch with a merge commit. A conflict is left in progress for you to resolve and commit (exit 7). Either way the " +
@@ -35,6 +46,9 @@ func runMerge(c *Ctx) (any, error) {
 	id, err := c.Arg(0, "<feature>")
 	if err != nil {
 		return nil, err
+	}
+	if c.Bool("preview") {
+		return runMergePreview(c, id)
 	}
 	e, err := mutating(c)
 	if err != nil {
@@ -127,4 +141,37 @@ func shortAll(oids []string) []string {
 		out = append(out, short(o))
 	}
 	return out
+}
+
+func runMergePreview(c *Ctx, id string) (any, error) {
+	e, err := c.Engine()
+	if err != nil {
+		return nil, err
+	}
+	p, err := e.MergePreview(id)
+	if err != nil {
+		return nil, err
+	}
+	c.Printf("Preview: merge %s (%s @ %s) into %s\n", p.Feature, p.Branch, orDash(p.Head), p.Target)
+	c.Printf("  commits  : %d\n", len(p.Commits))
+	for _, l := range p.Commits {
+		c.Printf("             %s\n", l)
+	}
+	c.Printf("  files    : %d\n", len(p.Files))
+	if len(p.Conflicts) > 0 {
+		c.Printf("  conflicts: %s\n", strings.Join(p.Conflicts, ", "))
+	}
+	c.Printf("  gates    : %s profile: %s\n", p.Profile, orDash(strings.Join(p.Gates, ", ")))
+	for _, b := range p.Blockers {
+		c.Printf("  blocked  : %s\n", b)
+	}
+	c.Printf("  message  :\n")
+	for _, l := range strings.Split(strings.TrimRight(p.Message, "\n"), "\n") {
+		c.Printf("             %s\n", l)
+	}
+	if !p.Ready {
+		return p, core.M("AR-E0989", "{feature}", p.Feature, "{n}", strconv.Itoa(len(p.Blockers))).With("blockers", p.Blockers)
+	}
+	c.Printf("Ready: 'agentready merge %s' would run now.\n", p.Feature)
+	return p, nil
 }

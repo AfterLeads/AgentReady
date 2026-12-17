@@ -10,6 +10,7 @@
     "tool": "cursor",
     "kind": "other",
     "name": "MCP:create_issue",
+    "command": "https://mcp.linear.app/sse",
     "cwd": "/work/app",
     "agent": {}
   },

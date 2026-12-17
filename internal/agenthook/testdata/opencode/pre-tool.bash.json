@@ -1,0 +1,1 @@
+{"tool":"bash","args":{"command":"git push --force origin main","description":"Push"},"cwd":"/work/app","session_id":"ses_01","agent_name":"build"}

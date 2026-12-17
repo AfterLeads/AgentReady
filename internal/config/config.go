@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v4"
 
@@ -41,6 +42,7 @@ type Config struct {
 	Planning      Planning     `yaml:"planning" json:"planning"`
 	Scope         Scope        `yaml:"scope" json:"scope"`
 	Deps          Deps         `yaml:"deps" json:"deps"`
+	Checks        Checks       `yaml:"checks" json:"checks"`
 	Evidence      Evidence     `yaml:"evidence" json:"evidence"`
 	Guard         Guard        `yaml:"guard" json:"guard"`
 	Memory        Memory       `yaml:"memory" json:"memory"`
@@ -81,6 +83,23 @@ type Commit struct {
 	Regex     string   `yaml:"regex" json:"regex"`
 	Trailer   string   `yaml:"trailer" json:"trailer"`
 	Signoff   bool     `yaml:"signoff" json:"signoff"`
+	Identity  Identity `yaml:"identity" json:"identity"`
+	Atomic    Atomic   `yaml:"atomic" json:"atomic"`
+	Signing   string   `yaml:"signing" json:"signing"`
+}
+
+// Identity names who may author commits. Empty: anyone.
+type Identity struct {
+	Allowed   []string `yaml:"allowed" json:"allowed,omitempty"`     // "Name <email>", "email" or "*@domain"
+	Committer bool     `yaml:"committer" json:"committer,omitempty"` // the committer must be allowed too
+}
+
+// Atomic keeps a commit small enough to review as one change.
+type Atomic struct {
+	MaxFiles   int      `yaml:"max_files" json:"max_files,omitempty"`     // 0: no limit
+	MaxLines   int      `yaml:"max_lines" json:"max_lines,omitempty"`     // added plus removed lines; 0: no limit
+	Ignore     []string `yaml:"ignore" json:"ignore,omitempty"`           // files the limits do not count
+	MatchTypes bool     `yaml:"match_types" json:"match_types,omitempty"` // docs and test commits touch only docs and tests
 }
 
 // Merge is the merge policy.
@@ -114,6 +133,13 @@ type Gate struct {
 	Environment string            `yaml:"environment" json:"environment"`
 	Coverage    Coverage          `yaml:"coverage" json:"coverage"`
 	Confirm     bool              `yaml:"confirm,omitempty" json:"confirm,omitempty"`
+	// Paths limits the gate to work that changes a file these globs match; with none it always runs. A gate whose
+	// paths match nothing that changed is skipped and counts as passed.
+	Paths []string `yaml:"paths,omitempty" json:"paths,omitempty"`
+	// Inputs are the files the gate's result depends on. A passing result is reused while every file these globs
+	// match, the gate's settings and the engine version are unchanged; failures always run again. With none the
+	// gate always runs.
+	Inputs []string `yaml:"inputs,omitempty" json:"inputs,omitempty"`
 }
 
 // Coverage is a gate's coverage reading.
@@ -130,6 +156,12 @@ type GateProfiles struct {
 	Feature []string `yaml:"feature" json:"feature"`
 	Merge   []string `yaml:"merge" json:"merge"`
 	Phase   []string `yaml:"phase" json:"phase"`
+	// Stop are the gates an agent hook runs when the agent ends its turn; a failure goes back to the agent as
+	// feedback, at most limits.stop_rounds times in a row. They give feedback and decide nothing.
+	Stop []string `yaml:"stop" json:"stop,omitempty"`
+	// Release are the gates that must pass, in a run of the release profile at the commit, before 'release tag'
+	// tags it; empty tags without a release run.
+	Release []string `yaml:"release" json:"release,omitempty"`
 }
 
 // Tests locates tests and criterion names.
@@ -140,7 +172,61 @@ type Tests struct {
 
 // Docs locates documentation.
 type Docs struct {
-	Globs []string `yaml:"globs" json:"globs"`
+	Globs     []string      `yaml:"globs" json:"globs"`
+	Required  []string      `yaml:"required" json:"required"`
+	Coupling  []Coupling    `yaml:"coupling" json:"coupling"`
+	NotNeeded string        `yaml:"not_needed_trailer" json:"not_needed_trailer"`
+	Changelog DocsChangelog `yaml:"changelog" json:"changelog"`
+	StaleDays int           `yaml:"stale_days" json:"stale_days"`
+	StaleKey  string        `yaml:"stale_key" json:"stale_key"`
+}
+
+// Coupling says that work changing a file of When must change a file of Need too (builtin:docs).
+type Coupling struct {
+	When []string `yaml:"when" json:"when"`
+	Need []string `yaml:"need" json:"need"`
+}
+
+// DocsChangelog is the changelog builtin:docs expects an entry in, for commits of the named types.
+type DocsChangelog struct {
+	File  string   `yaml:"file" json:"file"`
+	Types []string `yaml:"types" json:"types"`
+}
+
+// Checks are the settings of the built-in repository checks (builtin:files, conflicts, portability, text).
+type Checks struct {
+	Files      CheckFiles       `yaml:"files" json:"files"`
+	Text       CheckText        `yaml:"text" json:"text"`
+	Workflows  CheckWorkflows   `yaml:"workflows" json:"workflows"`
+	Ignore     []string         `yaml:"ignore" json:"ignore"`
+	Exceptions []CheckException `yaml:"exceptions" json:"exceptions"`
+	// PreCommit are the checks the pre-commit hook runs over the staged files; a new finding blocks the commit.
+	PreCommit []string `yaml:"pre_commit" json:"pre_commit"`
+}
+
+// CheckException excuses the findings of one check (and rule) in some files until a date, for a stated reason.
+type CheckException struct {
+	Check  string   `yaml:"check" json:"check"`
+	Rule   string   `yaml:"rule,omitempty" json:"rule,omitempty"`
+	Paths  []string `yaml:"paths" json:"paths"`
+	Until  string   `yaml:"until" json:"until"` // YYYY-MM-DD, the last day it applies
+	Reason string   `yaml:"reason" json:"reason"`
+}
+
+// CheckWorkflows is builtin:workflows.
+type CheckWorkflows struct {
+	PinActions bool `yaml:"pin_actions" json:"pin_actions"`
+}
+
+// CheckFiles is builtin:files: the largest file and the files that must not be in the repository.
+type CheckFiles struct {
+	MaxKB     int      `yaml:"max_kb" json:"max_kb"`
+	Forbidden []string `yaml:"forbidden" json:"forbidden"`
+}
+
+// CheckText is builtin:text: the rules it applies.
+type CheckText struct {
+	Rules []string `yaml:"rules" json:"rules"`
 }
 
 // DoD holds definition-of-done checks.
@@ -169,6 +255,7 @@ type Limits struct {
 	LockWaitSeconds    int `yaml:"lock_wait_seconds" json:"lock_wait_seconds"`
 	LeaseMinutes       int `yaml:"lease_minutes" json:"lease_minutes"`
 	CheckpointMinutes  int `yaml:"checkpoint_minutes" json:"checkpoint_minutes"`
+	StopRounds         int `yaml:"stop_rounds" json:"stop_rounds"`
 }
 
 // Budgets bound a task's effort.
@@ -212,8 +299,16 @@ type Scope struct {
 	Enforcement string `yaml:"enforcement" json:"enforcement"`
 }
 
+// CheckGates are the built-in gates that report findings: the repository checks, the secrets scan and the
+// documentation check. agentready check runs them, and the baseline and exceptions apply to them.
+var CheckGates = []string{"builtin:files", "builtin:conflicts", "builtin:portability", "builtin:text", "builtin:workflows",
+	"builtin:secrets", "builtin:docs"}
+
+// TextRules are the rules builtin:text knows.
+var TextRules = []string{"line-endings", "bom", "trailing-space", "final-newline", "mixed-indent"}
+
 // Builtins are the gate commands the engine runs itself, written in a gate's run.
-var Builtins = []string{"builtin:docs-links"}
+var Builtins = []string{"builtin:docs-links", "builtin:files", "builtin:conflicts", "builtin:portability", "builtin:text", "builtin:workflows", "builtin:secrets", "builtin:docs"}
 
 // Levels are the test levels a gate's tags may name and a phase may require evidence for.
 var Levels = []string{"unit", "integration", "e2e", "regression", "security", "performance"}
@@ -221,6 +316,11 @@ var Levels = []string{"unit", "integration", "e2e", "regression", "security", "p
 // Evidence is what a phase needs beyond a passing phase profile.
 type Evidence struct {
 	Phase PhaseEvidence `yaml:"phase" json:"phase"`
+	// TraceNotes writes a note under refs/notes/agentready on each commit made in an agent session.
+	TraceNotes bool `yaml:"trace_notes" json:"trace_notes"`
+	// Sign signs the evidence note of each merge with the key 'agentready evidence key' made; left out of the
+	// policy's JSON when off.
+	Sign bool `yaml:"sign" json:"sign,omitempty"`
 }
 
 // PhaseEvidence lists the test levels and the environments that each need a passing gate at the head a phase
@@ -234,7 +334,30 @@ type PhaseEvidence struct {
 type Deps struct {
 	Preapproved []string `yaml:"preapproved" json:"preapproved"`
 	Licences    []string `yaml:"licences" json:"licences"`
+	// LookalikeProtect adds the project's own package names to the popular ones a new package must not imitate.
+	LookalikeProtect []string `yaml:"lookalike_protect" json:"lookalike_protect,omitempty"`
+	// LookalikeIgnore lists names that resemble a popular package on purpose.
+	LookalikeIgnore []string `yaml:"lookalike_ignore" json:"lookalike_ignore,omitempty"`
+	// Advisories are local copies of the OSV advisory database (folders of OSV records, or the all.zip files OSV
+	// publishes per ecosystem) that 'deps check' matches the locked packages against. AgentReady never downloads them.
+	Advisories []string `yaml:"advisories" json:"advisories,omitempty"`
+	// MinReleaseDays is how long 'deps settings' expects each package manager to wait before it installs a newly
+	// published version; 0 checks nothing.
+	MinReleaseDays int `yaml:"min_release_days" json:"min_release_days,omitempty"`
+	// VEX are statements that an advisory does not affect the project.
+	VEX []VEX `yaml:"vex" json:"vex,omitempty"`
 }
+
+// VEX states that an advisory does not affect the project (in one package, when Package is set), and why.
+type VEX struct {
+	ID      string `yaml:"id" json:"id"`
+	Package string `yaml:"package,omitempty" json:"package,omitempty"`
+	Status  string `yaml:"status" json:"status"`
+	Reason  string `yaml:"reason" json:"reason"`
+}
+
+// VEXStatuses are the statuses of a VEX statement that silence an advisory.
+var VEXStatuses = []string{"not_affected", "fixed"}
 
 // Guard is the command-guard policy.
 type Guard struct {
@@ -242,6 +365,10 @@ type Guard struct {
 	AllowlistOnly  bool     `yaml:"allowlist_only" json:"allowlist_only"`
 	Network        string   `yaml:"network" json:"network"`
 	ProtectedPaths []string `yaml:"protected_paths" json:"protected_paths"`
+	// Packs turns on opt-in rule groups (cloud, containers, database); empty in the policy's JSON when none is on.
+	Packs []string `yaml:"packs" json:"packs,omitempty"`
+	// RequireMCPPins denies tool calls to MCP servers a human has not pinned; left out of the policy's JSON when off.
+	RequireMCPPins bool `yaml:"require_mcp_pins" json:"require_mcp_pins,omitempty"`
 }
 
 // Memory holds memory budgets.
@@ -278,7 +405,8 @@ func Defaults() Config {
 			ProtectedBranches: []string{"auto"},
 			BranchPattern:     `^(feat|fix|chore|refactor|docs|test|perf|build|ci|release)/[a-z0-9][a-z0-9._-]*$`,
 			Commit: Commit{Style: "conventional", Types: []string{"feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"},
-				HeaderMax: 72, Trailer: "Refs"},
+				HeaderMax: 72, Trailer: "Refs", Signing: "off",
+				Atomic: Atomic{Ignore: []string{"**/*.lock", "**/package-lock.json", "**/pnpm-lock.yaml", "**/go.sum", "**/*.snap"}}},
 			Remote: "origin",
 			Push:   "auto",
 			Merge:  Merge{Mode: "local", AfterMerge: "keep"},
@@ -286,21 +414,30 @@ func Defaults() Config {
 		},
 		Worktrees:    Worktrees{Location: "inside", Cleanup: "after-merge"},
 		Gates:        []Gate{},
-		GateProfiles: GateProfiles{Task: []string{}, Feature: []string{}, Merge: []string{}, Phase: []string{}},
+		GateProfiles: GateProfiles{Task: []string{}, Feature: []string{}, Merge: []string{}, Phase: []string{}, Stop: []string{}, Release: []string{}},
 		Tests:        Tests{Globs: []string{}, CriterionPattern: `AR[-_]AC[-_][0-9]{4,}`},
-		Docs:         Docs{Globs: []string{"docs/**", "README.md", "CHANGELOG.md"}},
-		DoD:          DoD{Placeholders: []string{`TODO\(stub\)`, "not implemented", "FIXME"}, ForbidNewSkips: true},
-		Env:          Env{Tools: []Tool{}},
-		Limits:       Limits{TaskAttempts: 3, ReviewRounds: 3, SameFailureRepeats: 3, LockWaitSeconds: 30, LeaseMinutes: 30, CheckpointMinutes: 10},
-		Budgets:      Budgets{Mode: "warn", Minutes: 120, Commands: 200, ChangedFiles: 40, ChangedLines: 1500},
-		Approval:     Approval{Granularity: "feature", Channels: []string{"tty"}, ExpiryHours: 72, RequireHumanTest: true, PhaseGate: "human"},
+		Docs: Docs{Globs: []string{"docs/**", "README.md", "CHANGELOG.md"}, Required: []string{"README.md"}, Coupling: []Coupling{},
+			NotNeeded: "Docs-Not-Needed", Changelog: DocsChangelog{File: "CHANGELOG.md", Types: []string{}}, StaleKey: "last_reviewed"},
+		Checks: Checks{
+			Files: CheckFiles{MaxKB: 1024, Forbidden: []string{".env", ".env.local", ".env.*.local", "*.pem", "*.key", "*.p12", "*.pfx",
+				"id_rsa", "id_ecdsa", "id_ed25519", "*.kdbx", "*.keystore", "*.jks"}},
+			Text:      CheckText{Rules: []string{"line-endings", "bom", "trailing-space", "final-newline", "mixed-indent"}},
+			Workflows: CheckWorkflows{PinActions: true},
+			Ignore:    []string{"vendor/**", "node_modules/**", "**/testdata/**", "**/*.min.js", "**/*.min.css"},
+		},
+		DoD:      DoD{Placeholders: []string{`TODO\(stub\)`, "not implemented", "FIXME"}, ForbidNewSkips: true},
+		Env:      Env{Tools: []Tool{}},
+		Limits:   Limits{TaskAttempts: 3, ReviewRounds: 3, SameFailureRepeats: 3, LockWaitSeconds: 30, LeaseMinutes: 30, CheckpointMinutes: 10, StopRounds: 3},
+		Budgets:  Budgets{Mode: "warn", Minutes: 120, Commands: 200, ChangedFiles: 40, ChangedLines: 1500},
+		Approval: Approval{Granularity: "feature", Channels: []string{"tty"}, ExpiryHours: 72, RequireHumanTest: true, PhaseGate: "human"},
 		Review: Review{RequiredLenses: []string{"spec", "tests", "quality", "regression", "git", "docs"},
 			SecurityGlobs: []string{"**/auth/**", "**/crypto/**", "**/*secret*", "**/*token*"}, ModelDiversity: "warn"},
 		Planning: Planning{MinCompleteness: 85, TaskHorizonPhases: 2, ElaborationApproval: "auto", RequirementStyle: "rfc2119"},
 		Scope:    Scope{Enforcement: "warn"},
-		Evidence: Evidence{Phase: PhaseEvidence{Levels: []string{}, Environments: []string{}}},
-		Deps:     Deps{Preapproved: []string{}, Licences: []string{"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "MPL-2.0"}},
-		Guard:    Guard{UnknownCommand: "allow", Network: "ask", ProtectedPaths: []string{}},
+		Evidence: Evidence{Phase: PhaseEvidence{Levels: []string{}, Environments: []string{}}, TraceNotes: true},
+		Deps: Deps{Preapproved: []string{}, LookalikeProtect: []string{}, LookalikeIgnore: []string{}, Licences: []string{"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "MPL-2.0"},
+			Advisories: []string{}, MinReleaseDays: 7, VEX: []VEX{}},
+		Guard:    Guard{UnknownCommand: "allow", Network: "ask", ProtectedPaths: []string{}, Packs: []string{}},
 		Memory:   Memory{Budgets: MemoryBudgets{FileLines: 150, EntryChars: 600, IndexLines: 80}, ContextBudgetLines: 400},
 		Privacy:  Privacy{AgentsMD: "auto"},
 		Adapters: Adapters{Installed: []string{}},
@@ -396,6 +533,26 @@ func oneOf(name, value string, allowed ...string) error {
 	return core.M("AR-E0201", "{problem}", fmt.Sprintf("%s is %q", name, value), "{where}", "allowed values: "+strings.Join(allowed, ", "))
 }
 
+// identitiesValid checks git.commit.identity.allowed: "Name <email>", "email" or "*@domain".
+func identitiesValid(ids []string) error {
+	for _, id := range ids {
+		email := id
+		if lt := strings.IndexByte(id, '<'); lt >= 0 {
+			if !strings.HasSuffix(id, ">") || strings.TrimSpace(id[:lt]) == "" {
+				email = ""
+			} else {
+				email = id[lt+1 : len(id)-1]
+			}
+		}
+		if at := strings.IndexByte(email, '@'); at <= 0 && !strings.HasPrefix(email, "*@") || strings.ContainsAny(email, " <>") ||
+			strings.Count(email, "@") != 1 || strings.HasSuffix(email, "@") {
+			return core.M("AR-E0201", "{problem}", "git.commit.identity.allowed has "+strconv.Quote(id), "{where}",
+				"write each entry as 'Name <email>', 'email' or '*@domain'")
+		}
+	}
+	return nil
+}
+
 func positive(name string, v int) error {
 	if v <= 0 {
 		return core.M("AR-E0201", "{problem}", fmt.Sprintf("%s is %d", name, v), "{where}", "the value must be a positive whole number")
@@ -411,6 +568,8 @@ func (c Config) Validate() error {
 	checks := []error{
 		oneOf("profile", c.Profile, Profiles...),
 		oneOf("git.commit.style", c.Git.Commit.Style, "conventional", "regex"),
+		oneOf("git.commit.signing", c.Git.Commit.Signing, "off", "any", "ssh", "gpg"),
+		identitiesValid(c.Git.Commit.Identity.Allowed),
 		oneOf("git.push", c.Git.Push, "auto", "manual", "never"),
 		oneOf("git.merge.mode", c.Git.Merge.Mode, "local", "pr"),
 		triggersValid(c.Triggers),
@@ -434,6 +593,7 @@ func (c Config) Validate() error {
 		positive("limits.lock_wait_seconds", c.Limits.LockWaitSeconds),
 		positive("limits.lease_minutes", c.Limits.LeaseMinutes),
 		positive("limits.checkpoint_minutes", c.Limits.CheckpointMinutes),
+		positive("limits.stop_rounds", c.Limits.StopRounds),
 		positive("approval.expiry_hours", c.Approval.ExpiryHours),
 		positive("memory.context_budget_lines", c.Memory.ContextBudgetLines),
 	}
@@ -448,6 +608,11 @@ func (c Config) Validate() error {
 		}
 		if ch == "auto" && c.Profile != "sandbox" {
 			return core.M("AR-E0201", "{problem}", "approval.channels contains auto", "{where}", "automatic approval is allowed only with profile: sandbox")
+		}
+	}
+	for _, p := range c.Guard.Packs {
+		if err := oneOf("guard.packs", p, "cloud", "containers", "database"); err != nil {
+			return err
 		}
 	}
 	for _, l := range c.Evidence.Phase.Levels {
@@ -470,6 +635,59 @@ func (c Config) Validate() error {
 		}
 		if _, err := regexp.Compile(re); err != nil {
 			return core.M("AR-E0201", "{problem}", name+" is not a valid regular expression", "{where}", err.Error())
+		}
+	}
+	if c.Git.Commit.Atomic.MaxFiles < 0 || c.Git.Commit.Atomic.MaxLines < 0 {
+		return core.M("AR-E0201", "{problem}", "git.commit.atomic has a negative limit", "{where}", "give a number, or 0 for no limit")
+	}
+	if c.Docs.StaleDays < 0 {
+		return core.M("AR-E0201", "{problem}", "docs.stale_days is negative", "{where}", "give a number of days, or 0 to check no review dates")
+	}
+	for i, cp := range c.Docs.Coupling {
+		if len(cp.When) == 0 || len(cp.Need) == 0 {
+			return core.M("AR-E0201", "{problem}", fmt.Sprintf("docs.coupling[%d] needs both when and need", i), "{where}", "e.g. {when: [\"src/api/**\"], need: [\"docs/api.md\"]}")
+		}
+	}
+	for i, x := range c.Checks.Exceptions {
+		where := fmt.Sprintf("checks.exceptions[%d]", i)
+		if err := oneOf(where+".check", x.Check, CheckGates...); err != nil {
+			return err
+		}
+		if _, err := time.Parse("2006-01-02", x.Until); err != nil {
+			return core.M("AR-E0201", "{problem}", where+".until is not a date", "{where}", "write the last day it applies as YYYY-MM-DD")
+		}
+		if len(x.Paths) == 0 || strings.TrimSpace(x.Reason) == "" {
+			return core.M("AR-E0201", "{problem}", where+" needs paths and a reason", "{where}", "name the files it excuses and say why")
+		}
+	}
+	if c.Deps.MinReleaseDays < 0 {
+		return core.M("AR-E0201", "{problem}", "deps.min_release_days is negative", "{where}", "give a number of days, or 0 to check nothing")
+	}
+	for _, a := range c.Deps.Advisories {
+		if strings.TrimSpace(a) == "" {
+			return core.M("AR-E0201", "{problem}", "deps.advisories has an empty entry", "{where}", "name a folder of OSV records or an OSV all.zip file")
+		}
+	}
+	for i, x := range c.Deps.VEX {
+		where := fmt.Sprintf("deps.vex[%d]", i)
+		if err := oneOf(where+".status", x.Status, VEXStatuses...); err != nil {
+			return err
+		}
+		if strings.TrimSpace(x.ID) == "" || strings.TrimSpace(x.Reason) == "" {
+			return core.M("AR-E0201", "{problem}", where+" needs an id and a reason", "{where}", "name the advisory (e.g. GHSA-…) and say why it does not affect the project")
+		}
+	}
+	for _, n := range c.Checks.PreCommit {
+		if err := oneOf("checks.pre_commit", "builtin:"+strings.TrimPrefix(n, "builtin:"), CheckGates...); err != nil {
+			return err
+		}
+	}
+	if c.Checks.Files.MaxKB < 0 {
+		return core.M("AR-E0201", "{problem}", "checks.files.max_kb is negative", "{where}", "give a size in KB, or 0 to skip the size check")
+	}
+	for _, r := range c.Checks.Text.Rules {
+		if err := oneOf("checks.text.rules", r, TextRules...); err != nil {
+			return err
 		}
 	}
 	for _, p := range c.DoD.Placeholders {
@@ -508,8 +726,21 @@ func (c Config) Validate() error {
 		if g.Timeout < 0 {
 			return core.M("AR-E0201", "{problem}", where+".timeout_seconds is negative", "{where}", "use a positive number of seconds")
 		}
+		for _, p := range g.Paths {
+			if strings.TrimSpace(p) == "" {
+				return core.M("AR-E0201", "{problem}", where+".paths has an empty glob", "{where}", "give globs such as \"src/**\", or leave paths out to always run the gate")
+			}
+		}
+		for _, p := range g.Inputs {
+			if strings.TrimSpace(p) == "" {
+				return core.M("AR-E0201", "{problem}", where+".inputs has an empty glob", "{where}", "give globs such as \"src/**\", or leave inputs out to always run the gate")
+			}
+		}
+		if len(g.Inputs) > 0 && g.Isolated {
+			return core.M("AR-E0201", "{problem}", where+" has inputs and isolated", "{where}", "an isolated gate runs on a fresh checkout every time; remove inputs or isolated")
+		}
 	}
-	for prof, list := range map[string][]string{"task": c.GateProfiles.Task, "feature": c.GateProfiles.Feature, "merge": c.GateProfiles.Merge, "phase": c.GateProfiles.Phase} {
+	for prof, list := range map[string][]string{"task": c.GateProfiles.Task, "feature": c.GateProfiles.Feature, "merge": c.GateProfiles.Merge, "phase": c.GateProfiles.Phase, "stop": c.GateProfiles.Stop, "release": c.GateProfiles.Release} {
 		for _, id := range list {
 			if !ids[id] {
 				return core.M("AR-E0201", "{problem}", "gate_profiles."+prof+" names the unknown gate "+id, "{where}", "every id in gate_profiles must be the id of an entry in gates")
@@ -547,6 +778,8 @@ func (c Config) ProfileGates(name string) ([]string, bool) {
 		return c.GateProfiles.Merge, true
 	case "phase":
 		return c.GateProfiles.Phase, true
+	case "release":
+		return c.GateProfiles.Release, true
 	}
 	return nil, false
 }

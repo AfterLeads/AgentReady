@@ -73,6 +73,15 @@ func TestAR_AC_11131_HookProtocol(t *testing.T) {
 			var out bytes.Buffer
 			fmt.Fprintf(&out, "== event\n%s\n", norm)
 			outputs := map[string]Output{"context": {Context: "AgentReady: orientation"}}
+			switch event {
+			case Stop:
+				outputs["feedback"] = Output{Feedback: "AgentReady: these checks fail at the end of your turn.\n- unit: exit code 1"}
+			case ConfigChange:
+				outputs["deny"] = Output{Decision: &guard.Decision{Decision: guard.Deny, Rule: "GR-ADAPTER-01", Reason: "the change removes the hooks",
+					Alternative: "agentready adapter update claude-code"}}
+			case InstructionsLoaded:
+				outputs["warning"] = Output{Warning: "AgentReady: .claude/rules/agentready.md no longer holds the instructions"}
+			}
 			if event == PreTool {
 				outputs = map[string]Output{}
 				for k, d := range decisions {
@@ -171,7 +180,7 @@ func TestShellCommandForms(t *testing.T) {
 }
 
 func TestToolsAndEvents(t *testing.T) {
-	if got := strings.Join(Tools(), ","); got != "claude-code,codex,cursor,json" {
+	if got := strings.Join(Tools(), ","); got != "claude-code,cline,codex,copilot,cursor,gemini,json,opencode" {
 		t.Errorf("tools = %s", got)
 	}
 	for _, e := range Events {

@@ -14,6 +14,10 @@ func init() {
 	register("claude-code", claudeCode{})
 	register("cursor", cursor{})
 	register("codex", codex{})
+	register("opencode", openCode{})
+	register("gemini", gemini{})
+	register("copilot", copilot{})
+	register("cline", cline{})
 }
 
 // jsonTool speaks the normalised form itself: the payload is an Event and the answer is
@@ -55,8 +59,14 @@ type jsonAnswer struct {
 
 func (jsonTool) Render(ev *Event, out Output) Reply {
 	a := jsonAnswer{Context: out.Context}
-	if d := out.Decision; d != nil && ev.Event == PreTool {
+	if d := out.Decision; d != nil && (ev.Event == PreTool || ev.Event == ConfigChange) {
 		a.Decision, a.Rule, a.Reason, a.Alternative = d.Decision, d.Rule, d.Reason, d.Alternative
+	}
+	if ev.Event == Stop && out.Feedback != "" {
+		a.Decision, a.Reason = Feedback, out.Feedback
+	}
+	if out.Warning != "" {
+		a.Context = strings.TrimSpace(a.Context + "\n" + out.Warning)
 	}
 	if a == (jsonAnswer{}) {
 		return Reply{}
@@ -72,12 +82,17 @@ func (t jsonTool) Fail(event, reason string) Reply {
 	return Reply{Stdout: mustJSON(jsonAnswer{Decision: d.Decision, Rule: d.Rule, Reason: d.Reason, Alternative: d.Alternative}), Stderr: Text(d), Exit: 2}
 }
 
+// Feedback is the decision a normalised answer gives a stop event whose gates failed: the agent carries on with the
+// reason as its next instruction.
+const Feedback = "feedback"
+
 // claudeCode translates Claude Code's hooks (PreToolUse, UserPromptSubmit, SessionStart, PostToolUse, Stop,
-// PreCompact, SessionEnd), checked against its hooks reference in December 2026.
+// PreCompact, SessionEnd, ConfigChange, InstructionsLoaded), checked against its hooks reference in December 2026.
 type claudeCode struct{}
 
 var claudeNative = map[string]string{PreTool: "PreToolUse", UserPrompt: "UserPromptSubmit", SessionStart: "SessionStart",
-	PostTool: "PostToolUse", Stop: "Stop", PreCompact: "PreCompact", SessionEnd: "SessionEnd"}
+	PostTool: "PostToolUse", Stop: "Stop", PreCompact: "PreCompact", SessionEnd: "SessionEnd",
+	ConfigChange: "ConfigChange", InstructionsLoaded: "InstructionsLoaded"}
 
 func (claudeCode) Parse(event string, payload []byte) (*Event, error) {
 	// Claude Code states the agent in every payload of a subagent; the main agent has no agent_type.
@@ -87,6 +102,11 @@ func (claudeCode) Parse(event string, payload []byte) (*Event, error) {
 // parseClaudeLike reads the Claude Code payload shape, which Codex CLI shares: hook_event_name, session_id, cwd,
 // tool_name and tool_input. attested says whether the tool names the agent in every payload.
 func parseClaudeLike(tool, event string, payload []byte, call func(string, map[string]any) guard.Call, attested bool) (*Event, error) {
+	return parseHookPayload(tool, event, payload, claudeNative, call, attested)
+}
+
+// parseHookPayload reads the Claude Code payload shape with a tool's own event names (natives).
+func parseHookPayload(tool, event string, payload []byte, natives map[string]string, call func(string, map[string]any) guard.Call, attested bool) (*Event, error) {
 	if err := checkEvent(event); err != nil {
 		return nil, err
 	}
@@ -96,8 +116,8 @@ func parseClaudeLike(tool, event string, payload []byte, call func(string, map[s
 	}
 	ev := &Event{Tool: tool, Event: event, Native: str(m, "hook_event_name"), Session: str(m, "session_id"),
 		Agent: guard.Agent{ID: str(m, "agent_id"), Type: str(m, "agent_type")}, Cwd: str(m, "cwd"), Source: str(m, "source")}
-	if ev.Native != "" && ev.Native != claudeNative[event] {
-		return nil, fmt.Errorf("the payload is a %s event, not %s", ev.Native, claudeNative[event])
+	if ev.Native != "" && ev.Native != natives[event] {
+		return nil, fmt.Errorf("the payload is a %s event, not %s", ev.Native, natives[event])
 	}
 	switch event {
 	case UserPrompt:
@@ -124,6 +144,10 @@ func parseClaudeLike(tool, event string, payload []byte, call func(string, map[s
 		}
 	case Stop, SessionEnd:
 		ev.Usage = usageOf(m)
+	case ConfigChange:
+		ev.File = str(m, "file_path")
+	case InstructionsLoaded:
+		ev.File, ev.Source = str(m, "file_path"), str(m, "load_reason")
 	}
 	return ev, nil
 }
@@ -187,6 +211,22 @@ func (claudeCode) Render(ev *Event, out Output) Reply {
 		}
 	case UserPrompt, SessionStart:
 		s.AdditionalContext = out.Context
+	case Stop:
+		// "block" keeps the agent working, with the reason as what to do next.
+		if out.Feedback == "" {
+			return Reply{}
+		}
+		return Reply{Stdout: mustJSON(map[string]any{"decision": "block", "reason": out.Feedback})}
+	case ConfigChange:
+		if d := out.Decision; d != nil && d.Decision == guard.Deny {
+			return Reply{Stdout: mustJSON(map[string]any{"decision": "block", "reason": Text(d), "systemMessage": Text(d)})}
+		}
+		return Reply{}
+	case InstructionsLoaded:
+		if out.Warning == "" {
+			return Reply{}
+		}
+		return Reply{Stdout: mustJSON(map[string]any{"systemMessage": out.Warning})}
 	default:
 		// PostToolUse, Stop, PreCompact and SessionEnd take no context here; the orientation comes back with the
 		// SessionStart that follows a compaction (source "compact").
@@ -236,6 +276,9 @@ func (cursor) Parse(event string, payload []byte) (*Event, error) {
 			ev.Cwd, _ = roots[0].(string)
 		}
 	}
+	if len(cursorEvents[event]) == 0 {
+		return nil, fmt.Errorf("the %s event has no Cursor hook", event)
+	}
 	native := ev.Native
 	if native == "" {
 		native = cursorEvents[event][0]
@@ -256,7 +299,8 @@ func (cursor) Parse(event string, payload []byte) (*Event, error) {
 	case "afterFileEdit":
 		ev.Call = &guard.Call{Kind: guard.KindPatch, Name: "Edit", Paths: nonEmpty(str(m, "file_path"))}
 	case "beforeMCPExecution", "afterMCPExecution":
-		ev.Call = &guard.Call{Kind: guard.KindOther, Name: "MCP:" + str(m, "tool_name")}
+		// Cursor names the server by how it starts: its URL or its command.
+		ev.Call = &guard.Call{Kind: guard.KindOther, Name: "MCP:" + str(m, "tool_name"), Command: firstStr(m, "url", "command")}
 	case "preToolUse", "postToolUse":
 		c := cursorTool(str(m, "tool_name"), sub(m, "tool_input"))
 		ev.Call = &c
@@ -334,6 +378,11 @@ func (cursor) Render(ev *Event, out Output) Reply {
 			return Reply{Stdout: []byte("{}\n")}
 		}
 		return Reply{Stdout: mustJSON(map[string]any{"additional_context": out.Context})}
+	case Stop:
+		// A follow-up message starts the agent's next turn.
+		if out.Feedback != "" {
+			return Reply{Stdout: mustJSON(map[string]any{"followup_message": out.Feedback})}
+		}
 	}
 	return Reply{Stdout: []byte("{}\n")}
 }

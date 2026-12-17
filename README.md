@@ -65,21 +65,24 @@ again is safe: it finishes an interrupted setup, and says "No changes" when ever
 | [docs/planning.md](docs/planning.md) | Writing requirements, specifications and plans; what makes work ready |
 | [docs/existing-projects.md](docs/existing-projects.md) | Existing projects: `detect` and its signature catalog, the history analysis, the inventory and rebuild reasons, adopting an existing plan |
 | [docs/specification.md](docs/specification.md) | Specification quality: the completeness score, requirement syntax (RFC 2119 or EARS), the glossary, consistency and contradiction candidates |
-| [docs/execution.md](docs/execution.md) | Plan revisions and drift, starting features and tasks, checkpoints, recorded runs |
+| [docs/execution.md](docs/execution.md) | Plan revisions and drift, starting features and tasks, checkpoints and restoring them, trace notes, recorded runs |
 | [docs/verification.md](docs/verification.md) | Gates, test and coverage reports, last known good, flaky gates, tool pins |
 | [docs/completion.md](docs/completion.md) | Finishing a task: the Definition of Done, evidence, blocks, budgets, escalation, feature status, the progress view and the English and Arabic progress page (`report view`) |
 | [docs/review.md](docs/review.md) | Independent review: rounds, required lenses, the role token, findings, verdicts, plan reviews, the review record |
 | [docs/approval.md](docs/approval.md) | Human approval: the card, the human channel, the key and seal, invalidation, plan approvals, escalation decisions |
 | [docs/requests.md](docs/requests.md) | Requests for deletions and commands, the approved policy and its weakening, the emergency stop |
 | [docs/hooks.md](docs/hooks.md) | The git hooks: what each refuses, tokens and protection bases, chaining and hook managers, secrets |
-| [docs/merge.md](docs/merge.md) | Merging a feature with a merge commit, keeping a feature current, pushing, the merge settings |
-| [docs/phases.md](docs/phases.md) | Closing a phase: the Definition of Done from evidence, exit criteria, the human gate, the phase tag |
+| [docs/merge.md](docs/merge.md) | Merging a feature with a merge commit, previews and overlaps, evidence notes and `evidence verify`, GitHub branch protection and rulesets, `remote check`, `ci init` |
+| [docs/phases.md](docs/phases.md) | Closing a phase: the Definition of Done from evidence, exit criteria, the human gate, the phase tag, release tags and release gates |
 | [docs/vault.md](docs/vault.md) | The vault's history and tagged states, `report progress`, backup and transfer with `vault export\|import`, `doctor --fix`, `uninstall` |
 | [docs/memory.md](docs/memory.md) | The universal memory: files, the entry format, provenance and confidence, `memory add\|list\|lint\|stats\|seed`, the inbox and superseding, `memory search` and `context` |
 | [docs/kit.md](docs/kit.md) | The five skills and three agent roles, `kit lint` and `kit export`, changing a skill |
+| [docs/dependencies.md](docs/dependencies.md) | Checking the locked packages: look-alike names, and known vulnerabilities and malicious packages from a local copy of OSV |
+| [docs/import.md](docs/import.md) | Bringing a RepoWill project's rules over to config.yaml |
+| [docs/checks.md](docs/checks.md) | The built-in repository checks: forbidden and large files, conflict markers, portable names, text hygiene, GitHub Actions security, documentation that must change with the code, the OpenSSF Baseline report |
 | [docs/guard.md](docs/guard.md) | How the guard judges an agent's tool call: the rule table, roles, paths, failing closed |
-| [docs/adapters.md](docs/adapters.md) | Agent adapters: what they write, the marker blocks and backups, the hook protocol, `adapter status` and its protection matrix |
-| [docs/recovery.md](docs/recovery.md) | Ending a session and the handoff, `memory/ACTIVE.md`, `resume`, the consistency check, integrity escalations |
+| [docs/adapters.md](docs/adapters.md) | Agent adapters: what they write, the marker blocks and backups, the hook protocol, `adapter status` and its protection matrix, MCP pins and `mcp serve` |
+| [docs/recovery.md](docs/recovery.md) | Ending a session and the handoff, `memory/ACTIVE.md`, `resume`, the consistency check, integrity escalations, `undo`, `explain` and messages in Arabic |
 | [docs/architecture.md](docs/architecture.md) | How AgentReady is built and why |
 | [docs/limits.md](docs/limits.md) | What AgentReady can and cannot prevent |
 | [docs/reference/commands.md](docs/reference/commands.md) | Every command (generated) |

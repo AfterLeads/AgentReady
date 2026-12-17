@@ -1,0 +1,920 @@
+AR-E0001
+ W أمر غير معروف {cmd}
+ Y {cmd} ليس من أوامر agentready
+ D شغّل 'agentready help' لعرض الأوامر
+AR-E0002
+ W الوسيط {arg} مفقود
+ Y الأمر {cmd} يحتاج إلى {arg}
+ D شغّل 'agentready {cmd} --help' لترى مثالًا
+AR-E0003
+ W خيار غير صالح: {flag}
+ Y {reason}
+ D شغّل 'agentready {cmd} --help' لعرض الخيارات
+AR-E0004
+ W وسيط غير متوقع {arg}
+ Y الأمر {cmd} لا يقبل وسائط أخرى
+ D شغّل 'agentready {cmd} --help'
+AR-E0005
+ W قيمة غير صالحة {value} لـ {name}
+ Y {reason}
+ D استخدم إحدى القيم: {allowed}
+AR-E0006
+ W لم يُعثر على {id}
+ Y لا يوجد في الخزنة عنصر أو سجل بهذا المعرّف
+ D شغّل 'agentready status' أو 'agentready plan show' لترى المعرّفات المستخدمة
+AR-E0101
+ W لم يُعثر على خزنة
+ Y لم يُعثر على مجلد {vault} لـ {path}
+ D شغّل 'agentready init' في مجلد المشروع، أو مرّر --vault <path>
+AR-E0102
+ W الخزنة ناقصة: {missing} مفقود
+ Y بنية الخزنة تالفة أو أنشأها أمر انقطع قبل أن ينتهي
+ D شغّل 'agentready init' مرة أخرى (يكمل من حيث توقف) أو 'agentready doctor'
+AR-E0103
+ W إصدار الخزنة {found} أحدث مما يدعمه هذا المحرك ({supported})
+ Y كتب هذه الخزنة إصدار أحدث من AgentReady
+ D ثبّت إصدار AgentReady الأحدث
+AR-E0104
+ W إصدار الخزنة {found} يحتاج إلى ترحيل إلى {supported}
+ Y كتب هذه الخزنة إصدار أقدم من AgentReady
+ D شغّل 'agentready migrate'
+AR-E0105
+ W الخزنة مقفلة من قِبل {holder}
+ Y أمر آخر يغيّر الخزنة ولم ينتهِ خلال {seconds} ثانية
+ D انتظر حتى ينتهي ثم شغّل الأمر مرة أخرى؛ يعرض 'agentready doctor' القفل
+AR-E0106
+ W تعذّرت الكتابة في {path}
+ Y {reason}
+ D تحقّق من صلاحيات المجلد ومن المساحة الحرة على القرص
+AR-E0107
+ W العمل متوقف: {reason}
+ Y أوقف {by} العمل إيقافًا طارئًا في {at}
+ D يمكن لشخص أن يرفع الإيقاف بالأمر 'agentready stop --clear' في الطرفية الخاصة به
+AR-E0111
+ W {rev} ليست حالة من حالات الخزنة
+ Y لا يحتوي مستودع الخزنة على وسم أو إيداع بهذا الاسم
+ D اعرض الحالات الموسومة بالأمر 'agentready vault log --tags'
+AR-E0112
+ W الحزمة وهذه الخزنة افترقتا منذ {base}
+ Y كلٌّ منهما يحمل عملًا ليس في الأخرى، ودمج سجلّي عمل يكسر السلسلة
+ D لم يتغير شيء؛ احتفظ بالخزنة التي لديك، أو استورد الحزمة في نسخة جديدة من المشروع
+AR-E0113
+ W الحزمة تستخدم معرّفات تستخدمها هذه الخزنة لعمل آخر: {ids}
+ Y الحزمة من خزنة أخرى، أو تغيّرت الاثنتان بعد أن افترقتا
+ D لم يتغير شيء؛ احتفظ بالخزنة التي لديك، أو استورد الحزمة في نسخة جديدة من المشروع
+AR-E0114
+ W {file} ليست حزمة خزنة صالحة للاستخدام
+ Y {reason}
+ D صدّرها مرة أخرى بالأمر 'agentready vault export <file>'
+AR-E0115
+ W رُفض {cmd}: {cause}
+ Y {why}
+ D {do}
+AR-E0116
+ W لم تُنقل الخزنة
+ Y لم يُكتب مسار الخزنة كما هو تمامًا
+ D لم يتغير شيء؛ شغّل 'agentready uninstall --purge' مرة أخرى واكتب المسار الذي يعرضه
+AR-E0117
+ W في الخزنة تغييرات ليست في مستودعها: {paths}
+ Y انقطع أمر قبل أن يودع تغييراته
+ D شغّل 'agentready doctor --fix' ثم استورد مرة أخرى
+AR-E0118
+ W {path} موجود من قبل
+ Y التصدير لا يكتب فوق ملف موجود أبدًا
+ D اختر اسم ملف آخر أو انقل الملف القديم
+AR-E0119
+ W {path} غير موجود
+ Y لا يوجد ملف في هذا المسار
+ D تحقّق من مسار الحزمة
+AR-E0120
+ W لا يملك هذا المحرك ترحيلًا من صيغة الخزنة {from} إلى {to}
+ Y كتب الخزنة إصدار من AgentReady لا يستطيع هذا المحرك ترقية صيغته
+ D ثبّت إصدار AgentReady المطابق للخزنة، أو إصدارًا يذكر هذا الترحيل في سجل تغييراته
+AR-E0121
+ W فشل الترحيل من الصيغة {from} ({name}): {reason}
+ Y تعذّر إكمال خطوة من الترقية؛ الخزنة كما كانت قبل الترحيل محفوظة
+ D استعدها بالأمر: git -C .agentready checkout {backup} -- . وأبلغ عن المشكلة
+AR-E0122
+ W تعذّرت قراءة {path}: {reason}
+ Y يقرأ AgentReady إعدادات MCP لأدوات الوكلاء في المشروع ليعرض خوادمها
+ D أصلح الملف أو انقله، ثم شغّل الأمر مرة أخرى
+AR-E0201
+ W config.yaml غير صالح: {problem}
+ Y {where}
+ D أصلح الملف؛ يعرض 'agentready config explain' كل مفتاح وقيمته الافتراضية
+AR-E0202
+ W مفتاح إعداد غير معروف {key}{at}
+ Y لا يقبل config.yaml إلا المفاتيح الموثّقة
+ D احذف المفتاح أو صحّحه؛ يسردها 'agentready config explain'
+AR-E0301
+ W لم يُعثر على git
+ Y يحتاج AgentReady إلى git {min} أو أحدث في مسار البحث
+ D ثبّت git ثم شغّل الأمر مرة أخرى
+AR-E0302
+ W git {found} قديم جدًا
+ Y يحتاج AgentReady إلى git {min} أو أحدث
+ D حدّث git
+AR-E0303
+ W هذا المجلد ليس داخل مستودع git
+ Y يحتاج الأمر إلى مستودع git
+ D شغّله داخل مشروعك، أو شغّل 'agentready init' لإنشاء مستودع
+AR-E0304
+ W فشل git: {cmd}
+ Y {reason}
+ D أصلح مشكلة git المذكورة أعلاه ثم شغّل الأمر مرة أخرى
+AR-E0305
+ W لا توجد هوية في git للإيداع الأول
+ Y الإيداع الأول لمشروع جديد يستخدم هوية git الخاصة بك
+ D شغّل: git config --global user.name "Your Name" و git config --global user.email you@example.com
+AR-E0306
+ W في المجلد ملفات لكن لا يوجد إيداع بعد
+ Y لا يودع AgentReady ملفاتك أنت أبدًا
+ D أنشئ الإيداع الأول بنفسك (git add -A && git commit -m "initial commit")، ثم شغّل 'agentready init' مرة أخرى
+AR-E0307
+ W يبدو المشروع {detected} وليس {asked}
+ Y الخيار --mode يؤكد النمط المتوقع، والاكتشاف يخالفه
+ D شغّل 'agentready init' بدون --mode، أو مع --mode {detected}
+AR-E0308
+ W تعذّر تحديد فرع لحمايته
+ Y الرأس منفصل ولا يوجد أيٌّ من الفروع المعتادة
+ D انتقل إلى الفرع المراد حمايته (مثلًا: git switch main) ثم شغّل الأمر مرة أخرى
+AR-E0309
+ W في شجرة العمل تغييرات غير مودعة
+ Y {reason}
+ D أودعها أو خبّئها أولًا (يعرضها git status)
+AR-E0401
+ W يحتاج هذا الأمر إلى شخص في طرفية تفاعلية
+ Y {cmd} قرار بشري؛ لا يستطيع الوكلاء والسكربتات اتخاذه
+ D اطلب من الشخص أن يشغّل في الطرفية الخاصة به: agentready {cmd}
+AR-E0402
+ W أُلغي
+ Y رمز التأكيد غير مطابق
+ D شغّل الأمر مرة أخرى واكتب الرمز المعروض
+AR-E0403
+ W رمز التأكيد غير مطابق
+ Y الرمز المكتوب يختلف عن الرمز المعروض، فلم يُسجَّل شيء
+ D شغّل الأمر مرة أخرى في الطرفية الخاصة بك واكتب الرمز الذي يعرضه
+AR-E0501
+ W لشجرة العمل هذه جلسة حية من قبل {holder}
+ Y تعمل جلسة واحدة في شجرة عمل واحدة في كل مرة ({tool}، بدأت في {started})
+ D تابع تلك الجلسة بالخيار --session {holder}، أو أنهِها بالأمر 'agentready session end --session {holder}'
+AR-E0502
+ W لم يُعثر على الجلسة {id}
+ Y لم تبدأ في هذه الخزنة أي جلسة بهذا المعرّف
+ D شغّل 'agentready session list'
+AR-E0503
+ W لا يجوز لـ {role} تشغيل {cmd}
+ Y دور الجلسة يحدد الأوامر التي يجوز لها تشغيلها (C-06)
+ D {do}
+AR-E0504
+ W لا توجد جلسة مستخدمة
+ Y يسجّل {cmd} من قام بالعمل، فيحتاج إلى جلسة
+ D ابدأ جلسة بالأمر 'agentready session start --tool <tool> --model <model> --role implementer' أو مرّر --session <id>
+AR-E0505
+ W انتهت الجلسة {id}
+ Y لا تستطيع جلسة منتهية تسجيل مزيد من العمل
+ D ابدأ جلسة جديدة بالأمر 'agentready session start'
+AR-E0510
+ W العمل غير متوقف
+ Y لا يوجد إيقاف طارئ لرفعه
+ D لا شيء لفعله
+AR-E0601
+ W وجد doctor {n}
+ Y انظر الأسطر الموسومة FAIL أعلاه
+ D نفّذ ما يقوله كل سطر فاشل، أو شغّل 'agentready doctor --fix' لما يمكن إصلاحه
+AR-E0610
+ W لا يمكن أن يحتوي {file} على مدخلات ذاكرة
+ Y {why}
+ D سمِّ ملفًا قياسيًا مثل CONVENTIONS.md، أو components/<name>.md
+AR-E0611
+ W طول المدخل {n} حرفًا، والحد {max}
+ Y تبقى الذاكرة قصيرة كي يقرأها الوكلاء كاملة (memory.budgets.entry_chars)
+ D أبقِ الحقيقة الأساسية في المدخل واربط التفاصيل: سجل قرار أو ملف مكوّن أو مستند
+AR-E0612
+ W يحتوي المدخل على ما يبدو سرًّا (القاعدة {rule})
+ Y لا تُحفظ الأسرار في الذاكرة أبدًا؛ فالخزنة تنتقل مع المشروع
+ D احذف القيمة واذكر مكان حفظها بدلًا منها، مثل مفتاح مدير الأسرار
+AR-E0613
+ W في الذاكرة {n} مشكلة
+ Y المشكلات مسرودة أعلاه مع ملفها وسطرها
+ D أصلح كل مدخل (الصيغة والمصدر ودرجة الثقة) واذكر كل ملف في memory/INDEX.md
+AR-E0614
+ W الوسم {tag} ليس في مفردات الذاكرة
+ Y المفردات هي قائمة tags: في memory/INDEX.md: {tags}
+ D استخدم وسمًا معروفًا، أو أضف الوسم الجديد إلى قائمة tags: في memory/INDEX.md أولًا
+AR-E0616
+ W {note} {how} من قبل
+ Y تُفرز الملاحظة مرة واحدة
+ D اعرض الملاحظات المفتوحة بالأمر 'agentready memory candidates'
+AR-E0617
+ W لم يُودع تغيير الخزنة: {n} أسرار محتملة ({findings})
+ Y لا تُودع الأسرار في الخزنة أبدًا لأنها تنتقل مع المشروع؛ والقيمة نفسها لا تُعرض أبدًا
+ D احذف القيمة من كل موضع مذكور، أو علِّم قيمة الاختبار بـ 'agentready:allow-secret <rule>' في سطرها، أو اطلب من شخص إضافة {path, rule, hash} إلى kit/overrides/secrets-allow.yaml؛ والأمر التالي يودع التغيير
+AR-E0618
+ W {n} أسرار محتملة في {scope}
+ Y النتائج مسرودة أعلاه مع قاعدتها وموضعها؛ والقيمة نفسها لا تُعرض أبدًا
+ D احذف كل قيمة (وبدّلها إن شوركت من قبل)، أو علِّم قيمة الاختبار بـ 'agentready:allow-secret <rule>'، أو اطلب من شخص إضافة {path, rule, hash} إلى kit/overrides/secrets-allow.yaml
+AR-E0701
+ W وجد lint {n}
+ Y لا يمكن تخطيط أو تتبّع عناصر تخالف المخطط أو مرجعًا أو صيغة الملف
+ D أصلح كل سطر موسوم error أعلاه ثم شغّل 'agentready lint' مرة أخرى
+AR-E0702
+ W لم يُعثر على {id}
+ Y لا يوجد في الخزنة {what} بهذا المعرّف أو الاسم البديل
+ D {do}
+AR-E0703
+ W {value} ليست {what} صالحة
+ Y المسموح: {allowed}
+ D مرّر إحدى القيم المسموحة
+AR-E0704
+ W {file} موجود من قبل
+ Y لا يُكتب فوق ملف عنصر أبدًا
+ D اختر عنوانًا آخر، أو عدّل الملف الموجود
+AR-E0705
+ W وجد فحص الخطة {n} مشكلة
+ Y لا يمكن اقتراح خطة فيها هذه المشكلات أو العمل عليها بأمان
+ D أصلح كل سطر موسوم error أعلاه؛ التحذيرات لا تمنع
+AR-E0706
+ W وجد التتبّع {n} ثغرة
+ Y يجب أن يصل كل متطلب إلى معايير وميزات ومهام وأدلة
+ D أغلق كل ثغرة مسرودة أعلاه، أو أوقف المتطلب مع ذكر السبب
+AR-E0707
+ W لا يمكن تغيير {file}
+ Y {reason}
+ D أصلح الملف يدويًا (يعرض agentready lint الموضع)، ثم شغّل الأمر مرة أخرى
+AR-E0708
+ W {id} في حالة {status} من قبل
+ Y {why}
+ D {do}
+AR-E0709
+ W {what} يحتاج إلى {need}
+ Y {why}
+ D {do}
+AR-E0710
+ W درجة اكتمال {plan} هي {score}، أقل من الحد الأدنى {min}
+ Y تخفض {n} عيوب الدرجة: معايير أو حقول مفقودة، وعبارات غامضة أو مركّبة، ومعايير لا يمكن الحكم فيها، وعناصر نائبة
+ D أصلح العيوب المسرودة أعلاه بدءًا بأسوأ عنصر (يعرض 'agentready spec score' كل عنصر)، ثم اقترح مرة أخرى
+AR-E0711
+ W وجد فحص المواصفة {n} أخطاء
+ Y لا يمكن اقتراح مواصفة فيها تعريفات متعارضة
+ D أصلح كل سطر موسوم error أعلاه ثم شغّل 'agentready spec check' مرة أخرى
+AR-E0712
+ W لا تعرّف الخزنة العنصر {ids}
+ Y يتتبّع تحليل الأثر معرّفات المتطلبات والمعايير والمواصفات والقرارات والميزات والمهام
+ D تحقّق من كتابة كل معرّف (يصلح الاسم البديل أيضًا)، ثم شغّل 'agentready impact' مرة أخرى
+AR-E0801
+ W {id} غير جاهز: {n} شروط غير متحققة
+ Y {conditions}
+ D حقّق كل شرط مسرود أعلاه، ثم شغّل '{cmd}' مرة أخرى؛ يعرض 'agentready next' ما هو جاهز
+AR-E0802
+ W {task} مؤجَّرة لـ {holder}
+ Y تعمل جلسة واحدة على المهمة في كل مرة؛ يسري الإيجار حتى {expires} ويتجدد بنشاط صاحبه
+ D اعمل على مهمة أخرى ('agentready next')، أو انتظر انتهاء الإيجار، أو أنهِ تلك الجلسة بالأمر 'agentready session end --session {holder}'
+AR-E0803
+ W تغيّر {n} ملفًا معتمدًا منذ المراجعة {rev} من {plan}
+ Y انحراف: {files}
+ D استعدها (يعرض 'agentready plan diff {plan}' التغييرات)، أو غيّر الخطة عبر طلب تغيير ('agentready pcr open --plan {plan} --reason …')
+AR-E0804
+ W في شجرة العمل تغييرات غير مودعة
+ Y يحتاج {cmd} إلى شجرة نظيفة: {files}
+ D أودع التغييرات أو خبّئها، ثم شغّل الأمر مرة أخرى
+AR-E0805
+ W {branch} ليس فرع ميزة صالحًا
+ Y {why}
+ D غيّر فرع {feature} ليطابق git.branch_pattern ({pattern})
+AR-E0806
+ W الفرع {branch} موجود من قبل
+ Y ينشئ feature start فرع الميزة من رأس قاعدته ولا يعيد استخدام فرع أبدًا
+ D أعد تسمية فرع الميزة، أو احذف الفرع القديم إن لم يكن فيه ما تحتاج إليه
+AR-E0807
+ W فشل جلب {base} من {remote}
+ Y {reason}
+ D تحقّق من الشبكة ومن المستودع البعيد، ثم شغّل الأمر مرة أخرى
+AR-E0808
+ W افترق {base} عن {remote}/{base}
+ Y المحرك لا يفعل بالقاعدة إلا التقديم السريع، ولا يدمجها ولا يعيد تأسيسها أبدًا
+ D وفّق بين {base} و {remote}/{base} يدويًا، ثم شغّل الأمر مرة أخرى
+AR-E0809
+ W {task} غير مؤجَّرة لهذه الجلسة
+ Y لا يسجّل خطوات المهمة إلا الجلسة التي تحمل الإيجار
+ D ابدأ المهمة بالأمر 'agentready task start {task}'
+AR-E0810
+ W الخطوة {step} تأتي قبل اكتمال {missing}
+ Y تكتمل الخطوات بالترتيب كي يبقى مؤشر الاستئناف موثوقًا
+ D أكمل {first} أولًا، أو مرّر --skip-reason "<why>" لتسجيل التخطي
+AR-E0811
+ W لا توجد في {task} خطوة {step}
+ Y خطواتها هي: {steps}
+ D مرّر إحدى الخطوات المسرودة
+AR-E0812
+ W لا يمكن نقل الخطة {plan} من {from} إلى {to}
+ Y المسموح من {from}: {allowed}
+ D {do}
+AR-E0813
+ W لا توجد للخطة {plan} مراجعة {rev}
+ Y تُنشأ المراجعات بالأمر 'agentready plan propose'
+ D شغّل 'agentready plan status {plan}' لسردها
+AR-E0814
+ W لم يتغير شيء منذ المراجعة {rev} من {plan}
+ Y المراجعة الجديدة تسجّل تغييرًا في عناصر الخطة
+ D غيّر العناصر أولًا، أو اعمل بالمراجعة {rev}
+AR-E0815
+ W لا يوجد أمر لتشغيله
+ Y يسجّل run الأمر المعطى بعد --
+ D مرّره بعد --، مثلًا 'agentready run -- go test ./...'
+AR-E0816
+ W لم يُعثر على {program}
+ Y تعذّر بدء الأمر
+ D تحقّق من اسم الأمر ومن PATH
+AR-E0817
+ W لا يمكن بدء {id}: {n} شروط غير متحققة
+ Y {conditions}
+ D حقّق كل شرط مسرود أعلاه، ثم شغّل 'agentready feature start {id}' مرة أخرى
+AR-E0818
+ W تحرّك {into} منذ إنشاء {branch}: رأسه {tip} ليس في {branch}
+ Y لا يُدمج فرع التكامل في {into} إلا إذا كان يحتويه، كي تكون الشجرة المدموجة هي الشجرة التي اجتازت ملف المرحلة
+ D ادمج {into} في {branch} عبر ميزة (أو ابدأ المرحلة من جديد)، وشغّل ملف المرحلة، ثم 'agentready phase close' مرة أخرى
+AR-E0819
+ W {tag} ليس اسم وسم إصدار
+ Y تطابق وسوم الإصدار git.tags.release ({pattern}) وقواعد git للمراجع
+ D مرّر اسمًا مثل v1.2.0، أو غيّر git.tags.release في config.yaml
+AR-E0820
+ W {gate} ليست بوابة مُعدّة
+ Y البوابات المُعدّة هي: {gates}
+ D مرّر إحداها، أو أضف البوابة إلى قائمة gates في config.yaml
+AR-E0821
+ W لا بوابات في الملف {profile}
+ Y يشغّل verify البوابات المسرودة في gate_profiles.{profile} من config.yaml
+ D أضف فحوص المشروع إلى gates ومعرّفاتها إلى gate_profiles.{profile} (يقترحها 'agentready detect')، أو مرّر --gate <id>
+AR-E0822
+ W فشل التحقق: {failed}
+ Y لم تنجح {n} من {total} بوابة في {run}
+ D أصلح السبب المعروض لكل بوابة (السجلات في {dir})، وأودع، ثم شغّل 'agentready verify' مرة أخرى
+AR-E0823
+ W {profile} ليس ملف بوابات
+ Y الملفات هي: task و feature و merge و phase و release
+ D مرّر --profile بأحدها
+AR-E0824
+ W {n} أدوات تختلف عن إصداراتها المثبّتة
+ Y {tools}
+ D ثبّت الإصدارات المثبّتة، أو غيّر التثبيت في env.tools من config.yaml
+AR-E0825
+ W لا يمكن إحالة {path} إلى التقاعد
+ Y {why}
+ D {do}
+AR-E0826
+ W {branch} مسحوب في {where}
+ Y يسحب git الفرع في شجرة عمل واحدة في كل مرة
+ D {do}
+AR-E0827
+ W {what} ليست شجرة عمل لهذا المستودع
+ Y يقبل retire معرّف ميزة أو فرعًا أو مسار شجرة عمل
+ D شغّل 'agentready worktree list'
+AR-E0828
+ W طلبات {kind} لا تُقدَّم يدويًا
+ Y {why}
+ D استخدم الأمر المذكور أعلاه؛ فهو يقدّم الطلب بما تحتاج إليه البطاقة
+AR-E0829
+ W {branch} ليس فرعًا محميًا
+ Y {why}
+ D {do}
+AR-E0830
+ W {task} لم تكتمل: {condition}
+ Y {failures}
+ D {do}
+AR-E0831
+ W {task} معطّلة: {reason}
+ Y النوع {kind}؛ ويُرفع التعطيل عندما {until}
+ D {do}
+AR-E0832
+ W {kind} ليس نوع تعطيل
+ Y الأنواع هي: {kinds}
+ D مرّر --kind بأحدها
+AR-E0833
+ W {task} غير معطّلة
+ Y يعيد task unblock مهمةً معطّلة
+ D لا شيء لفعله؛ يعرض 'agentready task show {task}' حالتها
+AR-E0834
+ W {task} تنتظر التصعيد {escalation}
+ Y {cause}؛ ولا يحسم التصعيد إلا شخص
+ D اطلب من الشخص أن يقرر في {escalation} ('agentready resolve {escalation} --decision …')
+AR-E0835
+ W يحتاج evidence add إلى واحد فقط من --criterion أو --fact أو --exception أو --note وحده
+ Y {why}
+ D مرّر واحدًا منها مع --note "<what shows it>"
+AR-E0836
+ W يُتحقق من {criterion} باختبار
+ Y المعيار ذو الطريقة test لا يغطيه إلا اختبار ناجح يحمل اسمه
+ D اكتب أو أصلح اختبارًا يحتوي اسمه على {criterion}، ثم شغّل 'agentready verify'
+AR-E0837
+ W شجرة العمل على {current} وليست على {branch}
+ Y يعمل {cmd} على فرع الميزة
+ D انتقل بالأمر 'git switch {branch}' ثم شغّل الأمر مرة أخرى
+AR-E0838
+ W {commit} ليس إيداعًا من {branch}
+ Y لا تُنسب إلى المهمة إلا إيداعات أُنشئت على فرع ميزتها بعد {base}
+ D مرّر إيداعًا يسرده 'git log {base}..{branch}'
+AR-E0839
+ W تعذّرت قراءة {file} بصيغة {parser}
+ Y {reason}
+ D تحقّق من الملف ومرّر المحلّل الذي كتبه (--parser junit أو go-test-json أو tap)
+AR-E0840
+ W {what} يحتاج إلى {need}
+ Y {why}
+ D {do}
+AR-E0841
+ W لـ {plan} خط أساس معتمد (المراجعة {rev})؛ والمراجعة الجديدة تحتاج إلى طلب تغيير
+ Y بعد الاعتماد لا تتغير الخطة إلا عبر طلب تغيير يحمل الفرق والفحوص والأثر (AR-REQ-0207)
+ D {do}
+AR-E0842
+ W يعتمد {unit} على عناصر قيد التغيير في {pcr}
+ Y تغيّر {files} ضمن طلب التغيير المفتوح؛ والعمل عليها ينتظر قراره
+ D انتظر القرار ('agentready pcr show {pcr}')، أو اعمل على مهمة لا تعتمد عليها ('agentready next')
+AR-E0843
+ W لـ {plan} طلب تغيير مفتوح من قبل، {pcr}
+ Y يُفتح طلب تغيير واحد لكل خطة في كل مرة
+ D اقترحه بالأمر 'agentready pcr propose {pcr}'، أو ألغِه بالأمر 'agentready pcr cancel {pcr} --reason …'
+AR-E0844
+ W لا يوجد لـ {plan} خط أساس معتمد
+ Y طلب التغيير يغيّر مراجعة معتمدة؛ وقبل الاعتماد الأول تتغير الخطة بحرية
+ D شغّل 'agentready plan propose {plan} --reason …'
+AR-E0845
+ W {pcr} لا يغيّر شيئًا
+ Y ملفات {plan} تطابق مراجعتها الأساسية {rev}
+ D عدّل العناصر التي يخصها الطلب، أو ألغِه بالأمر 'agentready pcr cancel {pcr} --reason …'
+AR-E0846
+ W لا يوجد لـ {plan} طلب تغيير مفتوح
+ Y تُفتح طلبات التغيير على خطة معتمدة بالأمر 'agentready pcr open'
+ D شغّل 'agentready pcr open --plan {plan} --reason …'
+AR-E0847
+ W {pcr} في حالة {status}
+ Y لا يُقترح أو يُلغى إلا طلب تغيير مفتوح أو مقترح
+ D افتح طلبًا جديدًا بالأمر 'agentready pcr open --plan <plan> --reason …'
+AR-E0848
+ W لا يمكن استعادة {file} من {tag}
+ Y وسم الخزنة للمراجعة الأساسية لا يحتوي الملف
+ D شغّل 'agentready doctor' واستعد الملف يدويًا من تاريخ الخزنة ('agentready vault log')
+AR-E0849
+ W لا شيء لتفصيله في {plan}
+ Y ملفاتها تطابق مراجعة خط الأساس {rev}
+ D اكتب مهام ميزات المرحلة تحت plans/، ثم شغّل 'agentready plan elaborate {phase}' مرة أخرى
+AR-E0850
+ W {stage} ليست مرحلة تخطيط
+ Y المراحل هي {stages}
+ D شغّل 'agentready plan stage <stage> --plan <plan>' بإحداها
+AR-E0851
+ W {n} معرّفات مصدر لم تُعتمد
+ Y وجد فحص الفقد معرّفات لا يحملها أي عنصر اسمًا بديلًا ولم تُسقط؛ والقائمة في {report}
+ D استوردها ('agentready adopt import')، أو أضفها أسماءً بديلة، أو أسقط كلًّا منها بالأمر 'agentready adopt drop <ID> --reason …'
+AR-E0852
+ W الوسم {tag} موجود من قبل عند {commit}
+ Y وسم الإصدار لا يُنقل أبدًا؛ و {branch} عند {head}
+ D اختر الإصدار التالي، أو احذف الوسم القديم عبر 'agentready request delete-tag {tag}'
+AR-E0853
+ W git.merge.mode محلي: تُدمج {feature} بالأمر 'agentready merge'
+ Y طلبات السحب هي طريق الدمج في نمط طلبات السحب فقط
+ D شغّل 'agentready merge {feature}'، أو اضبط git.merge.mode: pr في config.yaml (تغيير في السياسة) للدمج عبر GitHub
+AR-E0854
+ W المستودع البعيد {remote} غير مُعدّ
+ Y يحتاج طلب السحب إلى فرع الميزة على المستودع البعيد
+ D أضفه بالأمر 'git remote add {remote} <url>'، أو اضبط git.remote
+AR-E0855
+ W فشل {cmd}
+ Y {reason}
+ D تحقّق من أن gh مثبّت وأنك مسجّل الدخول فيه ('gh auth status')، ثم شغّل الأمر مرة أخرى
+AR-E0856
+ W لا يوجد لـ {feature} طلب سحب مفتوح
+ Y يسجّل pr sync طلبات السحب المفتوحة بالأمر 'agentready pr create'
+ D شغّل 'agentready pr create {feature}'
+AR-E0857
+ W تعذّر تسجيل طلب سحب {feature}: {cause}
+ Y لا يُعدّ موافقةً بشرية إلا إيداع دمج للرأس الذي رُوجع؛ والتصعيد {escalation} يوقف العمل
+ D يطّلع شخص على طلب السحب ويقرر بالأمر 'agentready resolve {escalation} --decision …'
+AR-E0858
+ W {remote} ليس مستودع GitHub
+ Y يضبط مساعد الحماية حماية الفروع عبر gh على github.com ({url})
+ D وجّه git.remote إلى مستودع بعيد على GitHub، أو اضبط الحماية في خدمة الاستضافة يدويًا
+AR-E0859
+ W رفض GitHub حماية الفرع في {repo}: {reason}
+ Y {limit}
+ D {do}
+AR-E0860
+ W {feature} غير مدموجة: لا شيء للتراجع عنه
+ Y التراجع يعكس إيداع الدمج الذي أدخل الميزة في هدفها
+ D راجع 'agentready feature status {feature}'؛ فالميزة غير المدموجة تُغيَّر على فرعها
+AR-E0861
+ W يُجهَّز التراجع على فرع ميزة وليس على {branch}
+ Y {why}
+ D انتقل إلى فرع ميزة يحتوي {commit} (ابدأه من الهدف)، ثم شغّل 'agentready request run {request}' مرة أخرى
+AR-E0862
+ W عكس {commit} يتعارض على {branch}: {files}
+ Y تغييرات لاحقة تمس الأسطر نفسها؛ لم يُجهَّز شيء والفرع كما كان
+ D اعكس يدويًا على الفرع (git revert -m 1 {commit})، وحلّ التعارضات وأودع مع تذييل المهمة
+AR-E0900
+ W {feature} غير جاهزة للمراجعة
+ Y {conditions}
+ D {do}
+AR-E0901
+ W {review} لـ {subject} ما تزال مفتوحة (الجولة {round}، {status})
+ Y للموضوع مراجعة مفتوحة واحدة في كل مرة
+ D أنهِها بالأمر 'agentready review submit'، ثم اطلب الجولة التالية
+AR-E0902
+ W بلغ {subject} حد جولات المراجعة {limit}
+ Y انتهت {rounds} جولات دون PASS؛ والتصعيد {escalation} مفتوح
+ D اطلب من الشخص أن يقرر في {escalation} ('agentready resolve {escalation} --decision extend:<n>|replan|takeover|cancel')
+AR-E0903
+ W لا تستطيع {session} مراجعة {subject}
+ Y {why}
+ D ابدأ جلسة منفصلة بالأمر 'agentready session start --role reviewer' في سياقها الخاص
+AR-E0904
+ W رمز المراجعة مفقود أو غير صالح لـ {review}
+ Y يحتاج review submit إلى رمز الدور الذي طبعه 'agentready review start' مرة واحدة في سياق المراجع؛ والرمز يصلح مرة واحدة
+ D مرّر --token <token>، أو ابدأ جزء مراجع جديدًا بالأمر 'agentready review start {review}'
+AR-E0905
+ W رُفض الحكم {verdict} لـ {review}
+ Y {failures}
+ D {do}
+AR-E0906
+ W {lens} ليست عدسة من عدسات {review}
+ Y عدسات هذا الجزء هي: {lenses}
+ D مرّر إحداها
+AR-E0907
+ W {item} ليس بندًا في قائمة تحقق {lens}
+ Y في قائمة تحقق {lens} البنود من 1 إلى {n}
+ D مرّر --item <number>؛ ويسردها 'agentready review show {review}'
+AR-E0908
+ W يجب أن يكون {flag} إحدى القيم: {values}
+ Y {what}
+ D مرّر إحداها
+AR-E0909
+ W تحتاج الملاحظة إلى {missing}
+ Y لكل ملاحظة درجة خطورة وعدسة وموضع (ملف مع سطر اختياري، أو عنصر خطة)
+ D مرّر {missing}
+AR-E0910
+ W {review} في حالة {status}
+ Y {why}
+ D {do}
+AR-E0911
+ W لا يوجد لهذه الجلسة جزء مراجع مفتوح
+ Y إجابات قائمة التحقق والملاحظات والحكم تخص جلسة المراجع التي شغّلت 'agentready review start'
+ D شغّل 'agentready review start <review>' في هذه الجلسة، أو مرّر --review <review>
+AR-E0912
+ W لا يمكن نقل {finding} من {from} إلى {to}
+ Y {why}
+ D {do}
+AR-E0913
+ W الإجابة عن السؤال المعاكس {item} قصيرة جدًا
+ Y الإجابة المكتوبة تذكر الملفات أو الاختبارات أو المدخلات التي فُحصت، في جملة واحدة على الأقل
+ D مرّر --note "<answer>"
+AR-E0914
+ W لا توجد لـ {plan} مراجعة مقترحة
+ Y ترتبط مراجعة الخطة بمراجعة مقترحة منها
+ D شغّل 'agentready plan propose {plan} --reason "…"' أولًا
+AR-E0915
+ W {subject} ينتظر التصعيد {escalation}
+ Y {cause}؛ ولا يحسم التصعيد إلا شخص
+ D اطلب من الشخص أن يقرر في {escalation} ('agentready resolve {escalation} --decision …')
+AR-E0916
+ W {pair} ليس زوجًا مرشحًا للتعارض في {review}
+ Y الأزواج المطلوب الحكم فيها هي: {pairs}
+ D مرّر أحدها بالصيغة --pair A,B؛ ويسردها 'agentready review show {review}'
+AR-E0917
+ W لا تستطيع {session} مراجعة {subject}: {why}
+ Y review.model_diversity مضبوط على require: يعمل المراجع بنموذج مختلف عن كل جلسة نفّذت الموضوع أو اقترحته (AR-REQ-0710)
+ D ابدأ جلسة المراجع بنموذج آخر مسجّل بالأمر 'agentready session start --role reviewer --model <model>'؛ أو اطلب من شخص تخفيف review.model_diversity
+AR-E0918
+ W {what} لا يحتاج إلى سجل اعتمادية
+ Y {why}
+ D سمِّ ملف بيان (go.mod أو package.json أو Cargo.toml أو pyproject.toml أو requirements.txt أو …) أو ملف القفل الخاص به
+AR-E0919
+ W الترخيص {licence} لـ {dep} ليس في قائمة السماح
+ Y يسمح deps.licences بـ {allowed}
+ D اختر اعتمادية بترخيص مسموح، أو اطلب من الشخص إضافة الترخيص إلى deps.licences (تغيير في السياسة يعتمده)
+AR-E0920
+ W لا يمكن استخدام مفتاح الموافقة: {reason}
+ Y المفتاح في {path} يختم كل قرار بشري؛ ويجب أن يكون خارج كل مستودع وأن يقرأه مالكه وحده
+ D {do}
+AR-E0921
+ W {subject} غير جاهز للموافقة
+ Y {conditions}
+ D {do}
+AR-E0922
+ W يعتمد هذا المشروع الموافقة لكل {granularity}، لا لكل ميزة
+ Y approval.granularity مضبوط على {granularity}: موافقة واحدة تغطي المرحلة كلها عند بوابتها
+ D تابع الميزة التالية؛ وبوابة المرحلة تطلب الموافقة ('agentready phase close <phase>')
+AR-E0923
+ W {approval} في حالة {status}
+ Y {why}
+ D {do}
+AR-E0924
+ W لا توجد لـ {plan} مراجعة خطة بنتيجة PASS للمراجعة {revision}
+ Y {why}
+ D شغّل 'agentready review request --plan {plan}' ودع جلسة مراجع منفصلة تنهيها
+AR-E0925
+ W يحتاج approval request إلى --feature أو --phase أو --plan
+ Y الموافقة تكون على دمج ميزة أو بوابة مرحلة أو مراجعة خطة
+ D مرّر --feature <feature> أو --phase <phase> أو --plan <plan>
+AR-E0926
+ W {decision} ليس قرارًا صالحًا لـ {escalation}
+ Y {why}
+ D مرّر --decision بإحدى القيم: {allowed}
+AR-E0927
+ W حُسم {escalation} من قبل
+ Y حُسم بالقرار {decision}
+ D لا شيء لفعله؛ يعرض 'agentready status' ما هو مفتوح
+AR-E0928
+ W ختم {approval} مفقود أو خاطئ
+ Y لم يكتب AgentReady السجل بمفتاح هذا المستخدم، أو تغيّر بعد ذلك؛ فيُتجاهل
+ D اطلب موافقة جديدة بالأمر 'agentready approval request …'؛ ويسرد 'agentready doctor' كل سجل غير مختوم
+AR-E0929
+ W لم يُعثر على التصعيد {escalation}
+ Y لم يُفتح في هذه الخزنة تصعيد بهذا المعرّف
+ D شغّل 'agentready status' لترى التصعيدات المفتوحة
+AR-E0930
+ W يُضعف config.yaml السياسة المعتمدة
+ Y {changes}؛ والسياسة الأضعف تحتاج إلى موافقة شخص قبل أي عمل آخر
+ D تراجع عن التغيير، أو قدّم 'agentready request policy --reason "…"' واطلب من الشخص اعتماده في الطرفية الخاصة به
+AR-E0931
+ W {request} ينتظر قرارًا بشريًا
+ Y لا يُنفَّذ الطلب إلا بعد أن يعتمده الشخص في الطرفية الخاصة به
+ D اعرض البطاقة ('agentready request show {request}') وتابع عملًا آخر جاهزًا
+AR-E0932
+ W لا يمكن تنفيذ {request}: إنه في حالة {status}
+ Y {why}
+ D {do}
+AR-E0933
+ W لم يعد المستودع مطابقًا لـ {request}
+ Y {why}
+ D قدّم طلبًا جديدًا لما هو موجود الآن
+AR-E0934
+ W طلبات {kind} غير متاحة بعد
+ Y {why}
+ D شغّل 'agentready help request' لترى الأنواع التي يمكن تقديمها
+AR-E0935
+ W {kind} ليس نوع طلب
+ Y الأنواع هي {kinds}
+ D شغّل 'agentready help request'
+AR-E0936
+ W {branch} فرع محمي
+ Y لا تُحذف الفروع المحمية عبر طلب أبدًا
+ D احذفه من git.protected_branches أولًا (تغيير في السياسة يعتمده الشخص)
+AR-E0937
+ W لا يُضعف config.yaml السياسة المعتمدة
+ Y لا يلزم طلب سياسة إلا لسياسة أضعف؛ والسياسة الأشد تُقبل عند الأمر التالي
+ D لا شيء لطلبه
+AR-E0938
+ W لا يمكن طلب حذف {path}
+ Y {why}
+ D سمِّ ملفات داخل شجرة العمل وخارج الخزنة، واحدًا واحدًا
+AR-E0939
+ W لم يُعثر على {what}
+ Y {why}
+ D {do}
+AR-E0940
+ W يحتاج الطلب {kind} إلى {need}
+ Y {why}
+ D {do}
+AR-E0941
+ W {phase} غير جاهزة للإغلاق
+ Y {conditions}
+ D {do}
+AR-E0942
+ W إغلاق {phase} ينتظر موافقة الشخص {approval}
+ Y approval.phase_gate مضبوط على human: لا تُغلق المرحلة إلا بموافقة بوابة مرحلة مرتبطة بـ {target} @ {head}
+ D اعرض البطاقة على الشخص؛ وبعد أن يوافق في الطرفية الخاصة به، شغّل 'agentready phase close {phase}' مرة أخرى
+AR-E0943
+ W الوسم {tag} موجود من قبل عند {commit}
+ Y وسم المرحلة لا يُنقل أبدًا، وقد اجتازت {phase} بوابتها عند {head}
+ D أعطِ git.tags.phase عنصرًا نائبًا لمعرّف الخطة أو المرحلة كي تحصل كل مرحلة على وسمها (docs/phases.md)، أو احذف الوسم القديم عبر 'agentready request delete-tag {tag}'
+AR-E0944
+ W يعطي git.tags.phase الوسم {tag}، وهو ليس اسم وسم صالحًا
+ Y يتبع اسم الوسم قواعد git للمراجع
+ D غيّر git.tags.phase في config.yaml؛ ويمكنه استخدام {nn} و {phase} و {plan}
+AR-E0945
+ W {ref} ليس معيار خروج
+ Y {why}
+ D مرّر --exit <phase>#<n>، حيث يعدّ n معايير خروج المرحلة بدءًا من 1 (يسردها 'agentready report dod --phase <phase>')
+AR-E0946
+ W {phase} مغلقة من قبل
+ Y أُغلقت في {at} بالوسم {tag}
+ D لا شيء للموافقة عليه؛ تابع المرحلة التالية
+AR-E0947
+ W approval.phase_gate مضبوط على auto
+ Y يغلق هذا المشروع المرحلة دون موافقة بشرية
+ D شغّل 'agentready phase close {phase}'
+AR-E0948
+ W داخل نطاق {feature} من قبل: {paths}
+ Y النطاق يغطيها، فلا حاجة إلى طلب
+ D اكتب الملفات؛ ويسرد 'agentready plan show {feature}' النطاق
+AR-E0949
+ W لا يمكن إضافة {pattern} إلى نطاق
+ Y {why}
+ D سمِّ مسارات أو أنماطًا نسبةً إلى جذر المشروع، مثل src/report/** أو docs/report.md
+AR-E0950
+ W {branch} فرع محمي: لا تصل إليه الإيداعات إلا عبر 'agentready merge'
+ Y يحمي المحرك {branch} بدءًا من قاعدة حمايته؛ والإيداع المباشر أو إعادة الضبط أو النقل القسري يتجاوز المراجعة والموافقة
+ D أودع على فرع ميزة ('agentready feature start …') وادمجه بالأمر 'agentready merge'
+AR-E0951
+ W يُجهّز الإيداع ملفات من الخزنة ({paths})
+ Y المجلد {vault}/ سجل AgentReady الخاص ويجب ألا يدخل تاريخ المنتج أبدًا
+ D ألغِ تجهيزها: git rm -r --cached -- {vault}
+AR-E0952
+ W تحتوي التغييرات المجهّزة على سر: {findings}
+ Y بيانات الاعتماد في التاريخ تبقى مقروءة إلى الأبد حتى بعد حذفها؛ والقيمة لا تُعرض
+ D احذف القيمة (استخدم متغير بيئة أو مخزن أسرار)؛ وللإنذار الكاذب أضف العلامة 'agentready:allow-secret <rule>' في ذلك السطر، أو اطلب من الشخص إدراج البصمة في kit/overrides/secrets-allow.yaml
+AR-E0953
+ W يحذف الإيداع {paths} دون طلب معتمد
+ Y حذف الملفات يحتاج إلى موافقة شخص
+ D استعدها (git restore --staged --worktree -- <path>)، أو قدّم 'agentready request delete-file <path>… --reason "…"' ونفّذه بعد الموافقة
+AR-E0954
+ W رسالة الإيداع لا تتبع git.commit
+ Y {problems}
+ D أعد صياغة الرسالة، مثلًا 'feat(auth): add sign-in' يليها سطر فارغ ثم '{trailer}: <task>'
+AR-E0955
+ W الإيداع على {branch} لا يذكر مهمة من {feature} قيد التنفيذ أو مكتملة
+ Y {why}
+ D اختم الرسالة بالتذييل '{trailer}: <task>' مسمّيًا المهمة التي تعمل عليها (يعرضها agentready status)
+AR-E0956
+ W رُفض {what}
+ Y {why}
+ D {do}
+AR-E0957
+ W رُفض الدفع: {what}
+ Y {why}
+ D {do}
+AR-E0958
+ W لا يمكن استخدام مجلد الخطافات: {path}
+ Y {why}
+ D {do}
+AR-E0959
+ W تعذّر على الخطاف {hook} أن يقرر فمنع احتياطًا
+ Y {reason}
+ D أصلح السبب وأعد المحاولة؛ ويمكن لشخص أن يتجاوز مرة واحدة بـ: git -c core.hooksPath={null} <command> (انظر docs/limits.md)
+AR-E0960
+ W رفض الخطاف المتسلسل {hook} (رمز الخروج {code})
+ Y الخطاف الذي كان موجودًا قبل AgentReady يعمل أولًا ويبقى رفضه نافذًا
+ D أصلح ما يبلّغ عنه؛ وهو موجود في {path}
+AR-E0961
+ W يغيّر الإيداع {paths} خارج نطاق {feature} ({scope})
+ Y scope.enforcement مضبوط على block، والحارس يرفض الكتابات نفسها
+ D ألغِ تجهيزها (git restore --staged -- <path>)، أو اطلب نطاقًا أوسع: agentready request scope <pattern>… --reason "…" وأودع بعد أن يعتمده شخص
+AR-E0962
+ W لـ {dep} سجل اعتمادية من قبل
+ Y يغطيه deps.preapproved أو طلب اعتمادية معتمد
+ D أودع التغيير؛ لا حاجة إلى طلب
+AR-E0963
+ W يغيّر الإيداع الاعتماديات دون سجل اعتمادية: {what}
+ Y تغيير ملف البيان أو ملف القفل يحتاج إلى مدخل في deps.preapproved أو إلى طلب اعتمادية معتمد (AR-REQ-1007)
+ D قدّم 'agentready request dependency --name <name> --version <version> --licence <licence> --reason "…"'، أو --file <path> لتحديث ملف قفل أو لملف بيان لا يستطيع AgentReady قراءته؛ وأودع بعد أن يعتمده الشخص
+AR-E0964
+ W {who} الإيداع {ident} ليس في git.commit.identity.allowed
+ Y لا يُسمح بالإيداع في هذا المستودع إلا لـ {allowed}
+ D اضبط الهوية بالأمرين git config user.name "…" و git config user.email …، ثم أودع مرة أخرى
+AR-E0965
+ W الإيداع أكبر من أن يُراجع تغييرًا واحدًا
+ Y {problems}
+ D قسّمه: ألغِ تجهيز جزء بالأمر git restore --staged -- <path> وأودع ذلك الجزء وحده
+AR-E0966
+ W لن يُوقَّع الإيداع كما يطلب git.commit.signing ({want})
+ Y {problem}
+ D فعّل التوقيع، مثلًا git config commit.gpgsign true و git config gpg.format ssh و git config user.signingkey <path to your public key>، ثم أودع مرة أخرى
+AR-E0967
+ W {n} نتائج جديدة من فحوص المستودع
+ Y النتائج مسرودة أعلاه؛ ولا تُحسب النتائج الموجودة في خط الأساس أو المشمولة باستثناء سارٍ
+ D أصلحها، أو أضف مدخلًا في checks.exceptions بسبب وتاريخ انتهاء، أو اطلب من شخص قبولها بالأمر 'agentready check accept --reason "…"'
+AR-E0968
+ W في الإيداع {n} نتائج جديدة من فحوص المستودع: {findings}
+ Y يشغّل checks.pre_commit الفحوص {checks} على الملفات المجهّزة
+ D أصلحها وجهّز الإصلاح، أو أضف مدخلًا في checks.exceptions بسبب وتاريخ انتهاء، أو اطلب من شخص قبولها بالأمر 'agentready check accept'؛ ويسردها كلها 'agentready check --staged'
+AR-E0969
+ W تعذّرت قراءة قاعدة بيانات التنبيهات {db}: {why}
+ Y لا تُعلن أي حزمة سليمة مقابل قاعدة بيانات لم تُقرأ
+ D نزّل قاعدة البيانات مرة أخرى (يشرح docs/dependencies.md الطريقة)، أو أصلح deps.advisories في config.yaml
+AR-E0970
+ W {feature} غير معتمدة للدمج عند رأسها: {n} شروط غير متحققة
+ Y {conditions}
+ D تأتي أولًا مراجعة بنتيجة PASS عند الرأس الحالي وموافقة بشرية صالحة؛ ويعرض 'agentready feature status {feature}' ما يحتاج إليه كل منهما
+AR-E0971
+ W {feature} غير جاهزة للدمج: {n} شروط غير متحققة
+ Y {conditions}
+ D حقّق كل شرط مسرود أعلاه (يعطي 'agentready feature status {feature}' الأمر لكل منها)، ثم شغّل 'agentready merge {feature}' مرة أخرى
+AR-E0972
+ W دمج {feature} في {target} يتعارض في {files}
+ Y أُلغي الدمج؛ ولم يتغير {branch} ولا {target}
+ D شغّل 'agentready feature update {feature}' لدمج {target} في {branch}، وحلّ التعارضات هناك، ومرّر الميزة بالتحقق والمراجعة والموافقة من جديد
+AR-E0973
+ W الشجرة المدموجة من {feature} و {target} تفشل في ملف الدمج: {failed}
+ Y أُلغي الدمج ولم يتغير {target}؛ وعملت البوابات في {run}
+ D شغّل 'agentready feature update {feature}'، وأصلح السبب على {branch} (السجلات في {dir})، ومرّر الميزة بالتحقق والمراجعة والموافقة من جديد
+AR-E0974
+ W دُمجت {feature} في {target} من قبل بالإيداع {commit}
+ Y الدمج يستهلك موافقته؛ و {approval} مستهلكة
+ D أي تغيير آخر يذهب إلى فرع جديد (ميزة جديدة أو فرع fix/) بمراجعته وموافقته
+AR-E0975
+ W git.merge.mode مضبوط على pr: تصل الميزات إلى {target} عبر طلبات السحب
+ Y في نمط طلبات السحب يوافق الشخص بالدمج على خدمة الاستضافة
+ D ادفع الفرع ('agentready push') وافتح طلب السحب هناك، أو اضبط git.merge.mode على local
+AR-E0976
+ W دمج {target} في {branch} يتعارض في {files}
+ Y ترك feature update الدمج جاريًا على {branch} لتحلّه أنت
+ D حلّ التعارضات وجهّز الملفات وأنهِ بالأمر 'git commit --no-edit'، ثم شغّل 'agentready feature verify {feature}' (أو 'git merge --abort' للتراجع)
+AR-E0977
+ W لم يُدفع شيء: git.push مضبوط على never
+ Y يُبقي هذا المشروع فروعه محلية
+ D اضبط git.push على manual أو auto في config.yaml إن كان يجب أن تصل الفروع إلى {remote}
+AR-E0978
+ W المستودع البعيد {remote} غير مُعدّ
+ Y يرسل push الفروع إلى git.remote، وهذا المستودع لا يملكه
+ D أضف المستودع البعيد ('git remote add {remote} <url>'، وهو تغيير يقوم به شخص)، أو اضبط git.remote في config.yaml
+AR-E0979
+ W فشل دفع {branch} إلى {remote}
+ Y {reason}
+ D تحقّق من الشبكة ومن المستودع البعيد؛ ورفض المستودع البعيد (لعدم التقديم السريع) لا يُفرض أبدًا: شغّل 'agentready feature update' أو زامن {branch} أولًا
+AR-E0980
+ W لا شيء للتراجع عنه
+ Y لم يُسجَّل تغيير يمكن التراجع عنه، أو تم التراجع عن كل التغييرات من قبل
+ D شغّل 'agentready undo --list' لترى التغييرات المسجّلة
+AR-E0981
+ W ينتظر {cmd} شخصًا: تصعيد السلامة {escalation} مفتوح
+ Y {cause}
+ D يفحص شخص ما يذكره 'agentready resume --check'، ثم يستعيد المستودع (يغلق 'agentready resume --check' التالي {escalation}) أو يقبل الحالة بالأمر 'agentready resolve {escalation} --decision accept'
+AR-E0982
+ W رُفض {cmd}: {cause}
+ Y وصل تاريخ إلى فرع لم يسجّله AgentReady؛ والتصعيد {escalation} مفتوح، ولا يبدأ أو يُدمج شيء حتى يقرر شخص
+ D يفحص شخص الإيداع، ثم يستعيد الفرع (يغلق 'agentready resume --check' التالي {escalation}) أو يقبله بالأمر 'agentready resolve {escalation} --decision accept'
+AR-E0983
+ W الإصدار غير جاهز
+ Y {conditions}
+ D {do}
+AR-E0984
+ W {n} نتائج عن حزم مقفلة
+ Y النتائج مسرودة أعلاه؛ ولا تُحسب النتائج التي يغطيها بيان في deps.vex
+ D حدّث الحزمة أو استبدلها، أو أضف بيانًا في deps.vex مع سبب عندما لا يؤثر التنبيه في المشروع
+AR-E0985
+ W {n} تغييرات في ملف القفل تستحق النظر قبل الدمج
+ Y تغيّر مجموع التحقق، أو حزمة من مصدر غير معتاد أو منقول، هو الطريق الذي تدخل منه حزمة مُتلاعب بها
+ D تحقّق من كل تغيير مسرود أعلاه مع ناشره، ثم أعد توليد ملف القفل من السجل إن لم يكن كما تتوقع
+AR-E0986
+ W {n} مديرو حزم لا ينتظرون {days} أيام قبل تثبيت إصدار جديد
+ Y تُكتشف معظم الإصدارات الخبيثة وتُسحب خلال أيام من نشرها
+ D أضف السطر المعروض لكل منها، أو اخفض deps.min_release_days في config.yaml
+AR-E0987
+ W لا يمكن استيراد قواعد RepoWill في {path}: {why}
+ Y يقرأ الاستيراد .repowill/policy.toml ولا يغيّر شيئًا حتى يقرأه كله
+ D أصلح الملف، أو سمِّ المجلد الذي يحتوي .repowill: 'agentready import repowill <folder>'
+AR-E0988
+ W لا يمكن التراجع عن {what}: {why}
+ Y التراجع لا يعيد إلا ما فعله التغيير نفسه، وما دام لم يتغير شيء بعده، فلا يضيع عمل لاحق أبدًا
+ D شغّل 'agentready undo --list' لترى ما يمكن التراجع عنه الآن
+AR-E0989
+ W تعذّر دمج {feature} الآن: {n} عوائق
+ Y تسرد المعاينة ما ينتظره الدمج بعد
+ D عالج كل عائق مسرود أعلاه، ثم شغّل 'agentready merge {feature}'
+AR-E0990
+ W لا توجد لـ {id} لقطة لاستعادتها
+ Y نقطة الحفظ التي أُخذت قبل الإيداع الأول لا تسجّل أي ملفات
+ D اختر نقطة حفظ أخرى: 'agentready checkpoint list'
+AR-E0991
+ W أُخذت {id} عند الإيداع {head}، وشجرة العمل هذه عند {now}
+ Y الاستعادة لا تعيد الملفات إلا فوق الإيداع الذي أُخذت عنده نقطة الحفظ، فلا يضيع شيء أُودع بعدها
+ D انتقل إلى {branch} عند {head} أولًا، أو خذ ملفات مفردة من اللقطة باستخدام git
+AR-E1001
+ W سجل العمل مكسور عند الحدث {seq}
+ Y {reason}
+ D شغّل 'agentready log verify' للتفاصيل؛ ويقرر شخص كيف يُتابَع
+AR-E1002
+ W اللقطة لا تطابق سجل العمل
+ Y {reason}
+ D شغّل 'agentready state rebuild'
+AR-E1101
+ W تختلف عدة الخزنة عن عدة هذا المحرك في {n} ملفات: {paths}
+ Y يحتوي kit/ مهارات المحرك وأدواره؛ والتعديلات هناك تضيع عند التصدير التالي
+ D شغّل 'agentready kit export' لاستعادتها؛ وضع قواعد المشروع في الذاكرة، لا في العدة
+AR-E1102
+ W في {where} {n} مشكلات
+ Y المشكلات مسرودة أعلاه مع قاعدتها وملفها وسطرها
+ D أصلح كلًّا منها؛ ويستعيد 'agentready kit export' العدة الأصلية
+AR-E0992
+ W لا يمكن استخدام مفتاح توقيع الأدلة في {path}: {why}
+ Y الإعداد evidence.sign مفعّل، فكل دمج يوقّع ملاحظة أدلته، ولا يمضي دمج دون توقيع
+ D ينشئ شخص المفتاح بالأمر 'agentready evidence key' في طرفيته، أو يوقف evidence.sign (وهذا تغيير في السياسة)
+AR-E0993
+ W {n} من أصل {total} من إيداعات الدمج لا تجتاز فحص الأدلة
+ Y كل إخفاق مذكور أعلاه مع إيداعه وسببه
+ D اجلب الملاحظات ('git fetch origin refs/notes/agentready-evidence:refs/notes/agentready-evidence')، أو تحقق من المفتاح، أو افحص الإيداعات المذكورة
+AR-E0994
+ W لا يمكن استخدام المفتاح العام {path}: {why}
+ Y الأمر evidence verify --key يفحص كل ملاحظة مقابل ذلك المفتاح
+ D مرّر الملف الذي كتبه 'agentready evidence key --public <file>'
+AR-E0995
+ W قواعد GitHub للفرع {branch} في {repo} تختلف عن القواعد المحلية في {n} من الإعدادات
+ Y كل اختلاف مذكور أعلاه؛ قد يرفض GitHub دفعًا أو دمجًا، أو يسمح بما ترفضه الخطافات
+ D شغّل 'agentready remote protect --apply' (وأضف --rulesets لمجموعة قواعد) لتقديم الإصلاح الذي يوافق عليه شخص
+AR-E0996
+ W الملف {path} موجود من قبل
+ Y الأمر ci init لا يستبدل ملف سير عمل إلا إذا طُلب منه ذلك
+ D قارنه بناتج 'agentready ci init --dry-run'، أو مرّر --force لاستبداله
+AR-E0997
+ W لم تنجح بوابات الإصدار عند {commit} على {branch}
+ Y يسرد gate_profiles.release بوابات، ولا يوسم إصدار إلا عند إيداع نجحت فيه؛ {newest}
+ D انتقل إلى {branch} بشجرة عمل نظيفة، وشغّل 'agentready verify --profile release'، ثم أعد الوسم

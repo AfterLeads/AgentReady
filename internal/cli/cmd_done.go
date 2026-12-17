@@ -97,6 +97,29 @@ func init() {
 				c.StrFlag(fs, "head", "", "the commit it tested (default: the current head)")
 			},
 			Run: runEvidenceImport},
+		&Command{Path: "evidence key", Summary: "Make the key that signs merge evidence (human only)",
+			Help: "Human channel, like approve. Makes the Ed25519 key that signs each merge's evidence note while evidence.sign is " +
+				"on, in your user folder, outside every repository. With a key already there it shows its public half; --replace " +
+				"makes a new one. --public writes the public key to a file, for the repository, so that anyone can check the notes.",
+			Examples: []string{"agentready evidence key --public .agentready-evidence.pub", "agentready evidence key --replace --public .agentready-evidence.pub"},
+			Who:      WhoHuman, Mutates: true,
+			Flags: func(fs *flag.FlagSet, c *Ctx) {
+				c.BoolFlag(fs, "replace", "make a new key even if one exists")
+				c.StrFlag(fs, "public", "", "write the public key to this file")
+			},
+			Run: runEvidenceKey},
+		&Command{Path: "evidence verify", Args: "[<rev>]", Summary: "Check the evidence notes of merge commits, with or without a vault",
+			Help: "Reads the merge commits reachable from <rev> (default HEAD) that carry the AgentReady-Evidence trailer and checks " +
+				"each one's note in refs/notes/agentready-evidence: the note exists, its hash equals the trailer and its manifest, " +
+				"and the manifest's head is a parent of the commit. With --key every note must be signed by that public key. It " +
+				"reads git only, so it runs in CI and in a clone without the vault; fetch the notes first.",
+			Examples: []string{"agentready evidence verify", "agentready evidence verify origin/main --key .agentready-evidence.pub --limit 200 --json"},
+			Who:      WhoAny,
+			Flags: func(fs *flag.FlagSet, c *Ctx) {
+				c.StrFlag(fs, "key", "", "public key file every note must be signed by")
+				c.IntFlag(fs, "limit", 500, "read at most this many commits")
+			},
+			Run: runEvidenceVerify},
 		&Command{Path: "feature verify", Args: "<feature>", Summary: "Run the feature profile at head on a clean tree",
 			Help: "Requires the feature branch and a clean tree, runs the gates of gate_profiles.feature and records the run for the " +
 				"feature. A passing run at the current head is prerequisite F2 of a merge. Exits 1 when a gate fails.",
@@ -358,6 +381,9 @@ func runFeatureStatus(c *Ctx) (any, error) {
 			what = x.With + " (" + x.Branch + ", in flight)"
 		}
 		c.Printf("Conflicts with %s: %s\n", what, strings.Join(x.Files, ", "))
+	}
+	for _, x := range v.Overlaps {
+		c.Printf("Also changed by %s (%s): %s\n", x.With, x.Branch, strings.Join(x.Files, ", "))
 	}
 	switch {
 	case v.MergedInto != "":

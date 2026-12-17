@@ -146,7 +146,7 @@ func packageScripts(root string) map[string]bool {
 
 // Profiles proposes gate profiles from the detected gates: tasks run fast gates, merges run all.
 func Profiles(gates []config.Gate) config.GateProfiles {
-	p := config.GateProfiles{Task: []string{}, Feature: []string{}, Merge: []string{}, Phase: []string{}}
+	p := config.GateProfiles{Task: []string{}, Feature: []string{}, Merge: []string{}, Phase: []string{}, Stop: []string{}}
 	for _, g := range gates {
 		all := []*[]string{&p.Feature, &p.Merge, &p.Phase}
 		for _, l := range all {

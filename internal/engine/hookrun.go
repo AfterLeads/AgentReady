@@ -134,10 +134,81 @@ func (e *Engine) HookPreCommit() error {
 			return core.M("AR-E0953", "{paths}", capList(missing, 5))
 		}
 	}
+	if err := e.commitRules(branch); err != nil {
+		return err
+	}
 	if err := e.commitDeps(changedPaths(f)); err != nil {
 		return err
 	}
+	if err := e.commitChecks(branch); err != nil {
+		return err
+	}
 	return e.commitScope(branch, staged)
+}
+
+// commitChecks runs checks.pre_commit over the staged files. A finding outside the baseline and the active
+// exceptions blocks the commit; a commit the engine makes itself, holding a token for its branch, is exempt.
+func (e *Engine) commitChecks(branch string) error {
+	if len(e.Cfg.Checks.PreCommit) == 0 || (branch != "" && e.tokenFor("refs/heads/"+branch) != nil) {
+		return nil
+	}
+	run, err := e.Check(e.Cfg.Checks.PreCommit, true)
+	if err != nil {
+		return err
+	}
+	if n := len(run.Report.Sorted.New); n > 0 {
+		var parts []string
+		for _, f := range run.Report.Sorted.New {
+			parts = append(parts, f.String())
+		}
+		return core.M("AR-E0968", "{n}", strconv.Itoa(n), "{findings}", capList(parts, 5), "{checks}", strings.Join(run.Report.Checks, ", "))
+	}
+	return nil
+}
+
+// commitRules applies git.commit's identity, signing and size rules to the commit being made. A commit the engine
+// makes itself, holding a token for its branch, is exempt; so is the size of a merge commit, whose changes were
+// checked on their own branch.
+func (e *Engine) commitRules(branch string) error {
+	c := e.Cfg.Git.Commit
+	if branch != "" && e.tokenFor("refs/heads/"+branch) != nil {
+		return nil
+	}
+	if len(c.Identity.Allowed) > 0 {
+		vars := [][2]string{{"author", "GIT_AUTHOR_IDENT"}}
+		if c.Identity.Committer {
+			vars = append(vars, [2]string{"committer", "GIT_COMMITTER_IDENT"})
+		}
+		for _, v := range vars {
+			name, email, err := e.Work.Ident(v[1])
+			if err != nil {
+				return gitx.Wrap(err)
+			}
+			if !hooks.IdentityAllowed(c.Identity.Allowed, name, email) {
+				return core.M("AR-E0964", "{who}", v[0], "{ident}", name+" <"+email+">", "{allowed}", strings.Join(c.Identity.Allowed, ", "))
+			}
+		}
+	}
+	if c.Signing != "" && c.Signing != "off" {
+		get := func(k string) string { v, _ := e.Work.Config(k); return v }
+		if p := hooks.SigningProblem(c.Signing, get("commit.gpgsign"), get("gpg.format"), get("user.signingkey")); p != "" {
+			return core.M("AR-E0966", "{want}", c.Signing, "{problem}", p)
+		}
+	}
+	if c.Atomic.MaxFiles == 0 && c.Atomic.MaxLines == 0 {
+		return nil
+	}
+	if merging, _ := e.Work.Ok("rev-parse", "-q", "--verify", "MERGE_HEAD"); merging {
+		return nil
+	}
+	out, err := e.Work.RunBytes(nil, "diff", "--cached", "--numstat", "-z", "--no-renames", "--no-ext-diff")
+	if err != nil {
+		return gitx.Wrap(err)
+	}
+	if bad := hooks.CheckSize(c.Atomic, hooks.ParseNumstat(out)); len(bad) > 0 {
+		return core.M("AR-E0965", "{problems}", strings.Join(bad, "; "))
+	}
+	return nil
 }
 
 // changedPaths are the staged paths that are added or modified, from 'git diff --cached --name-status -z'.
@@ -262,7 +333,21 @@ func (e *Engine) HookCommitMsg(file string) error {
 	if trailer == "" {
 		trailer = "Refs"
 	}
-	if bad := hooks.CheckMessage(e.Cfg.Git.Commit, msg); len(bad) > 0 {
+	bad := hooks.CheckMessage(e.Cfg.Git.Commit, msg)
+	if e.Cfg.Git.Commit.Atomic.MatchTypes && e.Cfg.Git.Commit.Style != "regex" {
+		names, err := e.Work.RunBytes(nil, "diff", "--cached", "--name-only", "-z", "--no-renames", "--no-ext-diff")
+		if err != nil {
+			return gitx.Wrap(err)
+		}
+		var paths []string
+		for _, p := range strings.Split(string(names), "\x00") {
+			if p != "" {
+				paths = append(paths, p)
+			}
+		}
+		bad = append(bad, hooks.CheckTypeMatches(msg, paths)...)
+	}
+	if len(bad) > 0 {
 		return core.M("AR-E0954", "{problems}", strings.Join(bad, "; "), "{trailer}", trailer)
 	}
 	fid := e.featureOfBranch(branch)
@@ -480,6 +565,7 @@ func (e *Engine) HookPostCommit() error {
 	if err != nil {
 		return err
 	}
+	e.writeTraceNote(head, branch)
 	e.PolicyExempt = true
 	return e.MutateDuringStop("post-commit", func(t *Tx) error {
 		fid := e.featureOfBranch(branch)
@@ -552,5 +638,35 @@ func (e *Engine) RecordHookBlock(name string, cause error) {
 	}
 	_ = e.MutateDuringStop("hook "+name, func(t *Tx) error {
 		return t.Emit(eventlog.Event{Type: "hook.blocked", Data: map[string]any{"hook": name, "code": code, "what": what}})
+	})
+}
+
+func init() {
+	// The commit rules are checked at every commit; doctor says ahead of time when this machine's git would fail them.
+	DoctorChecks = append(DoctorChecks, func(e *Engine, _ bool) []Check {
+		c := e.Cfg.Git.Commit
+		var out []Check
+		if len(c.Identity.Allowed) > 0 {
+			name, email, err := e.Work.Ident("GIT_AUTHOR_IDENT")
+			switch {
+			case err != nil:
+				out = append(out, Check{Name: "commit identity", Result: "warn", Detail: err.Error()})
+			case !hooks.IdentityAllowed(c.Identity.Allowed, name, email):
+				out = append(out, Check{Name: "commit identity", Result: "warn",
+					Detail: name + " <" + email + "> is not in git.commit.identity.allowed (" + strings.Join(c.Identity.Allowed, ", ") + ")",
+					Do:     "set git config user.name and user.email to an allowed identity"})
+			default:
+				out = append(out, Check{Name: "commit identity", Result: "ok", Detail: name + " <" + email + "> is allowed"})
+			}
+		}
+		if c.Signing != "" && c.Signing != "off" {
+			get := func(k string) string { v, _ := e.Work.Config(k); return v }
+			if p := hooks.SigningProblem(c.Signing, get("commit.gpgsign"), get("gpg.format"), get("user.signingkey")); p != "" {
+				out = append(out, Check{Name: "commit signing", Result: "warn", Detail: p, Do: "turn signing on: git config commit.gpgsign true"})
+			} else {
+				out = append(out, Check{Name: "commit signing", Result: "ok", Detail: "commits will be signed (" + c.Signing + ")"})
+			}
+		}
+		return out
 	})
 }

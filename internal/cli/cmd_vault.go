@@ -52,8 +52,9 @@ func init() {
 			Run: runReportProgress},
 		&Command{Path: "report view", Summary: "Write the progress page, in English or Arabic, and print where it is",
 			Help: "Writes views/PROGRESS.html in the vault: one self-contained page with the task counts, what waits for " +
-				"you, what is blocked, every plan, phase and feature with a progress bar, a feature filter and the recent " +
-				"activity. It needs no network and runs only its own code. Open it in any browser. The switch in the top " +
+				"you, what is blocked, every plan, phase and feature with a progress bar, a feature filter, the recent " +
+				"activity, the gates with their latest results, the branches in flight with the files they share and the " +
+				"rules in effect. It needs no network and runs only its own code. Open it in any browser. The switch in the top " +
 				"corner changes between English and Arabic and stays in the same place in both; the browser remembers the " +
 				"choice. --lang sets the language the page opens in, and later regenerations (every 'status') keep it.",
 			Examples: []string{"agentready report view", "agentready report view --lang ar", "agentready report view --json"},

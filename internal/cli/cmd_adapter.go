@@ -197,6 +197,9 @@ func runAdapterStatus(c *Ctx) (any, error) {
 			engineState = "missing: agentready adapter update " + st.Tool
 		}
 		c.Printf("Engine   : %s (%s)\nHook     : %s\n", st.Engine, engineState, st.Probe)
+		if st.Plugin != "" {
+			c.Printf("Plugin   : %s\n", st.Plugin)
+		}
 		c.Printf("Protection%s Level\n", strings.Repeat(" ", 42))
 		for _, m := range st.Matrix {
 			c.Printf("  %-50s %s\n", m.Protection, m.Level)

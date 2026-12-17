@@ -148,6 +148,27 @@ temporary index and AgentReady's own identity. Your index, working tree and bran
 and the vault are left out, and it works even when git has no user configured. These references are local: they are
 never part of your branches.
 
+### Going back to a checkpoint
+
+```sh
+agentready checkpoint list
+agentready checkpoint restore AR-CKP-0012
+```
+
+`checkpoint list` shows the checkpoints, newest first, with their task, commit, changed files and note.
+`checkpoint restore` puts the files back as the checkpoint's snapshot holds them, and removes files the snapshot does
+not have. It works on top of the same commit, so the worktree must be at the commit the checkpoint was taken at
+(`AR-E0991` otherwise): nothing committed since is lost. Before it writes anything it takes a checkpoint of the
+files it is about to replace, and `agentready undo` puts those back while nothing has changed since. The index, the
+branch and ignored files are untouched.
+
+### Trace notes
+
+With `evidence.trace_notes` on (the default), every commit made in an agent session gets a git note under
+`refs/notes/agentready` with the session, tool, model, role, branch, feature and task. It holds identifiers, never
+item titles. Read them with `git log --notes=agentready`; like all notes they stay local unless you push that
+reference.
+
 ## Recording commands
 
 ```sh

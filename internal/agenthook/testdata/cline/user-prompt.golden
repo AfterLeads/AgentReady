@@ -1,0 +1,14 @@
+== event
+{
+  "tool": "cline",
+  "event": "user-prompt",
+  "native": "UserPromptSubmit",
+  "session": "t-7",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": "plan the feature"
+}
+== render context (exit 0)
+{"cancel":false,"contextModification":"AgentReady: orientation"}
+== fail (exit 0)
+{"cancel":false}

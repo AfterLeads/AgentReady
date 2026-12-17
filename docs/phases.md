@@ -109,6 +109,13 @@ else is refused before a tag is made. The tag is annotated and records `release.
 again changes nothing; a tag of that name on another commit is never moved (`AR-E0852`). With `git.push: auto` the
 tag is pushed.
 
+### Release gates
+
+When `gate_profiles.release` lists gates, a release is tagged only at a commit where they passed: switch to the
+branch with a clean working tree, run `agentready verify --profile release`, then tag. Without that passing run the
+tag is refused (`AR-E0997`); with it, `release.tagged` names the run. Put the gates a release needs and a merge does
+not here, such as the end-to-end suite or the build of every platform. An empty list tags without a release run.
+
 ## Release notes
 
 `agentready report release-notes --from v1.0.0 --to v1.1.0` lists the features whose merge commit lies between two

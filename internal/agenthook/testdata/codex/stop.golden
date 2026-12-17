@@ -10,5 +10,7 @@
 }
 == render context (exit 0)
 {}
+== render feedback (exit 0)
+{"decision":"block","reason":"AgentReady: these checks fail at the end of your turn.\n- unit: exit code 1"}
 == fail (exit 0)
 {}

@@ -17,16 +17,32 @@ const (
 
 // secretNames are the file names whose reading the guard denies (secrets-read).
 var secretNames = []string{".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "id_ecdsa*",
-	"id_dsa*", ".netrc", ".npmrc", ".pypirc", "credentials.json"}
+	"id_dsa*", ".netrc", ".npmrc", ".pypirc", "credentials.json", ".git-credentials", ".pgpass", "*.kdbx", "*.keystore", "*.jks"}
 var secretExceptions = []string{".env.example", ".env.sample", ".env.template", ".env.dist", "*.pub"}
 
 // engineOwned are the vault paths only the engine writes (engine-paths), relative to the vault.
 var engineOwned = []string{"state/**", "records/**", "views/**", "kit/**", "AGENTREADY.md", "memory/ACTIVE.md", "config.yaml",
 	".git/**"}
 
+// secretPaths are places under a home folder where tools keep credentials whatever the file is called: cloud
+// command-line tools, container and cluster clients, the forge client, key stores and browser password files. They
+// are matched against the end of an absolute path.
+var secretPaths = []string{"**/.aws/credentials", "**/.aws/sso/cache/**", "**/.azure/**", "**/.config/gcloud/**",
+	"**/.kube/config", "**/.docker/config.json", "**/.config/gh/hosts.yml", "**/.ssh/*", "**/.gnupg/**",
+	"**/.password-store/**", "**/Library/Keychains/**", "**/.mozilla/firefox/*/logins.json", "**/.mozilla/firefox/*/key4.db",
+	"**/Google/Chrome/*/Login Data", "**/Microsoft/Edge/*/Login Data", "**/.config/rclone/rclone.conf",
+	"**/.terraform.d/credentials.tfrc.json", "**/.cargo/credentials.toml", "**/.gem/credentials", "**/.vault-token"}
+
+// secretPathExceptions are files in those places that hold no secret.
+var secretPathExceptions = []string{"**/.ssh/*.pub", "**/.ssh/known_hosts", "**/.ssh/known_hosts.old", "**/.ssh/config"}
+
 func isSecretName(p string) bool {
 	base := fold(path.Base(p))
-	return core.GlobAny(secretNames, base) && !core.GlobAny(secretExceptions, base)
+	if core.GlobAny(secretNames, base) && !core.GlobAny(secretExceptions, base) {
+		return true
+	}
+	key := fold(strings.TrimPrefix(p, "/"))
+	return globFold(secretPaths, key) && !globFold(secretPathExceptions, key)
 }
 
 // checkPath is the path guard: outside the workspace, engine-owned paths, protected paths, approved items, role and

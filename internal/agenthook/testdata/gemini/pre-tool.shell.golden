@@ -1,0 +1,26 @@
+== event
+{
+  "tool": "gemini",
+  "event": "pre-tool",
+  "native": "BeforeTool",
+  "session": "g-1",
+  "agent": {},
+  "cwd": "/work/app",
+  "call": {
+    "tool": "gemini",
+    "kind": "shell",
+    "name": "run_shell_command",
+    "command": "git push --force origin main",
+    "cwd": "/work/app",
+    "agent": {}
+  },
+  "prompt": null
+}
+== render allow (exit 0)
+== render ask (exit 0)
+{"decision":"deny","reason":"AgentReady: GR-GIT-09: amending a commit rewrites it. Instead: make a new commit"}
+== render deny (exit 0)
+{"decision":"deny","reason":"AgentReady: GR-PROT-01: a force push rewrites shared history. Instead: agentready push"}
+== render warn (exit 0)
+== fail (exit 2)
+stderr: AgentReady: GR-FAIL-HOOK: the hook could not decide (the engine could not answer), so the call is denied. Instead: run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'

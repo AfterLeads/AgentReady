@@ -432,7 +432,11 @@ func emit(io IO, g Global, path string, data any, warns []core.Warning, err *cor
 			fmt.Fprintf(io.Stderr, "warning %s: %s\n", w.Code, w.Message)
 		}
 		if err != nil {
-			writeRefusal(io.Stderr, err)
+			lang := ""
+			if io.Getenv != nil {
+				lang = messageLang(io.Getenv(LangEnv))
+			}
+			writeRefusal(io.Stderr, err.In(lang), lang)
 		}
 	}
 	if err != nil {
@@ -441,13 +445,30 @@ func emit(io IO, g Global, path string, data any, warns []core.Warning, err *cor
 	return 0
 }
 
-func writeRefusal(w io.Writer, e *core.Error) {
-	fmt.Fprintf(w, "What: %s\n", e.What)
+// LangEnv names the language of messages shown to people: ar for Arabic. Output with --json stays in English, so
+// that scripts and agents read the same text everywhere.
+const LangEnv = "AGENTREADY_LANG"
+
+// messageLang is the language a value of LangEnv asks for, or "" for English.
+func messageLang(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if strings.HasPrefix(v, "ar") {
+		return "ar"
+	}
+	return ""
+}
+
+func writeRefusal(w io.Writer, e *core.Error, lang string) {
+	what, why, do := "What: ", "Why:  ", "Do:   "
+	if lang == "ar" {
+		what, why, do = "ما حدث: ", "السبب: ", "الحل: "
+	}
+	fmt.Fprintf(w, "%s%s\n", what, e.What)
 	if e.Why != "" {
-		fmt.Fprintf(w, "Why:  %s\n", e.Why)
+		fmt.Fprintf(w, "%s%s\n", why, e.Why)
 	}
 	if e.Do != "" {
-		fmt.Fprintf(w, "Do:   %s\n", e.Do)
+		fmt.Fprintf(w, "%s%s\n", do, e.Do)
 	}
 	fmt.Fprintf(w, "      (%s)\n", e.Code)
 }

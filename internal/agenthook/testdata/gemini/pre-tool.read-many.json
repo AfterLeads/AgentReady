@@ -1,0 +1,1 @@
+{"session_id":"g-1","cwd":"/work/app","hook_event_name":"BeforeTool","tool_name":"read_many_files","tool_input":{"paths":["src/**/*.go",".env"]}}

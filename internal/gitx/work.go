@@ -1,6 +1,9 @@
 package gitx
 
 import (
+	"bytes"
+	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/afterleads/agentready/internal/brand"
@@ -115,6 +118,13 @@ func (r Repo) WorkTree(indexFile string, exclude []string) (head, tree string, e
 		return "", "", Wrap(err)
 	}
 	args := []string{"-c", "core.autocrlf=false", "add", "-A", "--", "."}
+	refused, err := r.refusedUntracked()
+	if err != nil {
+		return "", "", err
+	}
+	for _, p := range refused {
+		args = append(args, ":(exclude,literal)"+p)
+	}
 	for _, x := range exclude {
 		// git refuses an exclude pathspec that names an ignored path ("The following paths are ignored"); an ignored
 		// path is left out by add -A anyway.
@@ -129,6 +139,62 @@ func (r Repo) WorkTree(indexFile string, exclude []string) (head, tree string, e
 	tree, err = tmp.Run("write-tree")
 	return head, tree, Wrap(err)
 }
+
+// refusesName reports whether git on this system refuses to put a path in an index. Git for Windows refuses names
+// Windows cannot hold (core.protectNTFS, on by default there), and 'add -A' then fails as a whole; elsewhere git
+// takes any name.
+var refusesName = func() func(string) bool {
+	if runtime.GOOS == "windows" {
+		return windowsRefuses
+	}
+	return func(string) bool { return false }
+}()
+
+// refusedUntracked lists the untracked, non-ignored files git would refuse to index here, so that a snapshot of the
+// working tree leaves them out instead of failing; the repository checks still read and report them.
+func (r Repo) refusedUntracked() ([]string, error) {
+	out, err := r.RunBytes(nil, "ls-files", "-z", "--others", "--exclude-standard")
+	if err != nil {
+		return nil, Wrap(err)
+	}
+	var refused []string
+	for _, p := range bytes.Split(out, []byte{0}) {
+		if len(p) > 0 && refusesName(string(p)) {
+			refused = append(refused, string(p))
+		}
+	}
+	return refused, nil
+}
+
+// windowsRefuses follows git for Windows' rule for a valid path: no part may be a device name (with or without an
+// extension), end in a dot or a space, or hold a character Windows does not allow.
+func windowsRefuses(path string) bool {
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			continue
+		}
+		if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") ||
+			strings.ContainsAny(part, `<>:"|?*\`) || strings.IndexFunc(part, func(c rune) bool { return c < 32 }) >= 0 {
+			return true
+		}
+		base := strings.ToLower(part)
+		if i := strings.IndexByte(base, '.'); i >= 0 {
+			base = base[:i]
+		}
+		if windowsDevices[strings.TrimRight(base, " ")] {
+			return true
+		}
+	}
+	return false
+}
+
+var windowsDevices = func() map[string]bool {
+	m := map[string]bool{"con": true, "prn": true, "aux": true, "nul": true, "conin$": true, "conout$": true}
+	for i := 1; i <= 9; i++ {
+		m["com"+strconv.Itoa(i)], m["lpt"+strconv.Itoa(i)] = true, true
+	}
+	return m
+}()
 
 // TreeOf returns the tree of a commit.
 func (r Repo) TreeOf(rev string) (string, error) {
@@ -163,4 +229,11 @@ func (r Repo) WIPSnapshot(indexFile, ref, message string, exclude []string) (str
 func (r Repo) HashObject(path string) (string, error) {
 	out, err := r.Run("hash-object", "--", path)
 	return out, Wrap(err)
+}
+
+// AddNote writes message as the note of commit under ref, replacing an earlier one, with the engine identity.
+func (r Repo) AddNote(ref, commit, message string) error {
+	id := Repo{Dir: r.Dir, Extra: append(append([]string{}, r.Extra...), engineIdentity...)}
+	_, err := id.RunBytes([]byte(message), "notes", "--ref="+ref, "add", "-f", "-F", "-", commit)
+	return Wrap(err)
 }

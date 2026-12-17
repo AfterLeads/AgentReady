@@ -62,7 +62,7 @@ func TestAR_AC_11091_OpenCodeAdapter(t *testing.T) {
 		t.Fatalf("reviewer:\n%s", rev)
 	}
 	if res := r.Must(t, "adapter", "status", "opencode", "--json"); !strings.Contains(res.Stdout, `"drifted": 0`) ||
-		!strings.Contains(res.Stdout, `"permission rules"`) {
+		!strings.Contains(res.Stdout, `"permission rules; plugin (with plugin)"`) {
 		t.Fatalf("status:\n%s", res.Stdout)
 	}
 	if res := r.RunHuman("adapter", "remove", "opencode"); res.Code != 0 {

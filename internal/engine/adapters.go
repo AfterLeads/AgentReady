@@ -17,6 +17,7 @@ import (
 	"github.com/afterleads/agentready/internal/brand"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/eventlog"
+	"github.com/afterleads/agentready/internal/guard"
 	"github.com/afterleads/agentready/internal/platform"
 )
 
@@ -271,6 +272,16 @@ func (e *Engine) installAdapter(t *Tx, tool string, with []string, setWith bool)
 	}
 	old, had := m.Tools[tool]
 	in.Options = adapterOptions(spec, old.Options, with, setWith)
+	pluginSkip := ""
+	if tool == adapter.ToolOpenCode && in.With(adapter.OpenCodePlugin) {
+		// The plugin is written only when OpenCode is there to say which plugin format it loads and the engine
+		// answers the plugin's calls as it must; otherwise it is left out (and an earlier one removed).
+		format, problem := OpenCodeCheck(e, in.Engine)
+		if problem != "" {
+			pluginSkip = adapter.OpenCodePluginPath + " (the plugin's self-test failed: " + problem + ")"
+		}
+		in.PluginFormat = format
+	}
 	files, err := spec.Files(in)
 	if err != nil {
 		return nil, core.Internal(err)
@@ -284,6 +295,9 @@ func (e *Engine) installAdapter(t *Tx, tool string, with []string, setWith bool)
 		ch.Action = "updated"
 	}
 	ch.Skipped = append(ch.Skipped, skipped...)
+	if pluginSkip != "" {
+		ch.Skipped = append(ch.Skipped, pluginSkip)
+	}
 	rec := AdapterRecord{Version: brand.Version, Engine: in.Engine, Installed: e.Stamp(), Options: in.Options, Files: []AdapterFile{}}
 	want := map[string]bool{}
 	for _, f := range files {
@@ -360,6 +374,11 @@ func (e *Engine) installAdapter(t *Tx, tool string, with []string, setWith bool)
 				return nil, err
 			}
 			ch.Written = append(ch.Written, f.Path)
+		}
+		if f.Exec {
+			if err := platform.Chmod(abs, 0o755); err != nil {
+				return nil, core.M("AR-E0106", "{path}", abs, "{reason}", err.Error())
+			}
 		}
 		rec.Files = append(rec.Files, rf)
 	}
@@ -648,7 +667,9 @@ type AdapterToolStatus struct {
 	Drifted   int                `json:"drifted"`
 	Missing   int                `json:"missing"`
 	Probe     string             `json:"probe"` // ok, or what failed
-	Matrix    []MatrixCell       `json:"matrix"`
+	// Plugin is the OpenCode plugin's self-test: ok, or what failed (only when the plugin is turned on).
+	Plugin string       `json:"plugin,omitempty"`
+	Matrix []MatrixCell `json:"matrix"`
 }
 
 // AdapterStatusReport is what adapter status shows.
@@ -714,6 +735,9 @@ func (e *Engine) AdapterStatus(tools []string) (*AdapterStatusReport, error) {
 				st.Probe = "ok"
 			}
 		}
+		if tool == adapter.ToolOpenCode && containsString(rec.Options, adapter.OpenCodePlugin) {
+			st.Plugin = e.pluginStatus(rec)
+		}
 		rep.Tools = append(rep.Tools, st)
 	}
 	return rep, nil
@@ -766,6 +790,8 @@ func (e *Engine) adapterChecks() []Check {
 		switch {
 		case st.Probe != "ok":
 			out = append(out, Check{Name: name, Result: "fail", Detail: "dry-run hook call failed: " + st.Probe, Do: "agentready adapter update " + st.Tool})
+		case st.Plugin != "" && st.Plugin != "ok":
+			out = append(out, Check{Name: name, Result: "warn", Detail: "plugin: " + st.Plugin, Do: "agentready adapter update " + st.Tool})
 		case st.Missing > 0 || st.Drifted > 0:
 			var bad []string
 			for _, f := range st.Files {
@@ -806,4 +832,79 @@ func ProbeHook(e *Engine, engine string) string {
 		return "the hook did not deny a call it must deny (exit " + strconv.Itoa(res.ExitCode) + ": " + strings.TrimSpace(capText(string(res.Stdout)+string(res.Stderr), 200)) + ")"
 	}
 	return ""
+}
+
+// OpenCodeCheck is the OpenCode plugin's self-test; tests replace it. It answers the plugin format to write ("1" or
+// "2", the OpenCode major version) and "" when the test passed, or what failed.
+var OpenCodeCheck = openCodeCheck
+
+// openCodeCheck reads OpenCode's version, then calls the engine at its recorded path as the plugin does, in dry-run
+// mode: a write to the vault's configuration must be denied and a read of README.md allowed.
+func openCodeCheck(e *Engine, engine string) (string, string) {
+	res, err := platform.Run(platform.Cmd{Args: []string{"opencode", "--version"}, Dir: e.Work.Dir, Timeout: 15 * time.Second, Cap: 1 << 12})
+	switch {
+	case err != nil:
+		return "", "OpenCode was not found (" + err.Error() + "); install it, then run 'agentready adapter update opencode'"
+	case res.TimedOut || res.ExitCode != 0:
+		return "", "'opencode --version' did not answer (exit " + strconv.Itoa(res.ExitCode) + ")"
+	}
+	format := pluginFormat(string(res.Stdout))
+	if format == "" {
+		return "", "could not read OpenCode's version from " + strconv.Quote(capText(strings.TrimSpace(string(res.Stdout)), 80))
+	}
+	vault := ".agentready"
+	if rel, err := filepath.Rel(e.V.Root, e.V.Dir); err == nil {
+		vault = filepath.ToSlash(rel)
+	}
+	for _, c := range []struct{ tool, path, want string }{{"write", vault + "/config.yaml", guard.Deny}, {"read", "README.md", guard.Allow}} {
+		payload, _ := json.Marshal(map[string]any{"tool": c.tool, "args": map[string]any{"filePath": c.path, "content": "self-test"}, "cwd": e.Work.Dir})
+		r, err := platform.Run(platform.Cmd{Args: []string{engine, "hook", "agent", "--tool", "opencode", "--event", "pre-tool", "--dry-run"},
+			Dir: e.Work.Dir, Stdin: bytes.NewReader(payload), Timeout: 10 * time.Second, Cap: 1 << 16})
+		if err != nil {
+			return "", "could not run " + engine + ": " + err.Error()
+		}
+		var a struct {
+			Decision string `json:"decision"`
+			Reason   string `json:"reason"`
+		}
+		if json.Unmarshal(r.Stdout, &a) != nil || a.Decision != c.want {
+			return "", "the engine answered " + strconv.Quote(a.Decision) + " to a " + c.tool + " of " + c.path + ", not " + c.want +
+				strings.TrimSuffix(" ("+capText(a.Reason, 120)+")", " ()")
+		}
+	}
+	return format, ""
+}
+
+// pluginFormat is the plugin format for what 'opencode --version' prints: "2" from 2.x on, "1" before; "" when it
+// names no version.
+func pluginFormat(version string) string {
+	digits := ""
+	for _, r := range version {
+		if r >= '0' && r <= '9' {
+			digits += string(r)
+		} else if digits != "" {
+			break
+		}
+	}
+	major, err := strconv.Atoi(digits)
+	switch {
+	case err != nil || major == 0:
+		return ""
+	case major >= 2:
+		return "2"
+	}
+	return "1"
+}
+
+// pluginStatus runs the plugin's self-test for adapter status and says whether the plugin is in place.
+func (e *Engine) pluginStatus(rec AdapterRecord) string {
+	if _, problem := OpenCodeCheck(e, rec.Engine); problem != "" {
+		return "self-test failed: " + problem
+	}
+	for _, f := range rec.Files {
+		if f.Path == adapter.OpenCodePluginPath {
+			return "ok"
+		}
+	}
+	return "the self-test passes now but the plugin is not written; run 'agentready adapter update opencode'"
 }

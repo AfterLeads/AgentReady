@@ -1,0 +1,14 @@
+== event
+{
+  "tool": "gemini",
+  "event": "session-start",
+  "native": "SessionStart",
+  "session": "g-1",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": null,
+  "source": "startup"
+}
+== render context (exit 0)
+{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"AgentReady: orientation"}}
+== fail (exit 0)

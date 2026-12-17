@@ -25,6 +25,8 @@ type Rule struct {
 	Reason      string   `yaml:"reason" json:"reason,omitempty"`
 	Alternative string   `yaml:"alternative" json:"alternative,omitempty"`
 	Tags        []string `yaml:"tags" json:"tags,omitempty"`
+	// Pack names the opt-in group the rule belongs to (guard.packs); a rule without one always applies.
+	Pack string `yaml:"pack" json:"pack,omitempty"`
 
 	program, any, all, none, env, fedBy []*regexp.Regexp
 	sub                                 [][]*regexp.Regexp
@@ -53,7 +55,11 @@ type Rules struct {
 	List    []*Rule `yaml:"rules"`
 }
 
-var whens = map[string]bool{"push-protected": true, "merge-protected": true, "packages": true}
+var whens = map[string]bool{"push-protected": true, "merge-protected": true, "packages": true, "lookalike-packages": true}
+
+// Packs are the opt-in rule groups guard.packs can turn on: destructive commands against cloud resources, databases
+// and containers. They are off by default because the same programs have harmless uses a project may rely on.
+var Packs = []string{"cloud", "containers", "database"}
 
 // LoadRules parses and checks a rule table.
 func LoadRules(data []byte) (*Rules, error) {
@@ -79,6 +85,8 @@ func LoadRules(data []byte) (*Rules, error) {
 			return nil, fmt.Errorf("guard rules: %s denies without a reason", x.ID)
 		case x.Match.When != "" && !whens[x.Match.When]:
 			return nil, fmt.Errorf("guard rules: %s has unknown check %q", x.ID, x.Match.When)
+		case x.Pack != "" && !contains(Packs, x.Pack):
+			return nil, fmt.Errorf("guard rules: %s has unknown pack %q", x.ID, x.Pack)
 		}
 		seen[x.ID] = true
 		var err error

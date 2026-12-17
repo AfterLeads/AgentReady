@@ -67,12 +67,12 @@ func wrap(s string, width int) string {
 
 // groups orders the overview of 'help'.
 var groups = []struct{ title, prefix string }{
-	{"Getting started", "init|version|doctor|status|next|help|detect|env|config|ui"},
-	{"Sessions and recovery", "session|resume|checkpoint|stop|context"},
+	{"Getting started", "init|version|doctor|status|next|help|explain|detect|env|config|import|ui"},
+	{"Sessions and recovery", "session|resume|checkpoint|undo|stop|context"},
 	{"Planning", "new|lint|plan|trace|spec|impact|question|assumption|risk|pcr|adopt"},
-	{"Features and tasks", "feature|task|step|run|verify|evidence|scope|finding"},
-	{"Review, approval and merge", "review|approval|approve|deny|resolve|request|merge|push|pr|phase|release|rollback|worktree"},
-	{"Memory and kit", "memory|secrets|adapter|kit"},
+	{"Features and tasks", "feature|task|step|run|verify|check|evidence|scope|finding"},
+	{"Review, approval and merge", "review|approval|approve|deny|resolve|request|merge|overlap|push|pr|phase|release|rollback|worktree"},
+	{"Memory and kit", "memory|secrets|deps|adapter|mcp|kit"},
 	{"Maintenance", "hooks|hook|log|state|migrate|vault|report|uninstall|key"},
 }
 

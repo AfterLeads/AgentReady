@@ -1,0 +1,16 @@
+== event
+{
+  "tool": "claude-code",
+  "event": "config-change",
+  "native": "ConfigChange",
+  "session": "abc123",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": null,
+  "source": "local_settings",
+  "file": "/work/app/.claude/settings.local.json"
+}
+== render context (exit 0)
+== render deny (exit 0)
+{"decision":"block","reason":"AgentReady: GR-ADAPTER-01: the change removes the hooks. Instead: agentready adapter update claude-code","systemMessage":"AgentReady: GR-ADAPTER-01: the change removes the hooks. Instead: agentready adapter update claude-code"}
+== fail (exit 0)

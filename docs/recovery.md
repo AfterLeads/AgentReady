@@ -110,6 +110,45 @@ A human then does one of two things:
   protected-branch commit this moves the protection base to the branch tip; for a linked commit it removes the link
   and reopens the task.
 
+## Undo
+
+`agentready undo` reverses the engine's last change that recorded its inverse, while nothing has changed since:
+
+- a clean `feature update`: the branch goes back to where the update found it, reset with `--keep` where it is
+  checked out, so local changes stay;
+- an import into `config.yaml` (`import repowill --write`): the earlier file comes back. A person confirms at the
+  terminal, as for the import itself.
+- a `checkpoint restore`: the files it replaced come back from the checkpoint it took first (see
+  [execution.md](execution.md#going-back-to-a-checkpoint)).
+
+Running `undo` again steps further back. Each undo is an entry of its own, so `agentready undo <entry>` on it does
+the change again. `agentready undo --list` shows the recent changes and whether each can be undone now. A branch
+that moved, or a `config.yaml` edited since, is never put back (`AR-E0988`), so later work is never lost. Merges into
+a protected branch are not undone this way: a merged feature is rolled back with a revert (see
+[merge.md](merge.md#rolling-back-a-merged-feature)).
+
+## A message you do not recognise
+
+Every refusal carries a stable code. `agentready explain AR-E0950` prints what it means, why it appears, what to do
+and its exit code; `0950` or `e0950` work as well.
+
+### Messages in Arabic
+
+Set `AGENTREADY_LANG=ar` to see refusals and `explain` in Arabic. Codes, commands, file names and the values
+filled into a message stay as they are, so a message can be looked up and acted on in either language. Output with
+`--json` stays in English, and `explain --json` also carries the Arabic text under `ar`.
+
+```sh
+AGENTREADY_LANG=ar agentready explain AR-E0950
+```
+
+## A status line for agent tools
+
+`agentready status --line` prints one short line, for example `AgentReady · feat/sign-in +2 · AR-TASK-0003 · 1
+waiting for a human`: the branch with its number of changed files, the task in progress, a stop, and what waits for
+a human or is blocked. Outside a project it prints nothing and succeeds, so a status bar never shows an error. In
+Claude Code, set it as the `statusLine` command in your settings.
+
 ## Choices made
 
 - The checks run in a fixed order (C1 to C13); violations are listed after the regular rows.

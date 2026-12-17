@@ -3,9 +3,11 @@
 package platform
 
 import (
+	"archive/zip"
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -283,3 +285,34 @@ func Stat(p string) (fs.FileInfo, error) { return os.Stat(p) }
 func NullDevice() string { return os.DevNull }
 
 func dirOf(p string) string { return filepath.Dir(p) }
+
+// ReadZip calls fn for every regular file in the zip archive at path, in archive order, stopping at fn's first error.
+// Each entry is read whole, refusing entries larger than limit bytes (0 = no limit).
+func ReadZip(path string, limit int64, fn func(name string, data []byte) error) error {
+	r, err := zip.OpenReader(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Close() }()
+	for _, f := range r.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		if limit > 0 && f.UncompressedSize64 > uint64(limit) {
+			return fmt.Errorf("%s in %s is %d bytes, larger than the limit of %d", f.Name, path, f.UncompressedSize64, limit)
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return err
+		}
+		b, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			return err
+		}
+		if err := fn(f.Name, b); err != nil {
+			return err
+		}
+	}
+	return nil
+}

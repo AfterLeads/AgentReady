@@ -1,0 +1,1 @@
+{"clineVersion":"3.40.0","hookName":"PreToolUse","taskId":"t-7","workspaceRoots":["/work/app"],"preToolUse":{"toolName":"write_to_file","parameters":{"path":".agentready/config.yaml","content":"x"}}}

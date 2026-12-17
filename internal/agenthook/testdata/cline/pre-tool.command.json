@@ -1,0 +1,1 @@
+{"clineVersion":"3.40.0","hookName":"PreToolUse","timestamp":"1765879200000","taskId":"t-7","workspaceRoots":["/work/app"],"userId":"u","preToolUse":{"toolName":"execute_command","parameters":{"command":"git push --force origin main","requires_approval":"false"}}}

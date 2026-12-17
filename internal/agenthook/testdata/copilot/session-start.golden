@@ -1,0 +1,12 @@
+== event
+{
+  "tool": "copilot",
+  "event": "session-start",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": null,
+  "source": "new"
+}
+== render context (exit 0)
+{"additionalContext":"AgentReady: orientation"}
+== fail (exit 0)

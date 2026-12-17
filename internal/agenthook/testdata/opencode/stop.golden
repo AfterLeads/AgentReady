@@ -1,0 +1,14 @@
+== event
+{
+  "tool": "opencode",
+  "event": "stop",
+  "session": "ses_01",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": null
+}
+== render context (exit 0)
+{"context":"AgentReady: orientation"}
+== render feedback (exit 0)
+{"decision":"feedback","reason":"AgentReady: these checks fail at the end of your turn.\n- unit: exit code 1"}
+== fail (exit 0)

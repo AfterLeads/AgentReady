@@ -95,6 +95,10 @@ func runsDuringStop(c *Ctx) bool {
 		return true
 	case "doctor":
 		return !c.Bool("fix")
+	case "merge":
+		return c.Bool("preview") // a preview changes nothing
+	case "undo":
+		return c.Bool("list")
 	}
 	return false
 }

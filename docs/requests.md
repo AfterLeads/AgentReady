@@ -108,7 +108,7 @@ card carries the `SANDBOX` banner. A `policy` request is always decided by a hum
 The policy is the part of `config.yaml` that guards the work: the profile, the protected branches, the gates named
 by a gate profile (command, parser, report, coverage), the gate profiles, the attempt, round and repeat limits,
 budgets, approval settings, required review lenses and security globs, the minimum plan completeness, scope, deps,
-guard and Definition-of-Done settings. Everything else may change freely.
+guard and Definition-of-Done settings, the `checks` settings once a gate in a profile runs a repository check, and the commit rules of `git.commit` (identity, size, signing) once one is set. Everything else may change freely.
 
 At every changing command AgentReady compares the policy of `config.yaml` with the approved one:
 

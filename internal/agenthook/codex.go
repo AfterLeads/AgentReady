@@ -92,6 +92,9 @@ func (codex) Render(ev *Event, out Output) Reply {
 		s.AdditionalContext = out.Context
 		return Reply{Stdout: mustJSON(map[string]any{"hookSpecificOutput": s})}
 	case Stop:
+		if out.Feedback != "" {
+			return Reply{Stdout: mustJSON(map[string]any{"decision": "block", "reason": out.Feedback})}
+		}
 		return Reply{Stdout: []byte("{}\n")}
 	}
 	return Reply{}

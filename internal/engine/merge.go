@@ -41,6 +41,7 @@ type MergeResult struct {
 	DeleteRequest string   `json:"delete_request,omitempty"`
 	Escalation    string   `json:"escalation,omitempty"`
 	Message       string   `json:"message"`
+	Evidence      string   `json:"evidence"` // the hash of the evidence manifest, also in the commit's trailer
 	Warnings      []string `json:"warnings"`
 }
 
@@ -246,6 +247,18 @@ func (e *Engine) Merge(id string, progress func(config.Gate, *GateResult)) (*Mer
 			core.M("AR-E0971", "{feature}", f.ID, "{n}", "1", "{conditions}", fs.Branch+" moved to "+gitx.ShortOid(now)+" while the merge ran; its review and approval no longer cover it"))
 	}
 	msg := e.mergeMessage(s, f, target, res)
+	manifest, evidence, err := e.evidenceManifest(f.ID, fs.Branch, head, target, rec.ID, res.Review, res.Approval)
+	if err != nil {
+		_, _ = place.Run("merge", "--abort")
+		return nil, aborted("commit", "the evidence records could not be read: "+firstLine(err.Error()), rec.ID, nil, err)
+	}
+	signer, err := e.evidenceSigner()
+	if err != nil {
+		_, _ = place.Run("merge", "--abort")
+		return nil, aborted("commit", "the evidence key cannot be used", rec.ID, nil, err)
+	}
+	msg += EvidenceTrailer + ": " + evidence + "\n"
+	res.Evidence = evidence
 	res.Message = msg
 	tok, err := e.newToken("merge "+f.ID, "refs/heads/"+target, targetHead, "")
 	if err != nil {
@@ -267,6 +280,9 @@ func (e *Engine) Merge(id string, progress func(config.Gate, *GateResult)) (*Mer
 		return nil, err
 	}
 	res.Commit = commit
+	if w := e.writeEvidenceNote(commit, evidence, manifest, signer); w != "" {
+		res.Warnings = append(res.Warnings, w)
+	}
 	if out, err := e.Repo.Run("rev-list", "--parents", "-n", "1", commit); err == nil {
 		if parts := strings.Fields(out); len(parts) > 1 {
 			res.Parents = parts[1:]
@@ -302,7 +318,10 @@ func (e *Engine) Merge(id string, progress func(config.Gate, *GateResult)) (*Mer
 		}
 		if err := tx.Emit(eventlog.Event{Type: "merge.completed", Subject: subj, Data: map[string]any{
 			"branch": fs.Branch, "head": head, "target": target, "commit": commit, "parents": res.Parents, "tree": tree,
-			"post_run": res.PostRun, "post_result": res.PostResult}}); err != nil {
+			"post_run": res.PostRun, "post_result": res.PostResult, "evidence": evidence}}); err != nil {
+			return err
+		}
+		if err := e.V.WriteJSON(rec.Dir+"/evidence.json", manifest); err != nil {
 			return err
 		}
 		if r, err := e.readApproval(res.Approval); res.Approval != "" && err == nil {

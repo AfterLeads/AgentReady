@@ -81,11 +81,14 @@ type Context struct {
 	ProtectedBranches []string                // resolved protected and integration branches
 	UnknownCommand    string                  // guard.unknown_command: allow | ask | deny
 	AllowlistOnly     bool                    // guard.allowlist_only
+	Packs             []string                // guard.packs: the opt-in rule groups that apply
 	Network           string                  // guard.network: allow | ask
 	ProtectedPaths    []string                // guard.protected_paths (globs, project-relative)
 	ScopeEnforcement  string                  // scope.enforcement: warn | block
 	Scope             []string                // the active task's or feature's scope globs; empty: no scope
 	Preapproved       []string                // deps.preapproved
+	LookalikeProtect  []string                // deps.lookalike_protect
+	LookalikeIgnore   []string                // deps.lookalike_ignore
 	Approved          map[string]ApprovedItem // project-relative paths of approved specification and plan items
 	AdapterFiles      []string                // project-relative paths (globs) that adapters own
 	Timeout           time.Duration           // the decision budget before failing closed; 0: two seconds
@@ -320,6 +323,9 @@ func (g *Guard) segment(ctx *Context, call Call, role string, s Segment, v *verd
 	checks := func(name string, s Segment) bool { return g.when(ctx, name, s) }
 	matched, allowed, read := false, false, false
 	for _, r := range g.Rules.List {
+		if r.Pack != "" && !contains(ctx.Packs, r.Pack) {
+			continue
+		}
 		if !r.matches(s, checks) {
 			continue
 		}
@@ -337,6 +343,14 @@ func (g *Guard) segment(ctx *Context, call Call, role string, s Segment, v *verd
 			allowed = true
 			read = read || r.hasTag("read")
 			continue
+		}
+		if r.ID == "GR-DEP-02" {
+			var texts, targets []string
+			for _, l := range g.lookalikes(ctx, s) {
+				texts, targets = append(texts, l.Text()), append(targets, l.Target)
+			}
+			d.Reason = strings.Join(texts, "; ")
+			d.Alternative = strings.Replace(d.Alternative, "<target>", strings.Join(targets, ","), 1)
 		}
 		if r.ID == "GR-DEP-01" {
 			d.Alternative = strings.Replace(d.Alternative, "<name>", strings.Join(g.newPackages(ctx, s), ","), 1)
@@ -413,6 +427,8 @@ func (g *Guard) when(ctx *Context, name string, s Segment) bool {
 		return ctx.Branch != "" && contains(ctx.ProtectedBranches, ctx.Branch)
 	case "packages":
 		return len(g.newPackages(ctx, s)) > 0
+	case "lookalike-packages":
+		return len(g.lookalikes(ctx, s)) > 0
 	}
 	return false
 }

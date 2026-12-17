@@ -1,0 +1,12 @@
+== event
+{
+  "tool": "opencode",
+  "event": "user-prompt",
+  "session": "ses_01",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": "approve AR-APR-3"
+}
+== render context (exit 0)
+{"context":"AgentReady: orientation"}
+== fail (exit 0)

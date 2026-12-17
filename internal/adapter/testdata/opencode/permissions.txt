@@ -346,6 +346,16 @@ read .pypirc deny
 read */.pypirc deny
 read credentials.json deny
 read */credentials.json deny
+read .git-credentials deny
+read */.git-credentials deny
+read .pgpass deny
+read */.pgpass deny
+read *.kdbx deny
+read */*.kdbx deny
+read *.keystore deny
+read */*.keystore deny
+read *.jks deny
+read */*.jks deny
 edit .agentready/state/* deny
 edit */.agentready/state/* deny
 edit .agentready/records/* deny

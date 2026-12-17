@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // Policy is the part of the configuration that guards the work: what a change may only weaken with a
@@ -27,6 +28,26 @@ type Policy struct {
 	DoD               DoD             `json:"dod"`
 	Triggers          []string        `json:"triggers,omitempty"`
 	Evidence          *PhaseEvidence  `json:"evidence,omitempty"`
+	Checks            *Checks         `json:"checks,omitempty"`
+	Commits           *PolicyCommits  `json:"commits,omitempty"`
+	Docs              *PolicyDocs     `json:"docs,omitempty"`
+}
+
+// PolicyDocs are the documentation rules builtin:docs applies, in the policy once a gate in a profile runs it.
+type PolicyDocs struct {
+	Required  []string `json:"required"`
+	Coupling  []string `json:"coupling"` // "when → need", sorted
+	NotNeeded string   `json:"not_needed_trailer"`
+	Changelog []string `json:"changelog"` // "file: type", sorted
+	StaleDays int      `json:"stale_days"`
+}
+
+// PolicyCommits are the commit rules that guard who commits and how much: present only once one is set, so a
+// policy approved before they existed keeps its hash.
+type PolicyCommits struct {
+	Identity Identity `json:"identity"`
+	Atomic   Atomic   `json:"atomic"`
+	Signing  string   `json:"signing"`
 }
 
 // PolicyLimits are the limits that bound how long an agent may try.
@@ -55,26 +76,55 @@ func PolicyOf(c Config) Policy {
 		Review:          PolicyReview{sorted(c.Review.RequiredLenses), sorted(c.Review.SecurityGlobs), c.Review.ModelDiversity},
 		MinCompleteness: c.Planning.MinCompleteness,
 		Scope:           c.Scope,
-		Deps:            Deps{Preapproved: sorted(c.Deps.Preapproved), Licences: sorted(c.Deps.Licences)},
-		Guard:           c.Guard,
-		DoD:             DoD{Placeholders: sorted(c.DoD.Placeholders), ForbidNewSkips: c.DoD.ForbidNewSkips},
-		Triggers:        sorted(c.Triggers),
+		Deps: Deps{Preapproved: sorted(c.Deps.Preapproved), Licences: sorted(c.Deps.Licences),
+			LookalikeProtect: sorted(c.Deps.LookalikeProtect), LookalikeIgnore: sorted(c.Deps.LookalikeIgnore), Advisories: sorted(c.Deps.Advisories),
+			VEX: c.Deps.VEX},
+		Guard:    c.Guard,
+		DoD:      DoD{Placeholders: sorted(c.DoD.Placeholders), ForbidNewSkips: c.DoD.ForbidNewSkips},
+		Triggers: sorted(c.Triggers),
 	}
 	if len(c.Evidence.Phase.Levels)+len(c.Evidence.Phase.Environments) > 0 {
 		p.Evidence = &PhaseEvidence{Levels: sorted(c.Evidence.Phase.Levels), Environments: sorted(c.Evidence.Phase.Environments)}
 	}
 	p.Approval.Channels = sorted(p.Approval.Channels)
 	p.Guard.ProtectedPaths = sorted(p.Guard.ProtectedPaths)
+	p.Guard.Packs = sorted(p.Guard.Packs)
 	used := map[string]bool{}
 	for _, ids := range [][]string{p.GateProfiles.Task, p.GateProfiles.Feature, p.GateProfiles.Merge, p.GateProfiles.Phase} {
 		for _, id := range ids {
 			used[id] = true
 		}
 	}
+	checks, docs := false, false
 	for _, g := range c.Gates {
 		if used[g.ID] {
-			p.Gates[g.ID] = Gate{ID: g.ID, Run: g.Run, Parser: nonEmpty(g.Parser, "none"), Report: g.Report, Coverage: g.Coverage}
+			p.Gates[g.ID] = Gate{ID: g.ID, Run: g.Run, Parser: nonEmpty(g.Parser, "none"), Report: g.Report, Coverage: g.Coverage,
+				Paths: sorted(g.Paths), Inputs: sorted(g.Inputs)}
+			checks = checks || hasStr(CheckGates, g.Run)
+			docs = docs || g.Run == "builtin:docs"
 		}
+	}
+	if cm := c.Git.Commit; len(cm.Identity.Allowed) > 0 || cm.Atomic.MaxFiles > 0 || cm.Atomic.MaxLines > 0 || cm.Atomic.MatchTypes ||
+		(cm.Signing != "" && cm.Signing != "off") {
+		p.Commits = &PolicyCommits{Identity: Identity{Allowed: sorted(cm.Identity.Allowed), Committer: cm.Identity.Committer},
+			Atomic:  Atomic{MaxFiles: cm.Atomic.MaxFiles, MaxLines: cm.Atomic.MaxLines, Ignore: sorted(cm.Atomic.Ignore), MatchTypes: cm.Atomic.MatchTypes},
+			Signing: nonEmpty(cm.Signing, "off")}
+	}
+	if docs {
+		d := &PolicyDocs{Required: sorted(c.Docs.Required), NotNeeded: c.Docs.NotNeeded, StaleDays: c.Docs.StaleDays, Coupling: []string{}, Changelog: []string{}}
+		for _, cp := range c.Docs.Coupling {
+			d.Coupling = append(d.Coupling, strings.Join(sorted(cp.When), ",")+" → "+strings.Join(sorted(cp.Need), ","))
+		}
+		for _, t := range c.Docs.Changelog.Types {
+			d.Changelog = append(d.Changelog, c.Docs.Changelog.File+": "+t)
+		}
+		d.Coupling, d.Changelog = sorted(d.Coupling), sorted(d.Changelog)
+		p.Docs = d
+	}
+	if checks || len(c.Checks.PreCommit) > 0 { // the check settings decide a result only when a gate or the hook runs a check
+		p.Checks = &Checks{Files: CheckFiles{MaxKB: c.Checks.Files.MaxKB, Forbidden: sorted(c.Checks.Files.Forbidden)},
+			Text: CheckText{Rules: sorted(c.Checks.Text.Rules)}, Workflows: c.Checks.Workflows, Ignore: sorted(c.Checks.Ignore),
+			Exceptions: c.Checks.Exceptions, PreCommit: preCommitChecks(c.Checks.PreCommit)}
 	}
 	return p
 }
@@ -159,8 +209,18 @@ func Weakenings(approved, next Policy) []string {
 		}
 		lowered("gate "+id+" coverage.min", old.Coverage.Min, g.Coverage.Min)
 		flagOff("gate "+id+" coverage.ratchet", old.Coverage.Ratchet, g.Coverage.Ratchet)
+		if len(g.Paths) > 0 && len(old.Paths) == 0 {
+			add("gate %s now runs only when its paths change", id)
+		} else if len(old.Paths) > 0 && len(g.Paths) > 0 { // no paths at all runs the gate always
+			removed("gate "+id+" paths", old.Paths, g.Paths)
+		}
 		if old.Coverage.Format != "" && g.Coverage.Format == "" {
 			add("gate %s no longer reads coverage", id)
+		}
+		if len(g.Inputs) > 0 && len(old.Inputs) == 0 {
+			add("gate %s now reuses a passing result while its inputs are unchanged", id)
+		} else if len(old.Inputs) > 0 && len(g.Inputs) > 0 { // fewer inputs reuse a result more often
+			removed("gate "+id+" inputs", old.Inputs, g.Inputs)
 		}
 	}
 	raised("limits.task_attempts", approved.Limits.TaskAttempts, next.Limits.TaskAttempts)
@@ -185,10 +245,16 @@ func Weakenings(approved, next Policy) []string {
 	weaker("scope.enforcement", []string{"warn", "block"}, approved.Scope.Enforcement, next.Scope.Enforcement)
 	added("deps.preapproved", approved.Deps.Preapproved, next.Deps.Preapproved)
 	added("deps.licences", approved.Deps.Licences, next.Deps.Licences)
+	removed("deps.lookalike_protect", approved.Deps.LookalikeProtect, next.Deps.LookalikeProtect)
+	added("deps.lookalike_ignore", approved.Deps.LookalikeIgnore, next.Deps.LookalikeIgnore)
+	removed("deps.advisories", approved.Deps.Advisories, next.Deps.Advisories)
+	added("deps.vex", vexKeys(approved.Deps.VEX), vexKeys(next.Deps.VEX))
 	weaker("guard.unknown_command", []string{"allow", "ask", "deny"}, approved.Guard.UnknownCommand, next.Guard.UnknownCommand)
 	flagOff("guard.allowlist_only", approved.Guard.AllowlistOnly, next.Guard.AllowlistOnly)
 	weaker("guard.network", []string{"allow", "ask"}, approved.Guard.Network, next.Guard.Network)
 	removed("guard.protected_paths", approved.Guard.ProtectedPaths, next.Guard.ProtectedPaths)
+	removed("guard.packs", approved.Guard.Packs, next.Guard.Packs)
+	flagOff("guard.require_mcp_pins", approved.Guard.RequireMCPPins, next.Guard.RequireMCPPins)
 	removed("dod.placeholders", approved.DoD.Placeholders, next.DoD.Placeholders)
 	flagOff("dod.forbid_new_skips", approved.DoD.ForbidNewSkips, next.DoD.ForbidNewSkips)
 	if approved.Evidence != nil {
@@ -199,10 +265,68 @@ func Weakenings(approved, next Policy) []string {
 		removed("evidence.phase.levels", approved.Evidence.Levels, levels)
 		removed("evidence.phase.environments", approved.Evidence.Environments, envs)
 	}
+	if approved.Checks != nil {
+		next := next.Checks
+		if next == nil {
+			next = &Checks{}
+		}
+		budget("checks.files.max_kb", approved.Checks.Files.MaxKB, next.Files.MaxKB)
+		removed("checks.files.forbidden", approved.Checks.Files.Forbidden, next.Files.Forbidden)
+		removed("checks.text.rules", approved.Checks.Text.Rules, next.Text.Rules)
+		added("checks.ignore", approved.Checks.Ignore, next.Ignore)
+		flagOff("checks.workflows.pin_actions", approved.Checks.Workflows.PinActions, next.Workflows.PinActions)
+		added("checks.exceptions", exceptionKeys(approved.Checks.Exceptions), exceptionKeys(next.Exceptions))
+		removed("checks.pre_commit", approved.Checks.PreCommit, next.PreCommit)
+	}
+	if a := approved.Docs; a != nil {
+		n := next.Docs
+		if n == nil {
+			n = &PolicyDocs{}
+		}
+		removed("docs.required", a.Required, n.Required)
+		removed("docs.coupling", a.Coupling, n.Coupling)
+		removed("docs.changelog", a.Changelog, n.Changelog)
+		budget("docs.stale_days", a.StaleDays, n.StaleDays)
+		if a.NotNeeded != n.NotNeeded && len(a.Coupling) > 0 {
+			add("docs.not_needed_trailer changes from %s to %s", a.NotNeeded, n.NotNeeded)
+		}
+	}
+	if a := approved.Commits; a != nil {
+		n := next.Commits
+		if n == nil {
+			n = &PolicyCommits{Signing: "off"}
+		}
+		if len(a.Identity.Allowed) > 0 && len(n.Identity.Allowed) == 0 {
+			add("git.commit.identity.allowed is emptied, so anyone may commit")
+		} else if len(a.Identity.Allowed) > 0 {
+			added("git.commit.identity.allowed", a.Identity.Allowed, n.Identity.Allowed)
+		}
+		flagOff("git.commit.identity.committer", a.Identity.Committer, n.Identity.Committer)
+		signRank := map[string]int{"off": 0, "any": 1, "ssh": 2, "gpg": 2}
+		if signRank[n.Signing] < signRank[a.Signing] || (signRank[a.Signing] == 2 && n.Signing != a.Signing) {
+			add("git.commit.signing changes from %s to %s", a.Signing, n.Signing)
+		}
+		budget("git.commit.atomic.max_files", a.Atomic.MaxFiles, n.Atomic.MaxFiles)
+		budget("git.commit.atomic.max_lines", a.Atomic.MaxLines, n.Atomic.MaxLines)
+		if a.Atomic.MaxFiles > 0 || a.Atomic.MaxLines > 0 {
+			added("git.commit.atomic.ignore", a.Atomic.Ignore, n.Atomic.Ignore)
+		}
+		flagOff("git.commit.atomic.match_types", a.Atomic.MatchTypes, n.Atomic.MatchTypes)
+	}
 	if len(approved.Triggers) > 0 { // a policy approved before triggers were part of it has none to remove
 		removed("triggers", approved.Triggers, next.Triggers)
 	}
 	return w
+}
+
+// exceptionKeys names each check exception with what it excuses and until when: a later date or another path is
+// a new exception.
+func exceptionKeys(xs []CheckException) []string {
+	var out []string
+	for _, x := range xs {
+		out = append(out, x.Check+" "+x.Rule+" "+strings.Join(sorted(x.Paths), ",")+" until "+x.Until)
+	}
+	return out
 }
 
 // missing returns the members of a that b lacks, in order.
@@ -242,4 +366,26 @@ func hasStr(list []string, x string) bool {
 		}
 	}
 	return false
+}
+
+// preCommitChecks are checks.pre_commit as gate names, sorted, so that "text" and "builtin:text" compare equal.
+func preCommitChecks(names []string) []string {
+	var out []string
+	for _, n := range names {
+		out = append(out, "builtin:"+strings.TrimPrefix(n, "builtin:"))
+	}
+	return sorted(out)
+}
+
+// vexKeys names VEX statements by advisory and package, sorted.
+func vexKeys(xs []VEX) []string {
+	var out []string
+	for _, x := range xs {
+		k := x.ID
+		if x.Package != "" {
+			k += " in " + x.Package
+		}
+		out = append(out, k)
+	}
+	return sorted(out)
 }

@@ -90,14 +90,24 @@ type Finding struct {
 	Path string `json:"path"`
 	Line int    `json:"line"`
 	Hash string `json:"hash"` // sha256 of the value, for an allowlist entry
+	// Commit is, in a history scan, the commit that added the line.
+	Commit string `json:"commit,omitempty"`
 }
 
-// Where is "path:line".
+// Where is "path:line", after "commit:" in a history scan.
 func (f Finding) Where() string {
-	if f.Line == 0 {
-		return f.Path
+	w := f.Path
+	if f.Line != 0 {
+		w += ":" + itoa(f.Line)
 	}
-	return f.Path + ":" + itoa(f.Line)
+	if f.Commit != "" {
+		c := f.Commit
+		if len(c) > 12 {
+			c = c[:12]
+		}
+		w = c + ":" + w
+	}
+	return w
 }
 
 // Allow is one allowlist entry: a path (a glob), a rule and the hash of the value.

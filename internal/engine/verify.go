@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,11 +30,15 @@ const reportLimit = 64 << 20
 
 // GateResult is one gate of a verification run.
 type GateResult struct {
-	ID              string              `json:"id"`
-	Command         string              `json:"command"`
-	Tags            []string            `json:"tags,omitempty"`
-	Environment     string              `json:"environment,omitempty"`
-	Isolated        bool                `json:"isolated,omitempty"`
+	ID          string   `json:"id"`
+	Command     string   `json:"command"`
+	Tags        []string `json:"tags,omitempty"`
+	Environment string   `json:"environment,omitempty"`
+	Isolated    bool     `json:"isolated,omitempty"`
+	// Skipped is set when the gate's paths matched nothing the work changed, so it did not run.
+	Skipped bool `json:"skipped,omitempty"`
+	// Reused names the run whose passing result this is: the gate's inputs, settings and engine were unchanged.
+	Reused          string              `json:"reused,omitempty"`
 	Result          string              `json:"result"` // pass | fail | timeout | error
 	ExitCode        int                 `json:"exit_code"`
 	DurationMS      int64               `json:"duration_ms"`
@@ -117,6 +122,8 @@ type VerifyOptions struct {
 	Review string
 	// Progress is told when a gate starts (res nil) and when it has finished.
 	Progress func(gate config.Gate, res *GateResult)
+	// Fresh runs every gate, reusing no earlier result.
+	Fresh bool
 }
 
 // ResolveGates returns the gates of a profile, or the named gates.
@@ -271,11 +278,24 @@ func (e *Engine) Verify(o VerifyOptions) (*VerifyRecord, error) {
 	pattern := e.criterionPattern()
 	var parts []verify.Criteria
 	logs := map[string][]byte{}
+	keys := map[string]string{}
 	for _, g := range gates {
 		if o.Progress != nil {
 			o.Progress(g, nil)
 		}
-		res, out := e.runGate(g, rec, reportDir, pattern)
+		var res *GateResult
+		var out []byte
+		if len(g.Inputs) > 0 && !g.Isolated {
+			keys[g.ID] = e.inputsKey(g, e.Work.Dir)
+			if !o.Fresh {
+				if res = e.reusedResult(g, keys[g.ID], rec); res != nil {
+					out = []byte(res.Summary + "\n")
+				}
+			}
+		}
+		if res == nil {
+			res, out = e.runGate(g, rec, reportDir, pattern)
+		}
 		logs[res.Log] = out
 		parts = append(parts, res.Criteria)
 		rec.Gates = append(rec.Gates, res)
@@ -306,6 +326,9 @@ func (e *Engine) Verify(o VerifyOptions) (*VerifyRecord, error) {
 			g.Results = nil // the test list is in the gate's report; the record keeps the summary
 		}
 		if err := e.V.WriteJSON(rec.Dir+"/run.json", rec); err != nil {
+			return err
+		}
+		if err := e.rememberResults(rec, keys); err != nil {
 			return err
 		}
 		results := map[string]string{}
@@ -400,6 +423,10 @@ func (e *Engine) runGate(g config.Gate, rec *VerifyRecord, reportDir string, pat
 	for _, k := range keys {
 		extra = append(extra, k+"="+g.Env[k])
 	}
+	if why, skip := e.pathsSkip(g, rec); skip {
+		res.Result, res.Summary, res.Skipped = verify.Pass, why, true
+		return res, []byte(why + "\n")
+	}
 	dir := e.Work.Dir
 	if g.Isolated {
 		// A pristine checkout of the head commit, so untracked and changed files cannot sway the gate.
@@ -413,6 +440,9 @@ func (e *Engine) runGate(g config.Gate, rec *VerifyRecord, reportDir string, pat
 	}
 	if g.Run == verify.BuiltinDocsLinks {
 		return e.docsLinkGate(res, dir)
+	}
+	if slices.Contains(config.CheckGates, g.Run) {
+		return e.findingsGate(res, g.Run, dir, rec)
 	}
 	pr, err := platform.Run(platform.Cmd{Args: platform.ShellArgs(g.Run), Dir: dir, Extra: extra, Timeout: timeout, Cap: OutputCap})
 	res.DurationMS, res.ExitCode, res.Truncated = pr.Duration.Milliseconds(), pr.ExitCode, pr.Truncated

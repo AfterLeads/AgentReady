@@ -30,6 +30,8 @@ type File struct {
 	Mode string
 	// Alt is where the file goes instead when Path is tracked by git (the engine changes no tracked file).
 	Alt string
+	// Exec marks a script the tool runs itself (Cline's hooks): it is written executable.
+	Exec bool
 }
 
 // Input is what an adapter renders from.
@@ -48,6 +50,9 @@ type Input struct {
 	Constitution []string
 	// Options are the tool's optional parts the user turned on (adapter install --with), from Tool.Options.
 	Options []string
+	// PluginFormat is the OpenCode major version the plugin is written for ("1" or "2"), set by the engine only when
+	// the plugin's self-test passed; empty leaves the plugin out.
+	PluginFormat string
 }
 
 // With reports whether an optional part is turned on.

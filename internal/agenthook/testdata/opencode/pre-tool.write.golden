@@ -1,0 +1,30 @@
+== event
+{
+  "tool": "opencode",
+  "event": "pre-tool",
+  "session": "ses_01",
+  "agent": {},
+  "cwd": "/work/app",
+  "call": {
+    "tool": "opencode",
+    "kind": "write",
+    "name": "write",
+    "paths": [
+      "/work/app/.agentready/config.yaml"
+    ],
+    "cwd": "/work/app",
+    "agent": {}
+  },
+  "prompt": null
+}
+== render allow (exit 0)
+{"decision":"allow"}
+== render ask (exit 0)
+{"decision":"ask","rule":"GR-GIT-09","reason":"amending a commit rewrites it","alternative":"make a new commit"}
+== render deny (exit 0)
+{"decision":"deny","rule":"GR-PROT-01","reason":"a force push rewrites shared history","alternative":"agentready push"}
+== render warn (exit 0)
+{"decision":"allow","context":"AgentReady: src/x.go is outside the task scope"}
+== fail (exit 2)
+{"decision":"deny","rule":"GR-FAIL-HOOK","reason":"the hook could not decide (the engine could not answer), so the call is denied","alternative":"run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'"}
+stderr: AgentReady: GR-FAIL-HOOK: the hook could not decide (the engine could not answer), so the call is denied. Instead: run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'

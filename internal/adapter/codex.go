@@ -10,7 +10,8 @@ const (
 )
 
 // codexHookEvents are the Codex hooks the adapter wires: Claude Code's event names and shape. PreToolUse has no
-// matcher, so it sees every tool; PostToolUse sees shell calls only, the ones the engine observes.
+// matcher, so it sees every tool; PostToolUse sees shell calls only, the ones the engine observes. Stop may run the
+// stop gates, so it gets a longer timeout.
 var codexHookEvents = []struct{ native, event, matcher string }{
 	{"PreToolUse", "pre-tool", ""},
 	{"UserPromptSubmit", "user-prompt", ""},
@@ -32,6 +33,9 @@ func CodexHooksJSON(in Input) []byte {
 		cmd := &node{kind: 'o'}
 		cmd.set("type", jsonString("command"))
 		cmd.set("command", jsonString(HookCommand(in.Engine, ToolCodex, h.event, h.event == "pre-tool")))
+		if h.event == "stop" {
+			cmd.set("timeout", &node{kind: 's', raw: []byte("600")}) // the stop gates may run builds and tests
+		}
 		group.set("hooks", &node{kind: 'a', arr: []*node{cmd}})
 		hooks.set(h.native, &node{kind: 'a', arr: []*node{group}})
 	}

@@ -547,6 +547,7 @@ type FeatureStatusView struct {
 	MergedInto    string         `json:"merged_into,omitempty"` // an integrated feature: the target
 	MergeCommit   string         `json:"merge_commit,omitempty"`
 	Conflicts     []Conflict     `json:"conflicts"` // files a merge would conflict in, with the target and with other features in flight
+	Overlaps      []Overlap      `json:"overlaps"`  // other features in flight that change some of the same files
 }
 
 // Conflict lists the files where merging a feature with another line of work would conflict.
@@ -568,7 +569,7 @@ func (e *Engine) FeatureStatus(id string) (*FeatureStatusView, error) {
 	if f == nil {
 		return nil, notFound(id, "feature", "run 'agentready plan show <plan>'")
 	}
-	v := &FeatureStatusView{Feature: f.ID, Title: f.Title, Branch: f.Branch, Status: "planned", Tasks: map[string]int{}, Prerequisites: []Prerequisite{}, Conflicts: []Conflict{}}
+	v := &FeatureStatusView{Feature: f.ID, Title: f.Title, Branch: f.Branch, Status: "planned", Tasks: map[string]int{}, Prerequisites: []Prerequisite{}, Conflicts: []Conflict{}, Overlaps: []Overlap{}}
 	fs := e.State.Features[f.ID]
 	head := ""
 	if fs != nil {
@@ -660,6 +661,7 @@ func (e *Engine) FeatureStatus(id string) (*FeatureStatusView, error) {
 	// F6: the trial merge into the target is clean; the merge profile on the merged tree runs at merge time.
 	v.Prerequisites = append(v.Prerequisites, e.trialMergePrerequisite(fs, head))
 	v.Conflicts = e.conflicts(fs, head)
+	v.Overlaps = e.featureOverlaps(fs, head)
 	// F7: the evidence that the feature's risk tags require exists.
 	v.Prerequisites = append(v.Prerequisites, e.riskPrerequisite(f, tasks))
 	v.Eligible = true

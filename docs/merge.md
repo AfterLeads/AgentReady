@@ -39,13 +39,45 @@ F6 is shown so you see a conflict early; `merge` itself checks for conflicts aga
    says so. A failure aborts the merge (`AR-E0973`).
 5. Records the merge commit with a one-time token for the target branch, so the hooks let exactly this update
    through. The message names identifiers only (titles only with `privacy.public_titles`) and carries the
-   trailers `AgentReady-Feature`, `AgentReady-Review`, `AgentReady-Approval`, `Reviewed-by` and `Approved-by`.
+   trailers `AgentReady-Feature`, `AgentReady-Review`, `AgentReady-Approval`, `Reviewed-by`, `Approved-by` and
+   `AgentReady-Evidence`. The last is the hash of the evidence manifest kept with the merge run
+   (`state/runs/<run>/evidence.json`): the run record and the review record, each with the SHA-256 of its file, and
+   the canonical hash of what the approval approved and its decision (consuming the approval changes only the rest).
+   The same manifest and hash go into a note on the merge commit under `refs/notes/agentready-evidence`
+   (see [Evidence notes](#evidence-notes)).
 6. Records `merge.completed`, marks the feature integrated and its tasks merged, and consumes the approval: a
    second merge needs a new approval.
 7. Pushes the target when `git.push` is `auto` and the remote exists.
 
 When the tree differs from the verified one, or the merged tree's checks fail afterwards, the merge stays (it is
 history), the command exits 1 and an escalation of kind `red_target` asks a human how to repair the target.
+
+## Evidence notes
+
+Each merge commit gets a git note under `refs/notes/agentready-evidence`: the evidence manifest, its hash (the same
+as the `AgentReady-Evidence` trailer) and, with `evidence.sign` on, an Ed25519 signature of that hash. The note
+travels with the history when you push it:
+
+```sh
+git push origin refs/notes/agentready-evidence
+git fetch origin refs/notes/agentready-evidence:refs/notes/agentready-evidence
+```
+
+To sign, a person makes the key once in their own terminal, then turns the setting on (a policy change):
+
+```sh
+agentready evidence key --public .agentready-evidence.pub
+```
+
+The private key stays in your user folder (`AGENTREADY_HOME`), outside every repository; commit the public file so
+anyone can check. While `evidence.sign` is on, a merge whose key is missing or unreadable stops before its commit
+(`AR-E0992`); it never goes ahead unsigned. A note that cannot be written is a warning: the commit and its trailer
+stand.
+
+`agentready evidence verify [<rev>]` checks the merge commits reachable from `<rev>` (default `HEAD`): every commit
+with the trailer needs its note, the note's hash must equal the trailer and its manifest, and the manifest's head must
+be a parent of the commit. With `--key <file>` every note must also be signed by that key. It reads git only, so it
+runs in CI or in any clone without the vault, and exits 1 (`AR-E0993`) listing each commit that fails.
 
 ## Settings
 
@@ -55,6 +87,7 @@ history), the command exits 1 and an escalation of kind `red_target` asks a huma
 | `git.merge.after_merge` | `keep` the branch, or `archive` it: tag `archive/<branch>` at its tip and file a `delete-branch` request, so the branch goes only after a human approves | `keep` |
 | `git.push` | `auto` (push after `task done` and after a merge), `manual` (`agentready push`) or `never` | `auto` |
 | `git.remote` | the remote to fetch from and push to | `origin` |
+| `evidence.sign` | sign each merge's evidence note with the key `agentready evidence key` made | `false` |
 | `gate_profiles.merge` | the gates that must pass on the merged tree | empty: the feature's profile |
 
 ## Pull-request mode
@@ -110,6 +143,32 @@ GitHub applies branch protection to a private repository only on a paid plan (Pr
 Free it works on public repositories. Changing it needs admin rights on the repository. Either refusal is explained
 with `AR-E0859`. A remote that is not on GitHub is refused with `AR-E0858`.
 
+### Rulesets
+
+`--rulesets` uses a repository ruleset instead of classic branch protection. The ruleset is named
+`agentready <branch>`, covers `refs/heads/<branch>`, has no bypass actors, and holds the rules `deletion` and
+`non_fast_forward`; in pr mode it adds `pull_request` with merge commits as the only allowed merge method. Applying
+again updates the same ruleset in place, so it also repairs drift.
+
+```sh
+agentready remote protect --rulesets --apply --reason "…"
+```
+
+### Checking for drift
+
+`agentready remote check` reads, with `gh`, every ruleset and the classic protection that apply to the branch and
+compares them with the merge mode: force pushes and deletions refused, merge commits allowed (no linear-history rule),
+and a pull request required in pr mode only. It changes nothing and exits 1 (`AR-E0995`) when GitHub has drifted.
+
+### Checking evidence in CI
+
+`agentready ci init` writes `.github/workflows/agentready.yml`. On each push to the default branch and each pull
+request it fetches `refs/notes/agentready-evidence` and runs `agentready evidence verify`, with `--key` when
+`.agentready-evidence.pub` is committed. The token is read-only (`contents: read`), the checkout action is pinned to
+a full commit hash with `persist-credentials: false`, and AgentReady is installed from its release after the
+checksum is checked, so the workflow passes the `workflows` check. An existing file is kept (`AR-E0996`) unless you
+pass `--force`; `--dry-run` prints the workflow.
+
 ## Rolling back a merged feature
 
 A merge is never undone by rewriting history. `agentready rollback plan` prints the procedure and files a request:
@@ -131,6 +190,22 @@ same files. `request run` stages the revert only on a branch that is not protect
 `agentready feature update` merges the target into the feature branch with a merge commit; it never rebases. The
 feature's review and approval then no longer cover the head, so request a new review and approval. On a conflict
 the merge is left in progress for you to resolve and commit (`AR-E0976`).
+
+A clean update can be taken back with `agentready undo` while the branch has not moved since: the branch goes back
+to where the update found it. The review and approval it made stale stay stale.
+
+## Previewing a merge
+
+`agentready merge <feature> --preview` changes nothing. It lists the commits and files the merge would bring in, the
+files that conflict with the target, the gates the merge profile would run, every prerequisite that still blocks it
+and the merge message as far as it is known now. It exits 0 when the merge could run now and 1 otherwise
+(`AR-E0989`).
+
+## Features that change the same files
+
+`agentready overlap` lists the features in flight whose branches change some of the same files. Shared files may
+still merge cleanly, so this is a note on whom to talk to before the second merge; `feature status` shows the same
+list under "Also changed by", after the conflicts its trial merges found.
 
 ## Choices made here
 

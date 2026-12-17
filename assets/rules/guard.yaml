@@ -76,7 +76,7 @@ rules:
     match: {program: [git], sub: [reset], any: [--hard, --merge, --keep]}
     decision: deny
     reason: this reset throws away uncommitted work
-    alternative: git restore --staged <path> to unstage, or agentready checkpoint before a human resets
+    alternative: git restore --staged <path> to unstage, or record agentready checkpoint, then let a human reset
   - id: GR-GIT-02
     category: git-destructive
     match: {program: [git], sub: [checkout], any: [--, .]}
@@ -327,6 +327,12 @@ rules:
     alternative: ask the human to install the tool
 
   # ----------------------------------------------------- packages-project
+  - id: GR-DEP-02
+    category: packages-project
+    match: {when: lookalike-packages}
+    decision: deny
+    reason: the package name looks like a popular package
+    alternative: check the spelling and use <target>; if the name is right, ask the human to add it to deps.lookalike_ignore
   - id: GR-DEP-01
     category: packages-project
     match: {when: packages}
@@ -337,10 +343,122 @@ rules:
   # ---------------------------------------------------------- secrets-read
   - id: GR-SEC-01
     category: secrets-read
-    match: {program: [cat, less, more, head, tail, bat, batcat, nl, od, xxd, hexdump, strings, base64, grep, rg, egrep, fgrep, awk, sed, cut, sort, uniq, source, ., cp, copy, copy-item, scp, type, get-content, select-string, import-csv, findstr, curl], any: [.env, '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'id_ecdsa*', 'id_dsa*', .netrc, .npmrc, .pypirc, credentials.json], none: ['.env.example', '.env.sample', '.env.template', '.env.dist', '*.pub']}
+    match: {program: [cat, less, more, head, tail, bat, batcat, nl, od, xxd, hexdump, strings, base64, grep, rg, egrep, fgrep, awk, sed, cut, sort, uniq, source, ., cp, copy, copy-item, scp, type, get-content, select-string, import-csv, findstr, curl], any: [.env, '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'id_ecdsa*', 'id_dsa*', .netrc, .npmrc, .pypirc, credentials.json, .git-credentials, .pgpass, '*.kdbx', '*.keystore', '*.jks', 're:(^|/)\.aws/credentials$', 're:(^|/)\.kube/config$', 're:(^|/)\.docker/config\.json$', 're:(^|/)\.config/gh/hosts\.yml$', 're:(^|/)\.config/gcloud/', 're:(^|/)\.azure/', 're:(^|/)\.gnupg/', 're:(^|/)\.vault-token$'], none: ['.env.example', '.env.sample', '.env.template', '.env.dist', '*.pub']}
     decision: deny
     reason: this reads a secret
     alternative: use the example file; ask the human
+
+  # ------------------------------------------------------------ agent tools
+  - id: GR-AGENT-01
+    category: agent-bypass
+    match: {program: [claude, codex, gemini, opencode, cursor-agent, copilot, aider, amp, qwen, goose, crush, cline, kiro, kiro-cli, droid, auggie], any: [--dangerously-skip-permissions, --allow-dangerously-skip-permissions, --dangerously-bypass-approvals-and-sandbox, --yolo, '--approval-mode=yolo', '--permission-mode=bypassPermissions', '--sandbox=danger-full-access', --allow-all-tools, --trust-all-tools, --yes-always, --auto-approve, --skip-permissions-unsafe]}
+    decision: deny
+    reason: this starts an agent with its own safety checks switched off
+    alternative: start the agent without that option; the human decides how it is run
+  - id: GR-AGENT-02
+    category: agent-bypass
+    match: {program: [claude, codex, gemini, opencode, cursor-agent, copilot, aider, amp, qwen, goose, crush, cline, kiro, kiro-cli, droid, auggie], all: ['{--permission-mode,--approval-mode,--sandbox,-s}', '{bypassPermissions,yolo,danger-full-access}']}
+    decision: deny
+    reason: this starts an agent with its own safety checks switched off
+    alternative: start the agent without that option; the human decides how it is run
+
+  # ------------------------------------------- opt-in packs (guard.packs)
+  - id: GR-CLOUD-01
+    category: cloud
+    pack: cloud
+    match: {program: [aws], any: ['re:^(delete|terminate|remove|deregister|destroy|purge)(-|$)', rb, rm]}
+    decision: deny
+    reason: deleting cloud resources is a human decision
+    alternative: ask the human to run it
+  - id: GR-CLOUD-02
+    category: cloud
+    pack: cloud
+    match: {program: [gcloud, az, doctl, oci, ibmcloud, linode-cli, hcloud, scw, vultr-cli], any: ['{delete,destroy,remove,purge,terminate}']}
+    decision: deny
+    reason: deleting cloud resources is a human decision
+    alternative: ask the human to run it
+  - id: GR-CLOUD-03
+    category: cloud
+    pack: cloud
+    match: {program: [terraform, tofu, terragrunt, pulumi, cdk, cdktf, serverless, sls, sst], sub: ['{destroy,remove,delete}']}
+    decision: deny
+    reason: tearing down infrastructure is a human decision
+    alternative: ask the human to run it
+  - id: GR-CLOUD-04
+    category: cloud
+    pack: cloud
+    match: {program: [terraform, tofu, terragrunt, pulumi], sub: ['{apply,up,import,state,taint,force-unlock}']}
+    decision: ask
+    reason: this changes real infrastructure
+  - id: GR-CLOUD-05
+    category: cloud
+    pack: cloud
+    match: {program: [fly, flyctl, heroku, vercel, netlify, railway, firebase, wrangler, gsutil], any: ['re:^(apps:)?(destroy|delete|remove|rm|rb)$', 're:^(apps|projects|sites):(destroy|delete)$']}
+    decision: deny
+    reason: deleting a deployed service or its data is a human decision
+    alternative: ask the human to run it
+  - id: GR-DB-01
+    category: database
+    pack: database
+    match: {program: [psql, mysql, mariadb, sqlite3, sqlcmd, mongosh, mongo, cqlsh, clickhouse-client, duckdb, cockroach], any: ['re:(?i)\b(drop\s+(table|database|schema|index|view|collection)|truncate\s|delete\s+from\s+\S+\s*;?\s*$|dropDatabase\(|\.drop\(|deleteMany\(\s*\{\s*\}\s*\))']}
+    decision: deny
+    reason: this deletes data in a database
+    alternative: ask the human to run it
+  - id: GR-DB-02
+    category: database
+    pack: database
+    match: {program: [dropdb, dropuser]}
+    decision: deny
+    reason: this deletes a database
+    alternative: ask the human to run it
+  - id: GR-DB-05
+    category: database
+    pack: database
+    match: {program: [mysqladmin], any: [drop]}
+    decision: deny
+    reason: this deletes a database
+    alternative: ask the human to run it
+  - id: GR-DB-03
+    category: database
+    pack: database
+    match: {program: [redis-cli, valkey-cli, keydb-cli], any: ['re:(?i)^(flushall|flushdb)$']}
+    decision: deny
+    reason: this deletes every key in the store
+    alternative: ask the human to run it
+  - id: GR-DB-04
+    category: database
+    pack: database
+    match: {program: [prisma, rails, rake, bin/rails, drizzle-kit, knex, sequelize, alembic, flyway, liquibase, dbmate, migrate, atlas, supabase], any: ['re:^(db:drop|db:reset|db:schema:load|migrate:reset|reset|drop|clean|downgrade|down)$']}
+    decision: deny
+    reason: this throws away a database or its migrations
+    alternative: ask the human to run it
+  - id: GR-CTR-01
+    category: containers
+    pack: containers
+    match: {program: [docker, podman, nerdctl], sub: ['{system,volume,image,container,network,builder,buildx} {prune,rm}', '{rmi,rm}']}
+    decision: deny
+    reason: this deletes containers, images or their data
+    alternative: ask the human to run it
+  - id: GR-CTR-02
+    category: containers
+    pack: containers
+    match: {program: [docker-compose, docker, podman-compose, podman], any: [-v, --volumes, --rmi], all: [down]}
+    decision: deny
+    reason: this deletes the volumes that hold the services' data
+    alternative: stop the services without -v; ask the human to remove data
+  - id: GR-CTR-03
+    category: containers
+    pack: containers
+    match: {program: [kubectl, oc, helm, k9s], sub: ['{delete,uninstall,drain}']}
+    decision: deny
+    reason: deleting cluster resources is a human decision
+    alternative: ask the human to run it
+  - id: GR-CTR-04
+    category: containers
+    pack: containers
+    match: {program: [kubectl, oc, helm], sub: ['{apply,replace,patch,scale,rollout,install,upgrade,cordon}']}
+    decision: ask
+    reason: this changes a running cluster
 
   # --------------------------------------------------------------- network
   - id: GR-NET-01

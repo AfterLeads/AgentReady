@@ -23,10 +23,16 @@ const (
 	Stop         = "stop"
 	PreCompact   = "pre-compact"
 	SessionEnd   = "session-end"
+	// ConfigChange is a change to one of the tool's settings files during a session; the engine blocks it when it
+	// removes protection AgentReady installed.
+	ConfigChange = "config-change"
+	// InstructionsLoaded is the tool loading an instruction file; the engine warns when AgentReady's part of it is
+	// missing or changed.
+	InstructionsLoaded = "instructions-loaded"
 )
 
 // Events lists every normalised event, in the order docs/adapters.md documents them.
-var Events = []string{PreTool, UserPrompt, SessionStart, PostTool, Stop, PreCompact, SessionEnd}
+var Events = []string{PreTool, UserPrompt, SessionStart, PostTool, Stop, PreCompact, SessionEnd, ConfigChange, InstructionsLoaded}
 
 // KnownEvent reports whether e is a normalised event.
 func KnownEvent(e string) bool {
@@ -48,7 +54,9 @@ type Event struct {
 	Cwd     string      `json:"cwd,omitempty"`
 	Call    *guard.Call `json:"call,omitempty"`
 	Prompt  *string     `json:"prompt"`
-	Source  string      `json:"source,omitempty"` // session-start: startup, resume, clear, compact
+	Source  string      `json:"source,omitempty"` // session-start: startup, resume, clear, compact; config-change: which settings
+	// File is the file a config-change or instructions-loaded event names, as the tool gives it.
+	File string `json:"file,omitempty"`
 	// Exit is the exit code a post-tool event reports for a shell command, when the tool gives one.
 	Exit *int `json:"exit,omitempty"`
 	// Usage is the token usage a stop or session-end event reports, when the tool gives it.
@@ -86,8 +94,13 @@ func usageOf(m map[string]any) *Usage {
 
 // Output is what the engine answers.
 type Output struct {
-	Decision *guard.Decision // pre-tool only
+	Decision *guard.Decision // pre-tool, and config-change when the change is blocked
 	Context  string          // text for the agent (orientation, a note on a recorded approval, a scope warning)
+	// Feedback is what a stop event sends back to the agent so that it carries on: the failures of the stop gates.
+	// Empty lets the agent stop.
+	Feedback string
+	// Warning is a line for the person (instructions-loaded).
+	Warning string
 }
 
 // Reply is what the hook process writes and how it exits.

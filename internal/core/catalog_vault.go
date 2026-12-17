@@ -18,5 +18,6 @@ func init() {
 		"AR-E0119": {CatNotFound, "{path} does not exist", "there is no file at that path", "check the path of the bundle"},
 		"AR-E0120": {CatInvalid, "this engine has no migration from vault format {from} to {to}", "the vault was written by a version of AgentReady whose format this engine cannot upgrade", "install the AgentReady version that matches the vault, or one that lists this migration in its changelog"},
 		"AR-E0121": {CatInvalid, "the migration from format {from} ({name}) failed: {reason}", "a step of the upgrade could not complete; the vault before the migration is kept", "restore it with: git -C .agentready checkout {backup} -- . and report the problem"},
+		"AR-E0122": {CatInvalid, "{path} cannot be read: {reason}", "AgentReady reads the MCP settings of the project's agent tools to list their servers", "fix or move the file, then run the command again"},
 	})
 }

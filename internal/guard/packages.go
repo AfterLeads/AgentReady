@@ -2,6 +2,8 @@ package guard
 
 import (
 	"strings"
+
+	"github.com/afterleads/agentready/internal/deps"
 )
 
 // packagesOf returns the packages a command adds to the project, with their versions removed.
@@ -98,6 +100,21 @@ func (g *Guard) newPackages(ctx *Context, s Segment) []string {
 	for _, n := range packagesOf(s) {
 		if !pre[strings.ToLower(n)] {
 			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// lookalikes returns the new packages a command adds whose names resemble a popular or protected package.
+func (g *Guard) lookalikes(ctx *Context, s Segment) []deps.Lookalike {
+	eco := deps.EcosystemOf(s.Program)
+	if eco == "" {
+		return nil
+	}
+	var out []deps.Lookalike
+	for _, n := range g.newPackages(ctx, s) {
+		if l, ok := deps.FindLookalike(eco, n, ctx.LookalikeProtect, ctx.LookalikeIgnore); ok {
+			out = append(out, l)
 		}
 	}
 	return out

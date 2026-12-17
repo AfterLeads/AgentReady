@@ -1,0 +1,13 @@
+== event
+{
+  "tool": "opencode",
+  "event": "session-start",
+  "session": "ses_01",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": null,
+  "source": "startup"
+}
+== render context (exit 0)
+{"context":"AgentReady: orientation"}
+== fail (exit 0)

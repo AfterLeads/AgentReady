@@ -1,0 +1,15 @@
+== event
+{
+  "tool": "cline",
+  "event": "session-start",
+  "native": "TaskResume",
+  "session": "t-7",
+  "agent": {},
+  "cwd": "/work/app",
+  "prompt": null,
+  "source": "resume"
+}
+== render context (exit 0)
+{"cancel":false,"contextModification":"AgentReady: orientation"}
+== fail (exit 0)
+{"cancel":false}

@@ -5,6 +5,116 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+The work for 1.1.0: guard rule packs, more adapters, repository and dependency checks, the importer for RepoWill
+projects, everyday commands, messages in Arabic, signed merge evidence and GitHub rulesets.
+
+### Added
+- The guard denies starting an agent tool with its own safety switched off (`--dangerously-skip-permissions`,
+  `--yolo`, `--approval-mode=yolo`, `--sandbox danger-full-access` and the like), and denies reading the places tools
+  keep credentials (`~/.aws/credentials`, `~/.kube/config`, `~/.docker/config.json`, `~/.config/gh/hosts.yml`,
+  `~/.config/gcloud/`, `~/.ssh/`, `.git-credentials`, key stores). Opt-in rule packs `guard.packs: [cloud, database,
+  containers]` deny deleting cloud resources, dropping databases and pruning containers or cluster resources, and ask
+  before infrastructure and cluster changes.
+- OpenCode live guard: `adapter install opencode --with plugin` writes `.opencode/plugins/agentready.ts` for the
+  OpenCode major version installed (1.x or 2.x). Every tool call goes through the guard before it runs and is blocked
+  when the engine cannot answer; the orientation, approval from the chat and checkpoints work as for Claude Code. The
+  plugin is written only when its self-test passes, and `adapter status` and `doctor` report the self-test. A new
+  `opencode` hook translator reads its calls.
+- Stop gates: `gate_profiles.stop` names gates that run when the agent ends its turn; their failures go back to the
+  agent (Claude Code, Codex, Cursor, OpenCode) so it carries on, at most `limits.stop_rounds` rounds in a row (default
+  3) and never the same failures twice. They record no run and decide nothing.
+- Claude Code settings: the adapter wires `ConfigChange`, which blocks a change to the settings that removes or alters
+  the hooks and rules AgentReady installed (`GR-ADAPTER-01`), and `InstructionsLoaded`, which warns when AgentReady's
+  instruction file was changed. The `Stop` hook waits up to 600 seconds for the stop gates, in Codex too.
+- Look-alike package names: a new npm, PyPI or crates.io package whose name is one small step from a popular package
+  (a typo, other separators, a look-alike letter or an added word) is denied by `GR-DEP-02`, naming the package it
+  resembles. The popular names ship with AgentReady; `deps.lookalike_protect` adds the project's own names and
+  `deps.lookalike_ignore` leaves deliberate ones alone.
+- Copilot, Gemini CLI, Cline and Windsurf adapters: `adapter install gemini|copilot|cline|windsurf` writes each tool's
+  rules, skills and hooks (Cline's on macOS and Linux), and `hook agent` reads their payloads, so their tool calls go
+  through the guard.
+- MCP servers: `agentready mcp list` lists the servers the project's agent tools start, with a fingerprint and pin
+  state; `agentready mcp pin` (human) records them as checked, and `guard.require_mcp_pins` denies calls to servers
+  that are not pinned or changed since (`GR-MCP-01`); `doctor` warns about them.
+- Repository checks run as built-in gates: `builtin:files` (forbidden and large files), `builtin:conflicts` (merge
+  conflict markers), `builtin:portability` (names that break on Windows or macOS) and `builtin:text` (line endings,
+  byte-order marks, trailing spaces, final newlines, mixed indentation), set under `checks` (see docs/checks.md).
+- Commit rules: `git.commit.identity` limits who may author (and commit) changes, `git.commit.atomic` limits a
+  commit's files and lines and can require `docs` and `test` commits to touch only documentation or tests, and
+  `git.commit.signing` (`off`, `any`, `ssh`, `gpg`) refuses a commit git would not sign; `doctor` checks the identity
+  and signing ahead of time (see docs/hooks.md).
+- `builtin:workflows` checks GitHub Actions workflows: jobs without permissions, `write-all`, actions not pinned to a
+  commit hash (`checks.workflows.pin_actions`), scripts that expand values an outsider sets, `pull_request_target`
+  workflows that run the pull request's code, and checkouts that keep the token.
+- Secrets: rules for 24 more services with fixed credential formats (Slack and Discord webhooks, Stripe, npm, PyPI,
+  GitLab, Vault and others), `secrets scan --history` for secrets any commit added, and a `builtin:secrets` gate that
+  scans the working tree.
+- `builtin:docs` checks the documentation of a branch's work: required files (`docs.required`), documentation that
+  must change with code (`docs.coupling`, excused by a `Docs-Not-Needed:` trailer with a reason), changelog entries
+  for chosen commit types (`docs.changelog`) and review dates (`docs.stale_days`).
+- 'agentready check' runs the repository checks over the working tree or, with --staged, over exactly what the next
+  commit holds, and writes its report as text, JSON, SARIF 2.1.0, JUnit or Markdown. A baseline accepted by a human
+  ('check accept') and dated checks.exceptions keep known findings from failing checks and gates while they wait to be
+  fixed.
+- Gates take paths: a gate whose globs match nothing the branch changed is skipped and counts as passed, and it always
+  runs on the target branch, where what changed is unknown. checks.pre_commit names checks the pre-commit hook runs
+  over the staged files, refusing a commit with a new finding (AR-E0968).
+- 'agentready deps check' checks every package version the lockfiles pin, offline: look-alike names always, and known
+  vulnerabilities and malicious packages from local copies of the OSV database that deps.advisories names. AgentReady
+  never downloads them and makes no network calls. deps.vex statements silence advisories that do not affect the
+  project.
+- 'agentready deps review' lists what changed in the lockfiles since the work's base and fails on a version whose
+  checksum changed or a package from an unusual or moved source; install scripts and downgrades are listed for a
+  reviewer. 'agentready deps settings' checks that npm, pnpm, Yarn Berry, Bun, uv and Cargo wait deps.min_release_days
+  (7) before installing a new release, and gives the line to add. 'agentready deps sbom' writes an SPDX 2.3 or
+  CycloneDX 1.6 bill of materials of the locked packages.
+- 'agentready import repowill [folder]' maps a RepoWill project's rules (.repowill/policy.toml) to config.yaml:
+  protected branches and paths, branch and commit rules, identities, gates and their profiles, check exceptions,
+  dependency and docs settings. It lists every setting it does not carry over, writes nothing without --write (which a
+  human confirms), and never touches the RepoWill files.
+- 'agentready undo' reverses the engine's last change that recorded its inverse (a clean feature update, an import
+  into config.yaml) while nothing has changed since; 'undo --list' shows what can be undone, and each undo can itself
+  be undone. Importing config needs a person.
+- 'merge <feature> --preview' shows the commits, files, conflicts, gates, blockers and merge message without changing
+  anything.
+- 'agentready overlap' and 'feature status' name the other features in flight that change the same files.
+- 'agentready explain <code>' shows what a message means, why it appears and how to fix it; 'status --line' prints one
+  line for an agent tool's status bar.
+- Merge commits carry an 'AgentReady-Evidence' trailer: the hash of the evidence manifest (the run, review and
+  approval records) kept with the merge run.
+- A gate with 'inputs' reuses its passing result while the files they match, its settings and the AgentReady version
+  are unchanged; failures always run again and 'verify --fresh' runs everything. Giving a gate inputs is a policy
+  weakening.
+- 'agentready mcp serve' offers AgentReady to agent tools over MCP on standard input and output (no port): read-only
+  views and filing requests, each through the matching command and its rules.
+- 'agentready checkpoint list' and 'agentready checkpoint restore <checkpoint>' put a checkpoint's files back on top
+  of the same commit, after a checkpoint of what they replace; 'agentready undo' reverses a restore.
+- Commits made in an agent session get a trace note under refs/notes/agentready (session, tool, model, task); the
+  setting evidence.trace_notes turns it off.
+- Every message has an Arabic text: with AGENTREADY_LANG=ar, refusals and 'agentready explain' are shown in Arabic;
+  --json stays in English.
+- The progress page ('agentready report view') also lists the gates with their latest results, the branches in flight
+  with the files they share, and the rules in effect; it stays a file, with no server.
+- Merge commits now carry their evidence in a git note under refs/notes/agentready-evidence. With evidence.sign on,
+  the note is signed with an Ed25519 key that a person makes with agentready evidence key. agentready evidence verify
+  checks the notes, with or without a vault, so CI can check them too.
+- agentready remote protect --rulesets protects a branch with a GitHub repository ruleset, updated in place when
+  applied again. agentready remote check reports where GitHub's rules have drifted from the merge mode. agentready ci
+  init writes a pinned, read-only GitHub Actions workflow that checks the evidence of every merge.
+- agentready report baseline checks the repository against Level 1 of the OpenSSF OSPS Baseline, offline.
+  gate_profiles.release lists gates that must pass in a release run at the commit before agentready release tag tags
+  it.
+
+### Fixed
+
+- On Windows, `verify`, `undo` and checkpoints no longer fail when an untracked file has a name Windows reserves (such
+  as `aux.txt`): git there refuses to index it, so the snapshot of the working tree leaves it out, and
+  `builtin:portability` still reports it.
+
+## [1.0.0]
+
+Not tagged yet.
+
 ### Added
 - Module skeleton: the `agentready` binary with `version` and `help`, the JSON envelope, stable exit codes and the
   message catalog in which every refusal says what happened, why, and what to do.

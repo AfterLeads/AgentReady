@@ -21,9 +21,13 @@ repair`, when a shim is missing or changed; `doctor --fix` repairs it.
 | | files of the vault (`.agentready/`) in the index | `AR-E0951` |
 | | a secret in the lines the commit adds (see [Secrets](#secrets)) | `AR-E0952` |
 | | a deleted tracked file that no approved `request delete-file` covers | `AR-E0953` |
+| | an author (and, with `committer: true`, a committer) outside `git.commit.identity.allowed` (see [Commit rules](#commit-rules)) | `AR-E0964` |
+| | a commit git would not sign as `git.commit.signing` asks | `AR-E0966` |
+| | more files or lines than `git.commit.atomic` allows | `AR-E0965` |
 | | a manifest or lockfile change without a dependency record (see [requests.md](requests.md#dependencies)) | `AR-E0963` |
+| | a new finding of a check that `checks.pre_commit` names, over the staged files (see [checks.md](checks.md#running-the-checks-yourself)) | `AR-E0968` |
 | | with `scope.enforcement: block`, a staged path outside the active scope (see [guard.md](guard.md)) | `AR-E0961` |
-| `commit-msg` | a message outside `git.commit` (conventional commits by default, header length, sign-off) | `AR-E0954` |
+| `commit-msg` | a message outside `git.commit` (conventional commits by default, header length, sign-off), and with `git.commit.atomic.match_types` a `docs` or `test` commit that changes other files | `AR-E0954` |
 | | on the branch of a started feature, a message whose `Refs:` trailer names no active or done task of that feature | `AR-E0955` |
 | `pre-merge-commit` | a merge commit on a protected branch | `AR-E0950` |
 | `reference-transaction` | creating, moving or rewriting a protected branch, deleting it, or deleting a tag | `AR-E0956` |
@@ -32,6 +36,39 @@ repair`, when a shim is missing or changed; `doctor --fix` repairs it.
 
 Merge commits that git writes (`Merge branch …`, `Merge pull request …`) pass the message policy. A `fixup!` or
 `squash!` commit must be folded with `git rebase --autosquash` before it is kept.
+
+### Commit rules
+
+Three optional rules decide who commits and how much one commit holds. All are off until set, and a commit the
+engine makes itself is exempt.
+
+```yaml
+git:
+  commit:
+    identity:
+      allowed: ["Ada Lovelace <ada@example.com>", "*@team.example"]  # 'Name <email>', 'email' or '*@domain'
+      committer: false        # true: the committer must be allowed too
+    atomic:
+      max_files: 20           # 0: no limit
+      max_lines: 500          # added plus removed lines; 0: no limit
+      ignore: ["**/*.lock", "**/package-lock.json", "**/pnpm-lock.yaml", "**/go.sum", "**/*.snap"]
+      match_types: true       # a docs commit changes only documentation, a test commit only tests
+    signing: ssh              # off, any, ssh or gpg
+```
+
+- **Identity** compares the author git will record (from `user.name` and `user.email` or the `GIT_AUTHOR_*`
+  variables) with the list. Addresses compare without regard to case; a `*@domain` entry matches that domain only,
+  not its subdomains.
+- **Size** counts the staged files and lines that `ignore` does not name. A merge commit is not counted: its changes
+  were counted on their own branch. Documentation means Markdown, text and reStructuredText files, `docs/` folders and
+  licence files; tests mean paths that contain `test`, `spec`, `fixture` or `testdata`.
+- **Signing** reads `commit.gpgsign`, `gpg.format` and `user.signingkey` before the commit is made: `any` needs
+  signing on, `ssh` and `gpg` need that format, and SSH signing needs a key. The signature itself is git's work.
+
+`agentready doctor` reports, ahead of the first commit, whether this machine's git identity is allowed and whether
+signing is set up. Once a rule is set it is part of the approved policy: adding an identity, emptying the list,
+loosening signing, raising or removing a size limit, ignoring more files or turning a check off is a weakening (see
+[requests.md](requests.md#the-approved-policy)).
 
 ### Why `--no-verify` does not get past
 
@@ -73,9 +110,12 @@ When `core.hooksPath` points into the repository's own tracked files, git runs t
 
 ## Secrets
 
-`pre-commit` scans the lines a commit adds for private keys, AWS keys, GitHub and other provider tokens, JSON Web
-Tokens, quoted passwords and API keys, URLs with embedded credentials, and long high-entropy strings (outside
-lockfiles and hexadecimal hashes). The refusal names the rule, the file and line, and the SHA-256 hash of the value;
+`pre-commit` scans the lines a commit adds for private keys, AWS keys, GitHub tokens, the credentials of other
+services whose format is fixed (Slack and Discord webhooks, Stripe live keys, Google OAuth secrets, npm, PyPI,
+Hugging Face, SendGrid, Twilio, Shopify, DigitalOcean, Docker Hub, Azure storage, HashiCorp Vault, GitLab, Telegram,
+Mailgun, Databricks, Postman, Linear, Sentry, Grafana, Notion and Atlassian tokens, each with its own rule), other
+provider prefixes, JSON Web Tokens, quoted passwords and API keys, URLs with embedded credentials, and long
+high-entropy strings (outside lockfiles and hexadecimal hashes). `agentready secrets scan --help` lists every rule. The refusal names the rule, the file and line, and the SHA-256 hash of the value;
 the value itself is never printed or logged.
 
 For a value that is not a secret:
@@ -102,6 +142,13 @@ The same rules guard the vault (AR-REQ-0614):
 - `agentready secrets scan` reads every file of the vault, and `agentready secrets scan --project` every tracked and
   untracked file of the project that git does not ignore. Each finding is printed as rule, place and hash; the
   command exits 1 (`AR-E0618`) while anything is found and honours the allowlist and the inline marker.
+- `agentready secrets scan --history` reads every line that a commit reachable from `HEAD` added, so a secret that
+  was committed and removed later, and is still in every clone, is found. Each secret is reported once per file, at
+  the oldest commit that added it, as `commit:file:line`. Rotate such a secret: removing it from history does not
+  take it back from the clones and forks that have it.
+- A gate with `run: "builtin:secrets"` scans the working tree as `--project` does, so `verify` and the gate profiles
+  can require a tree without secrets. Unlike the other repository checks (see [checks.md](checks.md)) it does not
+  skip `checks.ignore`: a secret in test data is still a secret; allowlist known test values instead.
 
 ### Redaction
 

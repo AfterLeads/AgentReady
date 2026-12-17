@@ -60,8 +60,42 @@ reason and an alternative.
 | `system` | `mkfs`, `format`, `diskpart`, `dd of=/dev/…`, `shutdown`, recursive `chmod`/`chown` on `/` | ask the human |
 | `packages-system` | `apt`, `brew`, `winget`, `choco`, `scoop`, global `npm -g` | ask the human |
 | `packages-project` | `npm install <pkg>`, `pip install <pkg>`, `uv add`, `cargo add`, `go get`, `dotnet add package` | listed in `deps.preapproved`, or `agentready request command --reason … -- <install command>` |
-| `secrets-read` | `cat .env`, reading `*.pem`, `*.key`, `id_rsa*` (`.env.example` and `*.pub` pass) | use the example file |
+| `secrets-read` | `cat .env`, reading `*.pem`, `*.key`, `id_rsa*`, `.git-credentials`, `.pgpass`, key stores, and the places tools keep credentials: `~/.aws/credentials`, `~/.kube/config`, `~/.docker/config.json`, `~/.config/gh/hosts.yml`, `~/.config/gcloud/`, `~/.azure/`, `~/.ssh/` (`.env.example`, `*.pub`, `known_hosts` and `~/.ssh/config` pass) | use the example file |
+| `agent-bypass` | starting an agent tool with its own safety switched off: `--dangerously-skip-permissions`, `--yolo`, `--approval-mode=yolo`, `--permission-mode bypassPermissions`, `--sandbox danger-full-access` and the like | start the agent without that option |
+| `mcp` | with `guard.require_mcp_pins` on, a call to an MCP server that is not pinned, changed since it was pinned, or named in no project settings file (`GR-MCP-01`; see [MCP servers](adapters.md#mcp-servers)) | a human checks it and runs `agentready mcp pin` |
 | `network` | `curl`, `wget`, `ssh`, `rsync`, `Invoke-WebRequest`, `gh api`, `npm ci`/`install`, `go mod download` | follows `guard.network`: `ask` by default, `allow` with profile `sandbox`; an explicit `guard.network` wins |
+
+### Look-alike package names
+
+A new npm, PyPI or crates.io package whose name is one small step from a popular package is denied by `GR-DEP-02`
+before the ordinary dependency rule: one letter added, removed, changed or swapped (`reqeusts`), only other
+separators (`types-node` for `@types/node`, npm only), a look-alike letter (`l0dash`, `rn` for `m`) or an added word
+such as `js`, `py` or `official` (`lodash-js`). That is how typosquatting works, and a package name an agent made up
+can lead to one registered to catch it. The popular names ship with AgentReady, so the check needs no network.
+
+| Setting | Effect |
+|---|---|
+| `deps.lookalike_protect` | adds the project's own package names to the protected ones |
+| `deps.lookalike_ignore` | names that resemble a popular package on purpose; they still need approval as new dependencies |
+
+Ignoring a name, or no longer protecting one, weakens the policy and needs a human's approval. A name in
+`deps.preapproved` is not checked.
+
+### Opt-in packs
+
+Three groups of rules decide only when `guard.packs` in `config.yaml` names them, because the same programs have
+harmless uses a project may rely on. Removing a pack from the list weakens the policy and needs a human's approval.
+
+| Pack | Denied | Asks first |
+|---|---|---|
+| `cloud` | deleting with `aws`, `gcloud`, `az`, `doctl` and similar; `terraform destroy`, `pulumi destroy`; destroying a service with `flyctl`, `heroku`, `vercel`, `firebase` | `terraform apply`, `pulumi up` and other changes to real infrastructure |
+| `database` | `DROP`, `TRUNCATE` and unbounded `DELETE` through `psql`, `mysql`, `sqlite3`, `mongosh`; `dropdb`; `redis-cli FLUSHALL`; `prisma migrate reset`, `rails db:drop` and other resets | — |
+| `containers` | `docker system prune`, `docker volume rm`, `docker rmi`, `docker compose down -v`, `kubectl delete`, `helm uninstall` | `kubectl apply`, `helm upgrade` and other changes to a running cluster |
+
+```yaml
+guard:
+  packs: [cloud, database]
+```
 
 Commands no rule names follow `guard.unknown_command` (`allow` by default; `ask` or `deny` are stricter). With
 `guard.allowlist_only: true` only commands an allow rule names pass. The command corpus in

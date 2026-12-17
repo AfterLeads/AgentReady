@@ -109,7 +109,7 @@ func (e *Engine) FeatureUpdate(id string) (*FeatureUpdateResult, error) {
 	}
 	err = e.Mutate("feature update", func(tx *Tx) error {
 		if err := tx.Emit(eventlog.Event{Type: "feature.updated", Subject: map[string]string{"feature": f.ID}, Data: map[string]any{
-			"branch": fs.Branch, "target": target, "target_head": targetHead, "commit": res.Commit, "conflict": len(res.Conflicts) > 0, "files": res.Conflicts}}); err != nil {
+			"branch": fs.Branch, "target": target, "target_head": targetHead, "commit": res.Commit, "before": head, "conflict": len(res.Conflicts) > 0, "files": res.Conflicts}}); err != nil {
 			return err
 		}
 		rs := e.reviewsOf(review.KindFeature, f.ID)

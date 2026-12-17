@@ -77,8 +77,9 @@ func (r *readSpy) Read([]byte) (int, error) { r.read = true; return 0, io.EOF }
 
 func TestAR_AC_12061_AgentCommandsNeverReadTheTerminalAndHumanCommandsNeedOne(t *testing.T) {
 	work := sandbox(t)
-	// Standard input is the hook payload or the input of the command an agent runs; nothing else reads it.
-	passes := map[string]bool{"hook agent": true, "run": true}
+	// Standard input is the hook payload, the input of the command an agent runs, or the MCP client's messages to
+	// the server; nothing else reads it.
+	passes := map[string]bool{"hook agent": true, "run": true, "mcp serve": true}
 	for _, c := range Commands() {
 		if c.Who == WhoHuman || strings.HasPrefix(c.Path, "hook ") && !passes[c.Path] {
 			continue

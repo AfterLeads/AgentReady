@@ -83,6 +83,23 @@ func init() {
 				c.StrFlag(fs, "task", "", "task (default: the one this session holds)")
 			},
 			Run: runCheckpoint},
+		&Command{Path: "checkpoint list", Summary: "List the recorded checkpoints, newest first",
+			Help: "Each checkpoint with its task, branch, commit, changed files, trigger and note. 'checkpoint restore' puts a " +
+				"checkpoint's files back.",
+			Examples: []string{"agentready checkpoint list", "agentready checkpoint list --task AR-TASK-0001 --json"},
+			Who:      WhoAny,
+			Flags: func(fs *flag.FlagSet, c *Ctx) {
+				c.StrFlag(fs, "task", "", "only this task's checkpoints")
+				c.IntFlag(fs, "limit", 20, "at most this many")
+			},
+			Run: runCheckpointList},
+		&Command{Path: "checkpoint restore", Args: "<checkpoint>", Summary: "Put a checkpoint's files back in the working tree",
+			Help: "Writes the files as the checkpoint's snapshot holds them and removes files it does not have, on top of the same " +
+				"commit: the worktree must be at the commit the checkpoint was taken at. A checkpoint of the files it replaces is " +
+				"taken first, so 'agentready undo' puts them back. The index, the branch and ignored files are untouched.",
+			Examples: []string{"agentready checkpoint restore AR-CKP-0012", "agentready checkpoint restore 12 --json"},
+			Who:      WhoImplementer, Mutates: true,
+			Run: runCheckpointRestore},
 		&Command{Path: "run", Args: "-- <command…>", Summary: "Run a command and record it",
 			Help: "Runs the command given after -- without a shell, passes its output through, and records the command, exit code, " +
 				"duration and output (first and last 32 KiB of each stream) as a run. The exit code is the command's own.",
@@ -449,6 +466,56 @@ func runCheckpoint(c *Ctx) (any, error) {
 		c.Printf("  resume at %s %s\n", ck.Task, ck.NextStep)
 	}
 	return ck, nil
+}
+
+func runCheckpointList(c *Ctx) (any, error) {
+	e, err := c.Engine()
+	if err != nil {
+		return nil, err
+	}
+	list, err := e.CheckpointList(c.String("task"))
+	if err != nil {
+		return nil, err
+	}
+	if n := c.Int("limit"); n > 0 && len(list) > n {
+		list = list[:n]
+	}
+	if len(list) == 0 {
+		c.Printf("No checkpoints yet. 'agentready checkpoint' records one.\n")
+	}
+	for _, ck := range list {
+		task := ck.Task
+		if task == "" {
+			task = "no task"
+		}
+		c.Printf("%s  %s  %s  %s at %s, %d changed file(s), %s\n", ck.ID, ck.Created, task, orDetached(ck.Branch), short(ck.Head),
+			len(ck.Dirty), ck.Trigger)
+		if ck.Note != "" {
+			c.Printf("    %s\n", ck.Note)
+		}
+	}
+	return map[string]any{"checkpoints": list}, nil
+}
+
+func runCheckpointRestore(c *Ctx) (any, error) {
+	id, err := c.Arg(0, "<checkpoint>")
+	if err != nil {
+		return nil, err
+	}
+	e, err := mutating(c)
+	if err != nil {
+		return nil, err
+	}
+	res, err := e.CheckpointRestore(id)
+	if err != nil {
+		return nil, err
+	}
+	c.Printf("Restored %s: %d file(s) put back. The files it replaced are in %s; 'agentready undo' puts them back.\n",
+		res.Checkpoint, len(res.Files), res.Backup)
+	for _, f := range res.Files {
+		c.Printf("  %s\n", f)
+	}
+	return res, nil
 }
 
 func orDetached(b string) string {

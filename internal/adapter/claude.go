@@ -5,21 +5,29 @@ import (
 	"path"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/afterleads/agentready/internal/guard"
 )
 
 // claudeHookEvents are the Claude Code hook events the adapter wires, with their normalised event and matcher.
-// PostToolUse fires for shell calls only: the engine observes shell commands and nothing else.
-var claudeHookEvents = []struct{ native, event, matcher string }{
-	{"PreToolUse", "pre-tool", "*"},
-	{"UserPromptSubmit", "user-prompt", ""},
-	{"SessionStart", "session-start", ""},
-	{"PostToolUse", "post-tool", "Bash|PowerShell"},
-	{"Stop", "stop", ""},
-	{"PreCompact", "pre-compact", ""},
-	{"SessionEnd", "session-end", ""},
+// PostToolUse fires for shell calls only: the engine observes shell commands and nothing else. Stop may run the stop
+// gates, so it gets a longer timeout (seconds). ConfigChange fires for the project's own settings files, the ones an
+// adapter writes.
+var claudeHookEvents = []struct {
+	native, event, matcher string
+	timeout                int
+}{
+	{"PreToolUse", "pre-tool", "*", 0},
+	{"UserPromptSubmit", "user-prompt", "", 0},
+	{"SessionStart", "session-start", "", 0},
+	{"PostToolUse", "post-tool", "Bash|PowerShell", 0},
+	{"Stop", "stop", "", 600},
+	{"PreCompact", "pre-compact", "", 0},
+	{"SessionEnd", "session-end", "", 0},
+	{"ConfigChange", "config-change", "project_settings|local_settings", 0},
+	{"InstructionsLoaded", "instructions-loaded", "", 0},
 }
 
 // HookCommand is the command a tool's hook runs: the engine by its absolute path, never through the search path.
@@ -69,7 +77,9 @@ func policyRules(rules *guard.Rules) []policyRule {
 			m := r.Match
 			// A rule with "none" exceptions is taken without them: the declarative rule is stricter than the guard
 			// (a dry run is denied too), never looser.
-			if r.Decision != "deny" || len(m.Program) == 0 || len(m.All)+len(m.Env)+len(m.FedBy)+len(m.Code)+len(m.Dialect) > 0 ||
+			// A rule of an opt-in pack applies only where the project turned the pack on, and the agent-bypass rules
+			// name many programs times many options; the hook enforces both, without hundreds of settings rules.
+			if r.Decision != "deny" || r.Pack != "" || r.Category == "agent-bypass" || len(m.Program) == 0 || len(m.All)+len(m.Env)+len(m.FedBy)+len(m.Code)+len(m.Dialect) > 0 ||
 				m.When != "" || m.MinPos > 0 || m.MaxPos > 0 || (len(m.None) > 0 && len(m.Any) == 0) || !allFlags(m.Any) {
 				continue
 			}
@@ -155,6 +165,9 @@ func ClaudeSettings(in Input) []byte {
 		cmd := &node{kind: 'o'}
 		cmd.set("type", jsonString("command"))
 		cmd.set("command", jsonString(HookCommand(in.Engine, ToolClaude, h.event, h.event == "pre-tool")))
+		if h.timeout > 0 {
+			cmd.set("timeout", &node{kind: 's', raw: []byte(strconv.Itoa(h.timeout))})
+		}
 		group.set("hooks", &node{kind: 'a', arr: []*node{cmd}})
 		hooks.set(h.native, &node{kind: 'a', arr: []*node{group}})
 	}

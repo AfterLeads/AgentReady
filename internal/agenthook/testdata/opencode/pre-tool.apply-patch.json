@@ -1,0 +1,1 @@
+{"tool":"apply_patch","args":{"patchText":"*** Begin Patch\n*** Update File: src/a.go\n@@\n-a\n+b\n*** Delete File: src/old.go\n*** End Patch"},"cwd":"/work/app","session_id":"ses_01","agent_name":"agentready-reviewer"}

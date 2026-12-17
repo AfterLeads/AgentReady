@@ -32,7 +32,7 @@ A package imports only packages of lower layers, plus the same-layer exceptions 
 | Layer | Packages |
 |---|---|
 | 0 | `brand` (names), `core` (identifiers, errors and the message catalog, clock), `platform` (files, processes, terminal, user directories, fault injection) |
-| 1 | `vault` (may import `gitx`: the vault keeps its own repository), `gitx`, `config`, `eventlog`, `items` |
+| 1 | `vault` (may import `gitx`: the vault keeps its own repository), `gitx`, `config`, `eventlog`, `items`, `deps`, `checks` |
 | 2 | `state`, `verify`, `memory`, `detect`, `speccheck`, `trace` (may import `state`) |
 | 3 | `plan`, `session`, `review`, `approval`, `request` (may import `approval`), `guard`, `report` (may import `plan`) |
 | 4 | `hooks`, `agenthook`, `adapter`, `ui`, `engine` (the use cases that combine them) |

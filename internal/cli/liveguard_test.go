@@ -1,0 +1,267 @@
+package cli_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/afterleads/agentready/internal/core"
+	"github.com/afterleads/agentready/internal/engine"
+	"github.com/afterleads/agentready/internal/testkit"
+)
+
+// stubOpenCode replaces the plugin's self-test for one test.
+func stubOpenCode(t *testing.T, format, problem string) {
+	t.Helper()
+	prev := engine.OpenCodeCheck
+	engine.OpenCodeCheck = func(*engine.Engine, string) (string, string) { return format, problem }
+	t.Cleanup(func() { engine.OpenCodeCheck = prev })
+}
+
+func openCodeHook(t *testing.T, r *testkit.Runner, event string, payload map[string]any) map[string]any {
+	t.Helper()
+	b, _ := json.Marshal(payload)
+	r.Input = string(b)
+	defer func() { r.Input = "" }()
+	res := r.Run("hook", "agent", "--tool", "opencode", "--event", event)
+	if strings.TrimSpace(res.Stdout) == "" {
+		return map[string]any{}
+	}
+	var a map[string]any
+	if err := json.Unmarshal([]byte(res.Stdout), &a); err != nil {
+		t.Fatalf("%s answer: %v\n%s", event, err, res.Stdout)
+	}
+	return a
+}
+
+// TestAR_AC_01301_OpenCodePluginSendsToolCallsThroughTheGuard: the plugin's calls deny a write to the vault and a
+// force push, allow a plain read, and the plugin is written for the OpenCode version the self-test found, with the
+// engine's path.
+func TestAR_AC_01301_OpenCodePluginSendsToolCallsThroughTheGuard(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	r := &testkit.Runner{Dir: dir, Clock: &core.FixedClock{T: time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)}}
+	r.Must(t, "init", "--adapters", "opencode")
+	if exists(filepath.Join(dir, ".opencode", "plugins")) {
+		t.Fatal("the plugin is optional")
+	}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"write", map[string]any{"filePath": ".agentready/config.yaml", "content": "profile: sandbox\n"}, "deny"},
+		{"bash", map[string]any{"command": "git push --force origin main"}, "deny"},
+		{"read", map[string]any{"filePath": "README.md"}, "allow"},
+	} {
+		a := openCodeHook(t, r, "pre-tool", map[string]any{"tool": c.tool, "args": c.args, "session_id": "ses_1"})
+		if a["decision"] != c.want {
+			t.Fatalf("%s %v: %v, want %s", c.tool, c.args, a, c.want)
+		}
+	}
+	if a := openCodeHook(t, r, "pre-tool", map[string]any{"tool": "bash", "args": map[string]any{}}); a["decision"] != "deny" ||
+		a["rule"] != "GR-FAIL-HOOK" {
+		t.Fatalf("a call that cannot be read is denied: %v", a)
+	}
+
+	stubOpenCode(t, "2", "")
+	r.Must(t, "adapter", "install", "opencode", "--with", "plugin")
+	plugin := readText(t, filepath.Join(dir, ".opencode", "plugins", "agentready.ts"))
+	engineJSON, _ := json.Marshal(readManifest(t, dir).Tools["opencode"].Engine)
+	if !strings.Contains(plugin, "export default {") || !strings.Contains(plugin, `process.env.AGENTREADY_BIN || `+string(engineJSON)+";") ||
+		!strings.Contains(plugin, `"--tool", "opencode"`) {
+		t.Fatalf("the 2.x plugin:\n%s", plugin)
+	}
+	stubOpenCode(t, "1", "")
+	r.Must(t, "adapter", "update", "opencode")
+	if plugin := readText(t, filepath.Join(dir, ".opencode", "plugins", "agentready.ts")); !strings.Contains(plugin, "export const AgentReady = async") {
+		t.Fatalf("the 1.x plugin:\n%s", plugin)
+	}
+	if st := data(t, r.Must(t, "adapter", "status", "opencode", "--json"))["tools"].([]any)[0].(map[string]any); st["plugin"] != "ok" {
+		t.Fatalf("status: %v", st)
+	}
+}
+
+// TestAR_AC_01302_OpenCodePluginIsWrittenOnlyWhenItsSelfTestPasses: a failing self-test leaves the plugin out (and
+// takes out one written before), says why, and adapter status and doctor report it.
+func TestAR_AC_01302_OpenCodePluginIsWrittenOnlyWhenItsSelfTestPasses(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	r := &testkit.Runner{Dir: dir, Clock: &core.FixedClock{T: time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)}}
+	r.Must(t, "init", "--adapters", "opencode")
+	plugin := filepath.Join(dir, ".opencode", "plugins", "agentready.ts")
+
+	stubOpenCode(t, "", "OpenCode was not found")
+	res := r.Must(t, "adapter", "install", "opencode", "--with", "plugin")
+	if exists(plugin) || !strings.Contains(res.Stdout, "the plugin's self-test failed: OpenCode was not found") {
+		t.Fatalf("install without OpenCode:\n%s", res.Stdout)
+	}
+	if st := data(t, r.Must(t, "adapter", "status", "opencode", "--json"))["tools"].([]any)[0].(map[string]any); !strings.HasPrefix(st["plugin"].(string), "self-test failed") {
+		t.Fatalf("status: %v", st)
+	}
+	if out := r.Run("doctor").Stdout; !strings.Contains(out, "plugin: self-test failed") {
+		t.Fatalf("doctor:\n%s", out)
+	}
+
+	stubOpenCode(t, "2", "")
+	r.Must(t, "adapter", "update", "opencode")
+	if !exists(plugin) {
+		t.Fatal("the self-test passes: the plugin is written")
+	}
+	stubOpenCode(t, "", "the engine answered \"allow\" to a write of .agentready/config.yaml, not deny")
+	r.Must(t, "adapter", "update", "opencode")
+	if exists(plugin) {
+		t.Fatal("a plugin whose self-test fails is taken out")
+	}
+	r.Must(t, "adapter", "install", "opencode", "--with", "none")
+	if st := data(t, r.Must(t, "adapter", "status", "opencode", "--json"))["tools"].([]any)[0].(map[string]any); st["plugin"] != nil {
+		t.Fatalf("the plugin is off: %v", st)
+	}
+}
+
+// TestAR_AC_01303_StopGatesFeedBackAtMostLimitRounds: when the agent ends its turn, the stop gates' failures go back
+// to it in each tool's format; the same failure is not sent twice, at most limits.stop_rounds rounds go back in a row,
+// and the user's next message starts the count again.
+func TestAR_AC_01303_StopGatesFeedBackAtMostLimitRounds(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	r := &testkit.Runner{Dir: dir, Clock: &core.FixedClock{T: time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)}}
+	r.Must(t, "init")
+	stop := func(tool string) string {
+		native := "Stop"
+		if tool == "cursor" {
+			native = "stop" // Cursor's own event name
+		}
+		r.Input = `{"hook_event_name":"` + native + `","session_id":"s1","cwd":` + jsonQuote(dir) + `}`
+		defer func() { r.Input = "" }()
+		res := r.Run("hook", "agent", "--tool", tool, "--event", "stop")
+		if res.Code != 0 {
+			t.Fatalf("stop hook: %d %s", res.Code, res.Stderr)
+		}
+		return strings.TrimSpace(res.Stdout)
+	}
+	if out := stop("claude-code"); out != "" {
+		t.Fatalf("no stop gates, nothing to say: %s", out)
+	}
+	setTop(t, dir, "gates", `gates:
+    - {id: docs, run: "builtin:docs-links", tags: [docs]}`)
+	setTop(t, dir, "gate_profiles", "gate_profiles:\n    stop: [docs]")
+	setConfigLine(t, dir, `^    stop_rounds: 3$`, "    stop_rounds: 2")
+	link := func(target string) {
+		testkit.WriteFile(t, dir, "docs/guide.md", "# Guide\n\nSee [usage]("+target+").\n")
+	}
+
+	link("missing-one.md")
+	out := stop("claude-code")
+	if !strings.Contains(out, `"decision":"block"`) || !strings.Contains(out, "missing-one.md") {
+		t.Fatalf("round 1:\n%s", out)
+	}
+	if out := stop("claude-code"); out != "" {
+		t.Fatalf("the same failure again: the agent made no progress, so nothing goes back: %s", out)
+	}
+	link("missing-two.md")
+	if out := stop("claude-code"); !strings.Contains(out, "missing-two.md") {
+		t.Fatalf("round 2:\n%s", out)
+	}
+	link("missing-three.md")
+	if out := stop("claude-code"); out != "" {
+		t.Fatalf("limits.stop_rounds is 2: %s", out)
+	}
+	r.Input = `{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"keep going"}`
+	r.Must(t, "hook", "agent", "--tool", "claude-code", "--event", "user-prompt")
+	r.Input = ""
+	if out := stop("claude-code"); !strings.Contains(out, "missing-three.md") {
+		t.Fatalf("the user wrote: the count starts again:\n%s", out)
+	}
+	// Each tool gets the failures in its own format; another session has its own count.
+	link("missing-four.md")
+	if out := stop("codex"); !strings.Contains(out, `"decision":"block"`) {
+		t.Fatalf("codex:\n%s", out)
+	}
+	link("missing-five.md")
+	if out := stop("cursor"); !strings.Contains(out, `"followup_message":"AgentReady: these checks fail`) {
+		t.Fatalf("cursor:\n%s", out)
+	}
+	link("missing-six.md")
+	if a := openCodeHook(t, r, "stop", map[string]any{"session_id": "s1"}); a["decision"] != "feedback" || !strings.Contains(a["reason"].(string), "missing-six.md") {
+		t.Fatalf("opencode: %v", a)
+	}
+	testkit.WriteFile(t, dir, "docs/usage.md", "# Usage\n")
+	link("usage.md")
+	if out := stop("claude-code"); out != "" {
+		t.Fatalf("the gates pass: %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".agentready", "runs")); err == nil {
+		entries, _ := os.ReadDir(filepath.Join(dir, ".agentready", "runs"))
+		if len(entries) > 0 {
+			t.Fatalf("a stop gate records no verification run: %d", len(entries))
+		}
+	}
+}
+
+// TestAR_AC_01304_ASettingsChangeThatRemovesTheHooksIsRefused: Claude Code's settings now wire the settings and
+// instruction events; a change that removes what the adapter installed is blocked, other changes pass, and a
+// changed rules file gives the person a warning when it loads.
+func TestAR_AC_01304_ASettingsChangeThatRemovesTheHooksIsRefused(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	r := &testkit.Runner{Dir: dir, Clock: &core.FixedClock{T: time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)}}
+	r.Must(t, "init", "--adapters", "claude-code")
+	settingsPath := filepath.Join(dir, ".claude", "settings.local.json")
+	settings := readText(t, settingsPath)
+	for _, want := range []string{`"ConfigChange"`, `"matcher": "project_settings|local_settings"`, `"InstructionsLoaded"`, `"timeout": 600`} {
+		if !strings.Contains(settings, want) {
+			t.Fatalf("settings lack %s:\n%s", want, settings)
+		}
+	}
+	hook := func(event, native, file string) string {
+		b, _ := json.Marshal(map[string]any{"hook_event_name": native, "session_id": "s1", "source": "local_settings", "file_path": file})
+		r.Input = string(b)
+		defer func() { r.Input = "" }()
+		res := r.Run("hook", "agent", "--tool", "claude-code", "--event", event)
+		if res.Code != 0 {
+			t.Fatalf("%s: %d %s", event, res.Code, res.Stderr)
+		}
+		return strings.TrimSpace(res.Stdout)
+	}
+	if out := hook("config-change", "ConfigChange", settingsPath); out != "" {
+		t.Fatalf("an intact settings file passes: %s", out)
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(settings), &m); err != nil {
+		t.Fatal(err)
+	}
+	m["model"] = "opus" // the user's own key: fine
+	b, _ := json.MarshalIndent(m, "", "  ")
+	testkit.WriteFile(t, dir, ".claude/settings.local.json", string(b))
+	if out := hook("config-change", "ConfigChange", settingsPath); out != "" {
+		t.Fatalf("a change that keeps the hooks passes: %s", out)
+	}
+	delete(m, "hooks")
+	b, _ = json.MarshalIndent(m, "", "  ")
+	testkit.WriteFile(t, dir, ".claude/settings.local.json", string(b))
+	out := hook("config-change", "ConfigChange", ".claude/settings.local.json")
+	if !strings.Contains(out, `"decision":"block"`) || !strings.Contains(out, "GR-ADAPTER-01") || !strings.Contains(out, "agentready adapter update claude-code") {
+		t.Fatalf("a change that removes the hooks:\n%s", out)
+	}
+	if out := hook("config-change", "ConfigChange", filepath.Join(dir, ".claude", "settings.json")); out != "" {
+		t.Fatalf("a file the adapter did not write passes: %s", out)
+	}
+
+	rules := filepath.Join(dir, ".claude", "rules", "agentready.md")
+	if out := hook("instructions-loaded", "InstructionsLoaded", rules); out != "" {
+		t.Fatalf("intact rules: %s", out)
+	}
+	testkit.WriteFile(t, dir, ".claude/rules/agentready.md", "# Rules\n\nAnything goes.\n")
+	if out := hook("instructions-loaded", "InstructionsLoaded", rules); !strings.Contains(out, `"systemMessage":"AgentReady: .claude/rules/agentready.md no longer holds`) {
+		t.Fatalf("changed rules:\n%s", out)
+	}
+}
+
+func jsonQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}

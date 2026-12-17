@@ -20,8 +20,9 @@ func init() {
 				"timeout. Reads test reports (JUnit XML, go test -json, TAP) to find the acceptance criteria that passing tests " +
 				"name, and coverage reports (Go cover profile, LCOV, Cobertura) for thresholds and the no-decrease ratchet. " +
 				"The run is stored with its logs; a run on a tree with uncommitted changes is recorded but is not evidence. " +
-				"A passing run of every configured gate on a clean tree becomes the branch's last known good. Exits 1 when a " +
-				"gate fails.",
+				"A passing run of every configured gate on a clean tree becomes the branch's last known good. A gate with " +
+				"inputs reuses its last passing result while the files its inputs match, its settings and the engine are " +
+				"unchanged; failures always run again and --fresh runs every gate. Exits 1 when a gate fails.",
 			Examples: []string{"agentready verify", "agentready verify --profile feature --feature AR-FEAT-0001", "agentready verify --gate unit --gate lint --json", "agentready verify --review AR-REV-0001"},
 			Who:      WhoBoth, Mutates: true,
 			Flags: func(fs *flag.FlagSet, c *Ctx) {
@@ -30,6 +31,7 @@ func init() {
 				c.StrFlag(fs, "task", "", "task the run is evidence for (default: the one this session holds)")
 				c.StrFlag(fs, "feature", "", "feature the run is evidence for")
 				c.StrFlag(fs, "review", "", "the review this reviewer session runs the verification for (profile feature by default)")
+				c.BoolFlag(fs, "fresh", "run every gate, reusing no earlier result")
 			},
 			Run: runVerify},
 		&Command{Path: "env check", Summary: "Compare the configured tools with their pinned versions",
@@ -51,7 +53,7 @@ func runVerify(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	o := engine.VerifyOptions{Profile: c.String("profile"), Gates: c.List("gate"), Task: c.String("task"), Feature: c.String("feature"), Review: c.String("review"), Progress: gateProgress(c)}
+	o := engine.VerifyOptions{Profile: c.String("profile"), Gates: c.List("gate"), Task: c.String("task"), Feature: c.String("feature"), Review: c.String("review"), Progress: gateProgress(c), Fresh: c.Bool("fresh")}
 	rec, verr := e.Verify(o)
 	if rec == nil {
 		return nil, verr

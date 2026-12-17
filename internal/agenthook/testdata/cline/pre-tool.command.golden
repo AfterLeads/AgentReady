@@ -1,0 +1,29 @@
+== event
+{
+  "tool": "cline",
+  "event": "pre-tool",
+  "native": "PreToolUse",
+  "session": "t-7",
+  "agent": {},
+  "cwd": "/work/app",
+  "call": {
+    "tool": "cline",
+    "kind": "shell",
+    "name": "execute_command",
+    "command": "git push --force origin main",
+    "cwd": "/work/app",
+    "agent": {}
+  },
+  "prompt": null
+}
+== render allow (exit 0)
+{"cancel":false}
+== render ask (exit 0)
+{"cancel":true,"errorMessage":"AgentReady: GR-GIT-09: amending a commit rewrites it. Instead: make a new commit"}
+== render deny (exit 0)
+{"cancel":true,"errorMessage":"AgentReady: GR-PROT-01: a force push rewrites shared history. Instead: agentready push"}
+== render warn (exit 0)
+{"cancel":false,"contextModification":"AgentReady: src/x.go is outside the task scope"}
+== fail (exit 2)
+{"cancel":true,"errorMessage":"AgentReady: GR-FAIL-HOOK: the hook could not decide (the engine could not answer), so the call is denied. Instead: run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'"}
+stderr: AgentReady: GR-FAIL-HOOK: the hook could not decide (the engine could not answer), so the call is denied. Instead: run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'

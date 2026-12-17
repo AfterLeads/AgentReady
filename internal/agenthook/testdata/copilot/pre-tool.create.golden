@@ -1,0 +1,27 @@
+== event
+{
+  "tool": "copilot",
+  "event": "pre-tool",
+  "agent": {},
+  "cwd": "/work/app",
+  "call": {
+    "tool": "copilot",
+    "kind": "write",
+    "name": "create",
+    "paths": [
+      "/work/app/.agentready/state/x.json"
+    ],
+    "cwd": "/work/app",
+    "agent": {}
+  },
+  "prompt": null
+}
+== render allow (exit 0)
+== render ask (exit 0)
+{"permissionDecision":"ask","permissionDecisionReason":"AgentReady: GR-GIT-09: amending a commit rewrites it. Instead: make a new commit"}
+== render deny (exit 0)
+{"permissionDecision":"deny","permissionDecisionReason":"AgentReady: GR-PROT-01: a force push rewrites shared history. Instead: agentready push"}
+== render warn (exit 0)
+== fail (exit 2)
+{"permissionDecision":"deny","permissionDecisionReason":"AgentReady: GR-FAIL-HOOK: the hook could not decide (the engine could not answer), so the call is denied. Instead: run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'"}
+stderr: AgentReady: GR-FAIL-HOOK: the hook could not decide (the engine could not answer), so the call is denied. Instead: run 'agentready doctor'; a human can check the adapter with 'agentready adapter status'

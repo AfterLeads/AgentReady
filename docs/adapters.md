@@ -44,7 +44,8 @@ Every adapter's hooks call one entry point with the absolute engine path:
 ```
 
 The tool's payload is translated into a normalised event (`pre-tool`, `user-prompt`, `session-start`, `post-tool`,
-`stop`, `pre-compact`, `session-end`), the engine answers, and the answer is written back in the tool's own format.
+`stop`, `pre-compact`, `session-end`, `config-change`, `instructions-loaded`), the engine answers, and the answer is
+written back in the tool's own format.
 
 | Event | What the engine does |
 |---|---|
@@ -52,17 +53,31 @@ The tool's payload is translated into a normalised event (`pre-tool`, `user-prom
 | `session-start` | Answers the orientation: the status in at most 40 lines, ending with the next command and the file to read |
 | `user-prompt` | A message that is exactly `approve <ID>` or `deny <ID> [note]` decides that approval through the `prompt-hook` channel, when `approval.channels` lists it; anything else is ignored |
 | `post-tool` | Notes the shell command; observations are folded into one `cmd.observed` event at the next checkpoint |
-| `stop`, `session-end` | Records a checkpoint for the leased task |
+| `stop`, `session-end` | Records a checkpoint for the leased task; `stop` also runs the stop gates (below) |
 | `pre-compact` | Records a checkpoint and answers the orientation |
+| `config-change` | Blocks a change to a settings file an adapter wrote when the change removes or alters the adapter's part (`GR-ADAPTER-01`); other changes pass |
+| `instructions-loaded` | Warns the person when an instruction file an adapter wrote no longer holds the AgentReady part as installed |
 
-Translators exist for `claude-code`, `cursor`, `codex` and `json` (the normalised form itself, for scripts and other
-tools).
+Translators exist for `claude-code`, `cursor`, `codex`, `opencode` (the AgentReady plugin's calls), `gemini`,
+`copilot`, `cline` and `json` (the normalised form itself, for scripts and other tools).
 Their payload fixtures under `internal/agenthook/testdata/` follow each tool's documented hook format as checked in
 December 2026, with golden files for the normalised event and every rendered answer.
 
 **Failing closed.** A `pre-tool` call whose payload cannot be read, whose project cannot be opened, or whose
-answer cannot be produced is denied (`GR-FAIL-HOOK`) with exit code 2, which Claude Code, Cursor and Codex all
-treat as a block. An unknown `--tool` is denied the same way. Other events never block.
+answer cannot be produced is denied (`GR-FAIL-HOOK`) with exit code 2, and the tool's own denial is printed too
+(Copilot, Cline). The hook files of Copilot and Cline also deny when the engine cannot be started at all. An unknown `--tool` is denied the same way. Other events never block.
+
+**Stop gates.** `gate_profiles.stop` names gates the `stop` event runs when the agent ends its turn, in the working
+tree as it is (uncommitted work included). Their failures, with the last lines of each gate's output, go back to
+the agent so that it carries on: as `{"decision":"block","reason":…}` for Claude Code and Codex, a
+`followup_message` for Cursor, `{"decision":"deny","reason":…}` for Gemini CLI's `AfterAgent`, and
+`{"decision":"feedback","reason":…}` for OpenCode and the `json` form. Copilot and Cline have no hook that sends an
+agent back to work, so they get no stop gates. The same
+failures are not sent twice in a row (the agent made no progress), at most `limits.stop_rounds` rounds (default 3)
+go back before the user writes again, and the user's next message starts the count again. A stop gate gives feedback
+and decides nothing: it records no verification run, and `task done` still runs `gate_profiles.task`. Pick fast
+gates (a build, a linter, unit tests); the `Stop` hook waits up to 600 seconds. With no stop gates, `stop` only
+takes the checkpoint.
 
 Choices made where the tools differ:
 
@@ -71,7 +86,10 @@ Choices made where the tools differ:
 - Cursor enforces `ask` only for shell and MCP calls, so elsewhere an `ask` is sent as `deny`. A Cursor permission
   hook always answers, because empty output blocks the call.
 - Codex has no `ask` for a tool call, so an `ask` is sent as `deny` with the reason; `allow` is never sent, which
-  keeps Codex's own approval policy. A Codex `Stop` hook always prints `{}`, because Codex rejects other output.
+  keeps Codex's own approval policy. A Codex `Stop` hook always prints JSON, `{}` or the stop gates' feedback,
+  because Codex rejects other output.
+- Gemini CLI and Cline have no `ask` for a tool call either, so an `ask` is a denial (Cline: `cancel`) with the
+  reason. Copilot gets `deny` and `ask` as they are.
 - Shell commands seen after the fact are buffered in the vault's `tmp/observed.jsonl` (the last 50) instead of
   being committed one by one, so a busy session does not create a vault commit per command.
 
@@ -81,9 +99,13 @@ Choices made where the tools differ:
 |---|---|
 | `generic` | `.agents/skills/` and the pointer block in `AGENTS.md`, for any tool that reads `AGENTS.md` |
 | `claude-code` | `.claude/skills/`, `.claude/agents/`, `.claude/rules/agentready.md` and a merged part of `.claude/settings.local.json` |
-| `opencode` | `.opencode/skills/`, `.opencode/commands/`, `.opencode/agents/` and a merged part of `opencode.json` |
+| `opencode` | `.opencode/skills/`, `.opencode/commands/`, `.opencode/agents/`, a merged part of `opencode.json` and, with `--with plugin`, `.opencode/plugins/agentready.ts` |
 | `cursor` | `.cursor/skills/`, `.cursor/commands/`, `.cursor/agents/`, `.cursor/rules/agentready.mdc` and a merged part of `.cursor/hooks.json` |
 | `codex` | What `generic` writes; with `--with agents`, `.codex/agents/`; with `--with hooks`, a merged part of `.codex/hooks.json` |
+| `gemini` | `.agents/skills/`, the pointer block in `GEMINI.md` and a merged part of `.gemini/settings.json` (its hooks) |
+| `copilot` | `.github/skills/`, `.github/instructions/agentready.instructions.md` and `.github/hooks/agentready.json` |
+| `cline` | `.agents/skills/`, `.clinerules/agentready.md` and executable hook scripts in `.clinerules/hooks/` |
+| `windsurf` | `.agents/skills/` and the always-on rule `.windsurf/rules/agentready.md` |
 
 `agentready adapter status` prints each installed tool's protection matrix: which protections the tool gets fully,
 partly or not at all.
@@ -106,7 +128,8 @@ OpenCode's part goes into `.opencode/opencode.json` when `opencode.json` is trac
 - its part of `.claude/settings.local.json` (a personal file Claude Code does not commit):
   - `env.AGENTREADY_AGENT = "claude-code"`, so every command the agent runs carries the agent marker;
   - `hooks` for `PreToolUse` (every tool), `UserPromptSubmit`, `SessionStart`, `PostToolUse` (shell calls only),
-    `Stop`, `PreCompact` and `SessionEnd`, each calling the engine by its absolute path;
+    `Stop` (with a 600-second timeout for the stop gates), `PreCompact`, `SessionEnd`, `ConfigChange` (the project
+    and local settings files) and `InstructionsLoaded`, each calling the engine by its absolute path;
   - `permissions.deny` rules generated from the guard policy: `Bash(<program> <subcommand> *)` for every deny rule
     that names only a program and subcommands, `Bash(<program> <subcommand> <option> *)` and
     `Bash(<program> <subcommand> * <option> *)` for one that also names plain options (such as `git push --force`), `Read(**/<name>)` for secret files that have no allowed variant, and
@@ -134,6 +157,13 @@ channel is a policy change, approved at a terminal; policy approvals themselves 
 `limits.checkpoint_minutes` have passed since the hook's last one. `Stop`, `PreCompact` and `SessionEnd` always
 take one; `PreCompact` and `SessionStart` give the agent the orientation again.
 
+**Settings changed during a session.** When a settings file changes while Claude Code runs, `ConfigChange` asks the
+engine. A change that removes or alters what the adapter put there (its hooks, deny rules or environment) is
+blocked for the running session with the reason; your own keys change freely. To take AgentReady out, run
+`agentready adapter remove claude-code`. When Claude Code loads `.claude/rules/agentready.md` or another instruction
+file the adapter wrote and AgentReady's part is missing or changed, `InstructionsLoaded` shows you a warning and the
+command that restores it.
+
 ## OpenCode
 
 `agentready adapter install opencode` targets OpenCode's current configuration format (V2, checked December 2026):
@@ -151,11 +181,29 @@ OpenCode applies the last rule that matches, so AgentReady's rules are appended 
 does not undo them. Rules you put under an agent in `agents.<id>.permissions` come later still and can; keep them
 narrow. A configuration file with comments (JSONC) is refused rather than rewritten without them.
 
-**What OpenCode does not get.** There is no hook, so a call is not checked by the guard as it happens: the
-declarative rules and the git hooks are the enforcement, and the agent identity, approval from the chat and
-automatic checkpoints are not available. An optional OpenCode plugin is not shipped: OpenCode V2
-replaced its plugin interface, and a plugin is installed only when a self-test proves it loads and denies a test
-call, which this release cannot run. The orientation comes from the first command, `agentready session start`.
+**The live guard plugin.** OpenCode has no command hooks; it loads plugins. `agentready adapter install opencode
+--with plugin` adds `.opencode/plugins/agentready.ts`, which calls `agentready hook agent --tool opencode` by the
+engine's absolute path (or `AGENTREADY_BIN`):
+
+- every tool call goes through the guard before it runs; when the engine cannot answer in 15 seconds, the call is
+  blocked. A call the guard asks about shows OpenCode's own permission prompt on 2.x where it has one, and is
+  blocked with the reason on 1.x, whose plugins cannot ask;
+- each model request carries the orientation, and a compaction keeps it (`pre-compact` also takes a checkpoint);
+- a message that is exactly `approve <ID>` or `deny <ID> [note]` decides the approval through `prompt-hook`, as for
+  Claude Code;
+- when the agent ends its turn, the stop gates run and their failures go back to it; a subagent's session counts
+  for the session that started it.
+
+OpenCode 1.x and 2.x load plugins differently, so the plugin is written for the major version `opencode --version`
+reports. It is written only when its self-test passes: OpenCode answers its version, and the engine at its recorded
+path denies a write to the vault's `config.yaml` and allows a read of `README.md` when called as the plugin calls it.
+Otherwise the plugin is left out (and one written before is taken out) and the install says why. `adapter status`
+runs the self-test again and shows it as `Plugin`; `doctor` warns when it fails. After installing or upgrading
+OpenCode, run `agentready adapter update opencode`. `--with none` turns the plugin off.
+
+**Without the plugin.** A call is not checked by the guard as it happens: the declarative rules and the git hooks
+are the enforcement, and the agent identity, approval from the chat and automatic checkpoints are not available.
+The orientation comes from the first command, `agentready session start`.
 
 ## Cursor
 
@@ -196,6 +244,49 @@ agentready adapter install codex --with agents,hooks
 ```
 
 `agentready adapter update` keeps the parts you chose; `--with none` takes them out again.
+
+## Gemini CLI, GitHub Copilot, Cline and Windsurf
+
+- **Gemini CLI** runs the hooks in `.gemini/settings.json`: `BeforeTool` for every tool (shell commands, file
+  writes, edits and reads), `BeforeAgent` (prompt approvals), `SessionStart` (orientation), `AfterAgent` (stop
+  gates) and the record-keeping events. Skills come from `.agents/skills/`, and the pointer block goes into
+  `GEMINI.md` unless git tracks it; the orientation then still arrives with `SessionStart`.
+- **GitHub Copilot** (the coding agent and Copilot CLI) runs `.github/hooks/agentready.json`, whose hooks have a
+  bash and a PowerShell form so they run on every platform. The rules go into an instructions file of their own,
+  which leaves the project's `copilot-instructions.md` alone.
+- **Cline** runs the hook scripts in `.clinerules/hooks/`, named after its events, on macOS and Linux; Cline has no
+  hooks on Windows, where it gets the rule and the skills only.
+- **Windsurf** gets the always-on rule, which names the skill files. It has no hooks AgentReady uses, so the guard
+  does not see its tool calls; the git hooks and the engine's gates still apply.
+
+## MCP servers
+
+An agent tool starts every MCP server its settings name, and the server runs with the project's access. `agentready
+mcp list` reads the MCP settings of the project's tools (`.mcp.json`, `.cursor/mcp.json`, `.roo/mcp.json`,
+`.gemini/settings.json`, `.vscode/mcp.json`, `opencode.json`, `.codex/config.toml`) and lists each server with how it
+starts and a fingerprint of that. Values of variables and headers whose names look like credentials are left out of
+the fingerprint (only their names are shown), so a rotated token needs no new pin. No server is started.
+
+`agentready mcp pin [<server>…]` is a human's record that they checked a server. With `guard.require_mcp_pins: true`,
+a tool call to a server that is not pinned, changed since it was pinned, or named in no project settings file is
+denied (`GR-MCP-01`). The calls the guard can attribute to a server are those of Claude Code, Codex and Cline
+(`mcp__<server>__<tool>`) and Cursor (by the server's URL or command). `agentready doctor` warns about servers that
+are not pinned. Turning the setting off weakens the policy and needs a human's approval.
+
+### AgentReady as an MCP server
+
+`agentready mcp serve` lets an agent tool use AgentReady through MCP. It speaks JSON-RPC over standard input and
+output, one message per line, and opens no port. Its tools are read-only views (`status`, `next`, `feature_status`,
+`merge_preview`, `overlap`, `undo_list`, `explain`, `request_list`) and `request`, which files a request for a human to
+decide (`delete-file`, `delete-branch`, `delete-tag`, `scope` or `command`). Each tool runs the matching command with
+`--json` in the same process and returns its result, so every role, session and refusal of that command holds; an
+argument that starts with `-` is refused, so no tool can pass a flag. Nothing a human decides can be done through it.
+
+```sh
+claude mcp add agentready -- agentready mcp serve
+```
+
+Pin it like any other server (`agentready mcp pin agentready`) when `guard.require_mcp_pins` is on.
 
 ## Sandbox guidance
 

@@ -133,6 +133,7 @@ Every line of `state/events/YYYY/MM/DD.jsonl` is one event:
 | Type | Meaning | Subject | Data |
 |---|---|---|---|
 | `checkpoint.created` | a resume point was recorded with a work-in-progress snapshot | checkpoint, task | trigger, branch, head, wip_ref, dirty, cursor, last_run, note |
+| `checkpoint.restored` | a checkpoint's files were put back in a worktree, after a checkpoint of the files they replaced | checkpoint, task | backup, files, head, tree, worktree |
 | `lease.acquired` | a session took the lease of a task | task, feature | session, worktree, expires |
 | `lease.expired` | a lease ran out without renewal | task | session, expired_at |
 | `lease.released` | a lease was given up (session end) | task | session, reason |
@@ -150,7 +151,9 @@ Every line of `state/events/YYYY/MM/DD.jsonl` is one event:
 | `adapter.installed` | an agent-tool adapter was installed | tool | version, files |
 | `adapter.removed` | an adapter was removed | tool | files |
 | `adapter.updated` | an adapter was updated | tool | version, files |
+| `checks.accepted` | a human accepted the repository checks' current findings as the baseline | — | entries, findings, reason |
 | `config.changed` | the configuration changed | — | keys, request |
+| `config.imported` | a human imported another tool's rules into config.yaml | — | source, changes, skipped |
 | `engine.uninstalled` | AgentReady was removed from the project; the vault stays | — | hooks_removed, hooks_restored, adapters, purge |
 | `hook.blocked` | a git hook refused an operation | — | hook, code, what |
 | `hooks.installed` | the git hooks were installed | — | hooks, path, chained, replaced |
@@ -158,6 +161,8 @@ Every line of `state/events/YYYY/MM/DD.jsonl` is one event:
 | `init.step.completed` | one step of init finished | — | step |
 | `lock.takeover` | a lock left by a process that no longer runs was taken over | — | pid, host, command, since |
 | `log.repaired` | an interrupted last worklog line was removed | — | removed_bytes |
+| `mcp.pinned` | a human pinned MCP servers as checked | — | servers |
 | `migration.applied` | a vault migration ran | — | from, to |
 | `protection.started` | a branch became protected | branch | base (the commit protection starts from) |
+| `undo.done` | a recorded change was reversed | — | undoes, kind, target, from, to, human, what |
 | `vault.initialised` | the vault was created | — | mode (new or existing), default_branch, engine |

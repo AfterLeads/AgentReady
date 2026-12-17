@@ -37,6 +37,14 @@ func init() {
 				c.StrFlag(fs, "to", "", "the later tag or revision (default: the default branch)")
 			},
 			Run: runReleaseNotes},
+		&Command{Path: "report baseline", Summary: "Check the repository against the OpenSSF OSPS Baseline, Level 1",
+			Help: "Evaluates each Level 1 control of the Open Source Project Security Baseline (version " + engine.BaselineVersion + ") " +
+				"from the committed files, the repository checks and the local rules: met, not met, or manual when only a " +
+				"person or the hosting service can tell (multi-factor sign-in, a public repository). It reads only; nothing " +
+				"leaves the machine.",
+			Examples: []string{"agentready report baseline", "agentready report baseline --json"},
+			Who:      WhoAny,
+			Run:      runReportBaseline},
 		&Command{Path: "report audit", Summary: "List what the guard denied, what was requested and decided, and what hooks blocked",
 			Help: "Reads the worklog and lists the audit events: guard decisions that denied or asked, approvals requested, " +
 				"decided, used, cancelled or invalidated, requests carried out, hook blocks, escalations, integrity findings, " +
@@ -155,4 +163,28 @@ func runReleaseTag(c *Ctx) (any, error) {
 		c.Printf("  pushed the tag\n")
 	}
 	return res, nil
+}
+
+func runReportBaseline(c *Ctx) (any, error) {
+	e, err := c.Engine()
+	if err != nil {
+		return nil, err
+	}
+	r, err := e.BaselineReport()
+	if err != nil {
+		return nil, err
+	}
+	c.Printf("OpenSSF OSPS Baseline %s, Level %d: %d met, %d not met, %d to check by hand\n", r.Version, r.Level, r.Met, r.NotMet, r.Manual)
+	for _, ctl := range r.Controls {
+		mark := map[string]string{"met": "met    ", "not met": "NOT MET", "manual": "manual "}[ctl.Status]
+		c.Printf("  %s  %s  %s: %s\n", mark, ctl.ID, ctl.Text, ctl.Why)
+		for i, f := range ctl.Files {
+			if i == 5 {
+				c.Printf("             … and %d more\n", len(ctl.Files)-5)
+				break
+			}
+			c.Printf("             %s\n", f)
+		}
+	}
+	return r, nil
 }

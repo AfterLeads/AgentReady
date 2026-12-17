@@ -19,22 +19,52 @@
 | `budgets.commands` | `200` | recorded commands and gate runs a task may use |
 | `budgets.minutes` | `120` | minutes a task may take from its start |
 | `budgets.mode` | `"warn"` | what an exceeded budget does: warn, or block the task |
+| `checks.exceptions` | `[]` | findings excused until a date: {check, rule, paths, until: YYYY-MM-DD, reason} |
+| `checks.files.forbidden` | `[".env",".env.local",".env.*.local","*.pem","*.key","*.p12","*.pfx","id_rsa","id_ecdsa","id_ed25519","*.kdbx","*.keystore","*.jks"]` | file names or globs builtin:files refuses, such as private keys and .env files |
+| `checks.files.max_kb` | `1024` | the largest file builtin:files accepts, in KB (0: no limit) |
+| `checks.ignore` | `["vendor/**","node_modules/**","**/testdata/**","**/*.min.js","**/*.min.css"]` | globs the repository checks skip, such as vendored and generated files |
+| `checks.pre_commit` | `[]` | the checks the pre-commit hook runs over the staged files; a new finding blocks the commit |
+| `checks.text.rules` | `["line-endings","bom","trailing-space","final-newline","mixed-indent"]` | the rules builtin:text applies: line-endings, bom, trailing-space, final-newline, mixed-indent |
+| `checks.workflows.pin_actions` | `true` | builtin:workflows asks for every action pinned to a full commit hash |
+| `deps.advisories` | `[]` | local copies of the OSV advisory database (folders of OSV records or OSV all.zip files) that 'deps check' matches the locked packages against; never downloaded by AgentReady |
 | `deps.licences` | `["MIT","Apache-2.0","BSD-2-Clause","BSD-3-Clause","ISC","0BSD","MPL-2.0"]` | licences a new dependency may carry without a request |
+| `deps.lookalike_ignore` | `[]` | package names that resemble a popular package on purpose and are not stopped for it |
+| `deps.lookalike_protect` | `[]` | the project's own package names, protected like the popular ones from look-alike new packages |
+| `deps.min_release_days` | `7` | how many days 'deps settings' expects each package manager to wait before it installs a newly published version; 0 checks nothing |
 | `deps.preapproved` | `[]` | dependencies that may be added without a request |
+| `deps.vex` | `[]` | statements that an advisory does not affect the project: {id, package, status: not_affected or fixed, reason} |
+| `docs.changelog.file` | `"CHANGELOG.md"` | the changelog builtin:docs expects an entry in |
+| `docs.changelog.types` | `[]` | commit types that need a changelog entry; breaking for a breaking change (empty: none) |
+| `docs.coupling` | `[]` | pairs {when, need}: work that changes a file of when must change a file of need (builtin:docs) |
 | `docs.globs` | `["docs/**","README.md","CHANGELOG.md"]` | the files that count as documentation for the Definition of Done |
+| `docs.not_needed_trailer` | `"Docs-Not-Needed"` | the commit trailer that excuses a change from docs.coupling, with a reason of 10 or more characters |
+| `docs.required` | `["README.md"]` | files builtin:docs requires, each with at least 50 characters of content |
+| `docs.stale_days` | `0` | days after its review date (docs.stale_key) that a document counts as stale (0: not checked) |
+| `docs.stale_key` | `"last_reviewed"` | the front-matter key that holds a document's last review date, as YYYY-MM-DD |
 | `dod.forbid_new_skips` | `true` | a task may not add a skipped test |
 | `dod.placeholders` | `["TODO\\(stub\\)","not implemented","FIXME"]` | patterns that mark unfinished code; a task's changes may not add them |
 | `env.tools` | `[]` | tools pinned to a version: name, version_cmd and pin, checked by env check |
 | `evidence.phase.environments` | `[]` | environments that each need a passing gate before a phase closes |
 | `evidence.phase.levels` | `[]` | test levels that each need a passing gate before a phase closes |
+| `evidence.sign` | `false` | sign each merge's evidence note (refs/notes/agentready-evidence) with the key 'agentready evidence key' makes |
+| `evidence.trace_notes` | `true` | write a note under refs/notes/agentready on each commit made in an agent session (session, tool, model, task) |
 | `gate_profiles.feature` | `[]` | gate ids that feature verify runs |
 | `gate_profiles.merge` | `[]` | gate ids that run before a merge |
 | `gate_profiles.phase` | `[]` | gate ids that must pass before a phase closes |
+| `gate_profiles.release` | `[]` | gate ids that must pass, in a run of the release profile at the commit, before release tag tags it |
+| `gate_profiles.stop` | `[]` | gate ids the agent hooks run when the agent ends its turn; failures go back to the agent as feedback |
 | `gate_profiles.task` | `[]` | gate ids that task done runs |
-| `gates` | `[]` | the project's checks: id, run, tags, timeout, parser, report, coverage and more |
+| `gates` | `[]` | the project's checks: id, run, tags, timeout, parser, report, coverage, paths, inputs and more |
 | `git.branch_pattern` | `"^(feat\|fix\|chore\|refactor\|docs\|test\|perf\|build\|ci\|release)/[a-z0-9][a-z0-9._-]*$"` | the regular expression every feature branch name must match |
+| `git.commit.atomic.ignore` | `["**/*.lock","**/package-lock.json","**/pnpm-lock.yaml","**/go.sum","**/*.snap"]` | files the commit size limits do not count, such as lockfiles |
+| `git.commit.atomic.match_types` | `false` | a docs commit changes only documentation and a test commit only tests |
+| `git.commit.atomic.max_files` | `0` | the most files one commit may change (0: no limit) |
+| `git.commit.atomic.max_lines` | `0` | the most added plus removed lines one commit may have (0: no limit) |
 | `git.commit.header_max` | `72` | the longest allowed first line of a commit message |
+| `git.commit.identity.allowed` | `[]` | who may author commits: 'Name <email>', 'email' or '*@domain' (empty: anyone) |
+| `git.commit.identity.committer` | `false` | the committer must be in git.commit.identity.allowed too, not only the author |
 | `git.commit.regex` | `""` | the pattern of the first line when git.commit.style is regex |
+| `git.commit.signing` | `"off"` | whether commits must be signed: off, any, ssh or gpg |
 | `git.commit.signoff` | `false` | commits need a Signed-off-by line |
 | `git.commit.style` | `"conventional"` | the commit message rule: conventional commits, or git.commit.regex |
 | `git.commit.trailer` | `"Refs"` | the trailer that links a commit to its task, such as Refs: AR-TASK-0001 |
@@ -48,13 +78,16 @@
 | `git.tags.release` | `"^v\\d+\\.\\d+\\.\\d+$"` | the pattern a release tag name must match |
 | `guard.allowlist_only` | `false` | only commands an allow rule names may run |
 | `guard.network` | `"ask"` | whether a command that reaches the network runs (allow) or asks first (ask) |
+| `guard.packs` | `[]` | opt-in rule groups for destructive commands: cloud, containers and database |
 | `guard.protected_paths` | `[]` | extra paths agents may not write, in addition to the engine's own |
+| `guard.require_mcp_pins` | `false` | deny tool calls to an MCP server that is not pinned with 'agentready mcp pin', or changed since |
 | `guard.unknown_command` | `"allow"` | what a command no rule names does: allow, ask or deny |
 | `limits.checkpoint_minutes` | `10` | minutes after which the agent hooks record an automatic checkpoint |
 | `limits.lease_minutes` | `30` | how long a task's lease lasts without activity before another session may take it |
 | `limits.lock_wait_seconds` | `30` | how long a command waits for the vault lock |
 | `limits.review_rounds` | `3` | review rounds without a pass before an escalation |
 | `limits.same_failure_repeats` | `3` | repeats of the same failing gate before an escalation |
+| `limits.stop_rounds` | `3` | end-of-turn feedback rounds in a row, without the user writing, before the agent is left to stop |
 | `limits.task_attempts` | `3` | refused task done attempts before an escalation |
 | `memory.budgets.entry_chars` | `600` | the longest memory entry |
 | `memory.budgets.file_lines` | `150` | the most lines one memory file may hold |
