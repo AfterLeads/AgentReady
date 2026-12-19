@@ -43,6 +43,12 @@ tool call ─▶ stop sentinel? ─▶ role ─▶ shell command → split, unwr
   `pre-commit` hook applies the same scope and the same rule to the staged paths (`AR-E0961`), so a write the guard
   refused cannot arrive through a commit instead. Reading `.env`, keys and certificates is denied.
 
+- **Sessions and schedules.** A call that starts or moves an agent session in a folder outside the project is denied
+  (`GR-SESSION-01`): that session would not load the project's adapter, so nothing it did would be checked. In the
+  project it passes; a prompt to a session the tool does not place asks (`GR-SESSION-02`). Work scheduled to run
+  later, unattended (OpenCode's automations), asks (`GR-SCHEDULE-01`), whatever `guard.network` says. While
+  `agentready stop` is in force both are denied.
+
 ## The rule table
 
 The rules live in the engine at `assets/rules/guard.yaml`: each has an id, a category, a match, a decision, a

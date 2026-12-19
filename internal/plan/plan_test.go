@@ -284,3 +284,29 @@ func TestPlanLifecycleTransitions(t *testing.T) {
 		t.Fatal(plan.RevisionTag("AR-PLAN-0001", 3))
 	}
 }
+
+// TestUnapprovedRequirementOfAFeatureIsReported: a requirement a feature closes that is still draft or proposed is
+// reported (PLC-08, a warning), because its tasks never become ready and, once the revision is approved, the
+// requirement changes only through a change request. An approved one is not reported.
+func TestUnapprovedRequirementOfAFeatureIsReported(t *testing.T) {
+	feature := map[string]string{"AR-FEAT-0001": "acceptance: [AR-AC-0001]\nscope: [\"a/**\"]\n"}
+	tasks := map[string]string{"AR-TASK-0001": "AR-FEAT-0001|acceptance: [AR-AC-0001]\nscope: {paths: [\"a/**\"]}\n"}
+	one := "  - phase: AR-PHASE-0001\n    title: One\n    exit_criteria: [\"x\"]\n    epics: [{epic: AR-EPIC-0001, title: E, features: [AR-FEAT-0001]}]\n"
+	if got := rules(plan.Check(load(t, fx{roadmap: one, features: feature, tasks: tasks}), approved())); strings.Contains(got, "PLC-08") {
+		t.Fatalf("an approved requirement is not reported:\n%s", got)
+	}
+	for _, status := range []string{"draft", "proposed"} {
+		s := load(t, fx{roadmap: one, features: feature, tasks: tasks,
+			extra: map[string]string{"specs/requirements/AR-REQ-0001.md": strings.Replace(reqs, "status: approved", "status: "+status, 1)}})
+		d := plan.Check(s, approved())
+		got := rules(d)
+		if !strings.Contains(got, "PLC-08 AR-REQ-0001: AR-REQ-0001 is "+status+" but AR-FEAT-0001 closes it") {
+			t.Fatalf("%s requirement:\n%s", status, got)
+		}
+		for _, x := range d {
+			if x.Rule == "PLC-08" && x.Severity != items.Warn {
+				t.Fatalf("PLC-08 is a warning: %+v", x)
+			}
+		}
+	}
+}

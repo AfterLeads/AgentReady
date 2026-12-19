@@ -39,6 +39,11 @@ agentready next          # what is ready, and why everything else is not
 `--ac`, `--exit` and `--option` take one whole value per flag, so a criterion may contain commas. Repeat the flag for
 more values.
 
+Before proposing, set `status: approved` on every requirement the plan's features close. The human approves them
+together with the revision, and a task becomes ready only when its requirements are approved (R3). `plan check`
+warns about a requirement a feature closes that is still `draft` or `proposed` (PLC-08), and a plan review cannot
+pass while that warning stands; after the approval a requirement can change only through a change request.
+
 ## Traceability, status, impact and drift
 
 `agentready trace` follows each requirement to its criteria, the features and tasks that verify them, their commits,

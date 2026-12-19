@@ -75,6 +75,7 @@ func TestAProposalIsRefusedOnAConsistencyError(t *testing.T) {
 func TestAR_AC_03271_ContradictionCandidatesAreJudgedBeforeAPlanReviewPasses(t *testing.T) {
 	p := newProject(t, false)
 	limit, limitFile, limitAC := newReq(t, p, "Session limit", "The system shall end the oldest session when a user signs in again.", "--area", "auth")
+	fill(t, p.dir, limitFile, "status", "approved") // a draft requirement of the plan stops a PASS too (PLC-08)
 	fill(t, p.dir, p.featFile, "requirements", "["+p.req+", "+limit+"]")
 	fill(t, p.dir, p.featFile, "acceptance", "["+p.ac+", "+limitAC+"]")
 	fill(t, p.dir, p.taskFile, "acceptance", "["+p.ac+", "+limitAC+"]")

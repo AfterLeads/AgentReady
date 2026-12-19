@@ -194,6 +194,16 @@ engine's absolute path (or `AGENTREADY_BIN`):
 - when the agent ends its turn, the stop gates run and their failures go back to it; a subagent's session counts
   for the session that started it.
 
+**OpenCode 2.x.** Plugins run inside OpenCode's background service (or a private server with `--standalone`), whose
+own folder is not the project's; the plugin starts the engine in the project's folder, so plain `opencode` in the
+project is guarded the same way. Its Code Mode tool, `execute`, runs a script that can `fetch` and call OpenCode's
+own tools: the script asks first, as `webfetch` does, and each tool it calls comes to the guard on its own. A call
+that moves the session, or starts one, in a folder outside the project is denied, because that folder does not load
+the project's plugin; a prompt to another session asks; removing a worktree is a delete; creating, changing or
+resuming an automation asks, because its shell command or script later runs unattended, outside the guard. Run
+OpenCode without `--auto`: that switch answers every question with yes, AgentReady's included (its denials still
+hold).
+
 OpenCode 1.x and 2.x load plugins differently, so the plugin is written for the major version `opencode --version`
 reports. It is written only when its self-test passes: OpenCode answers its version, and the engine at its recorded
 path denies a write to the vault's `config.yaml` and allows a read of `README.md` when called as the plugin calls it.

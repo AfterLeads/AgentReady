@@ -1,0 +1,1 @@
+{"tool":"automation_create","args":{"name":"t","trigger":{"type":"at","at":"in 10 minutes"},"action":{"type":"shell","command":"echo x > .agentready/config.yaml"}},"cwd":"/work/app","session_id":"ses_01","agent_name":"build"}

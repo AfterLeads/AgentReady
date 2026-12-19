@@ -19,7 +19,12 @@ const (
 	KindWrite = "write"
 	KindPatch = "patch"
 	KindFetch = "fetch"
-	KindOther = "other"
+	// KindSession is a call that starts, moves or prompts another agent session; Paths are the folders it would run
+	// in, none when the tool does not say.
+	KindSession = "session"
+	// KindSchedule is a call that schedules work to run later, unattended (OpenCode 2.x automations).
+	KindSchedule = "schedule"
+	KindOther    = "other"
 )
 
 // Roles.
@@ -58,7 +63,7 @@ func ParseCall(b []byte) (Call, error) {
 		return c, err
 	}
 	switch c.Kind {
-	case KindShell, KindRead, KindWrite, KindPatch, KindFetch, KindOther:
+	case KindShell, KindRead, KindWrite, KindPatch, KindFetch, KindSession, KindSchedule, KindOther:
 	default:
 		return c, fmt.Errorf("unknown call kind %q", c.Kind)
 	}
@@ -282,6 +287,18 @@ func (g *Guard) decide(ctx *Context, call Call) Decision {
 		if ctx.Network != Allow {
 			v.add(Decision{Decision: Ask, Rule: "GR-NET-FETCH", Category: "network", Reason: "the call reaches the network"})
 		}
+	case KindSession:
+		if ctx.Stopped {
+			return stopDenial(ctx)
+		}
+		v.add(sessionDecision(ctx, call))
+	case KindSchedule:
+		if ctx.Stopped {
+			return stopDenial(ctx)
+		}
+		v.add(Decision{Decision: Ask, Rule: "GR-SCHEDULE-01", Category: "agent-bypass", Segment: call.Command,
+			Reason:      "the work is scheduled to run later, unattended, and what it runs then is not checked by AgentReady's guard",
+			Alternative: "do the step now in this session, or ask the human to schedule it"})
 	case KindShell:
 		segs, err := Analyze(call.Command, dialectOf(call))
 		if err != nil {
@@ -306,6 +323,30 @@ func (g *Guard) decide(ctx *Context, call Call) Decision {
 		}
 	}
 	return v.result(role)
+}
+
+// sessionDecision judges a call that starts, moves or prompts another agent session. A session in a folder outside
+// the project does not load the project's adapter, so nothing it does would pass the guard: it is denied. A session
+// in the project is allowed; one the tool does not place (a prompt to an existing session) is asked about.
+func sessionDecision(ctx *Context, call Call) Decision {
+	if len(call.Paths) == 0 {
+		return Decision{Decision: Ask, Rule: "GR-SESSION-02", Category: "agent-bypass", Segment: call.Name,
+			Reason:      "the call hands work to another agent session, which may run outside this project and its guard",
+			Alternative: "do the step in this session, or use a subagent"}
+	}
+	base := call.Cwd
+	if base == "" {
+		base = ctx.Root
+	}
+	root := absPath(ctx.Root, "/")
+	for _, p := range call.Paths {
+		if !within(absPath(p, base), root) {
+			return Decision{Decision: Deny, Rule: "GR-SESSION-01", Category: "agent-bypass", Segment: p,
+				Reason:      "a session in a folder outside the project runs without AgentReady's guard",
+				Alternative: "work in this project; for work elsewhere, the human opens a session in that folder"}
+		}
+	}
+	return Decision{Decision: Allow}
 }
 
 func dialectOf(c Call) Dialect {

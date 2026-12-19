@@ -348,3 +348,43 @@ func TestAR_AC_10061_RulesTagCommandsAsNetwork(t *testing.T) {
 		}
 	}
 }
+
+// TestSessionsAndSchedulesLeaveNoGap: a call that starts or moves an agent session in a folder outside the project is
+// denied, because that session would not load the project's adapter; inside the project it passes, and a prompt to a
+// session the tool does not place is asked about. Work scheduled to run later, unattended, is asked about. While the
+// stop sentinel exists both are denied.
+func TestSessionsAndSchedulesLeaveNoGap(t *testing.T) {
+	g := newGuard(t)
+	ctx := baseContext()
+	session := func(paths ...string) guard.Call {
+		return guard.Call{Kind: guard.KindSession, Name: "opencode_session_move", Paths: paths, Cwd: ctx.Root}
+	}
+	for _, p := range []string{"/tmp/elsewhere", "..", "../other-project", ctx.Root + "/../x"} {
+		d := g.Decide(ctx, session(p))
+		expect(t, "a session in "+p, d, guard.Deny)
+		if d.Rule != "GR-SESSION-01" {
+			t.Errorf("%s: rule %s", p, d.Rule)
+		}
+	}
+	for _, p := range []string{ctx.Root, "services/api", ctx.Root + "/pkg"} {
+		expect(t, "a session in "+p, g.Decide(ctx, session(p)), guard.Allow)
+	}
+	if d := g.Decide(ctx, session()); d.Decision != guard.Ask || d.Rule != "GR-SESSION-02" {
+		t.Errorf("a prompt to another session: %+v", d)
+	}
+	sched := guard.Call{Kind: guard.KindSchedule, Name: "automation_create", Command: "shell make deploy"}
+	if d := g.Decide(ctx, sched); d.Decision != guard.Ask || d.Rule != "GR-SCHEDULE-01" || d.Segment != "shell make deploy" {
+		t.Errorf("a schedule: %+v", d)
+	}
+	ctx.Network = guard.Allow
+	expect(t, "a schedule with the network allowed", g.Decide(ctx, sched), guard.Ask)
+	ctx.Stopped = true
+	expect(t, "a session while stopped", g.Decide(ctx, session(ctx.Root)), guard.Deny)
+	expect(t, "a schedule while stopped", g.Decide(ctx, sched), guard.Deny)
+	if _, err := guard.ParseCall([]byte(`{"kind":"session","paths":["x"]}`)); err != nil {
+		t.Errorf("a session call parses: %v", err)
+	}
+	if _, err := guard.ParseCall([]byte(`{"kind":"schedule"}`)); err != nil {
+		t.Errorf("a schedule call parses: %v", err)
+	}
+}

@@ -1,6 +1,7 @@
 package agenthook
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -65,6 +66,13 @@ func TestToolCallMappings(t *testing.T) {
 		{"opencode", openCodeCall, "read", map[string]any{"path": "v2r"}, want{kind: guard.KindRead, path: "v2r"}},
 		{"opencode", openCodeCall, "websearch", map[string]any{"query": "q"}, want{kind: guard.KindFetch, cmd: "q"}},
 		{"opencode", openCodeCall, "todowrite", map[string]any{}, want{kind: guard.KindOther}},
+		{"opencode", openCodeCall, "execute", map[string]any{"code": "await fetch(u)"}, want{kind: guard.KindFetch, cmd: "await fetch(u)"}},
+		{"opencode", openCodeCall, "opencode_session_move", map[string]any{"directory": "/elsewhere"}, want{kind: guard.KindSession, path: "/elsewhere"}},
+		{"opencode", openCodeCall, "opencode.session.create", map[string]any{"directory": "../other"}, want{kind: guard.KindSession, path: "../other"}},
+		{"opencode", openCodeCall, "opencode_session_create", map[string]any{"title": "x"}, want{kind: guard.KindOther}},
+		{"opencode", openCodeCall, "opencode_session_prompt", map[string]any{"sessionID": "ses_2"}, want{kind: guard.KindSession}},
+		{"opencode", openCodeCall, "automation_create", map[string]any{"action": map[string]any{"type": "shell", "command": "make"}}, want{kind: guard.KindSchedule, cmd: "shell make"}},
+		{"opencode", openCodeCall, "automation_list", map[string]any{}, want{kind: guard.KindOther}},
 		{"cursor", func(n string, in map[string]any) guard.Call { return cursorTool(n, in) }, "Shell", map[string]any{"command": "ls"}, want{kind: guard.KindShell, cmd: "ls"}},
 		{"cursor", cursorTool, "Grep", map[string]any{"path": "d"}, want{kind: guard.KindRead, path: "d"}},
 		{"cursor", cursorTool, "Write", map[string]any{"target_file": "w"}, want{kind: guard.KindPatch, path: "w"}},
@@ -85,6 +93,17 @@ func TestToolCallMappings(t *testing.T) {
 	}
 	if c := clineCall("use_mcp_tool", map[string]any{"server_name": "gh", "tool_name": "create_issue"}); c.Name != "mcp__gh__create_issue" {
 		t.Errorf("a cline MCP call is named %q", c.Name)
+	}
+	if c := openCodeCall("opencode_worktree_remove", map[string]any{"directory": "/w/x", "force": true}); c.Kind != guard.KindPatch || !slices.Equal(c.Deletes, []string{"/w/x"}) {
+		t.Errorf("removing an opencode worktree is a delete: %+v", c)
+	}
+	if c := openCodeCall("execute", map[string]any{"code": strings.Repeat("x", 400)}); len([]rune(c.Command)) != 300 {
+		t.Errorf("a long script is clipped for the message: %d", len([]rune(c.Command)))
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if c := openCodeCall("opencode_session_move", map[string]any{"directory": "~/x"}); c.Paths[0] != filepath.Join(home, "x") {
+			t.Errorf("~ is the home folder: %v", c.Paths)
+		}
 	}
 	if c := openCodeCall("apply_patch", map[string]any{"patchText": "*** Begin Patch\n*** Delete File: old.go\n*** End Patch"}); !slices.Equal(c.Deletes, []string{"old.go"}) {
 		t.Errorf("an opencode patch deletes %v", c.Deletes)

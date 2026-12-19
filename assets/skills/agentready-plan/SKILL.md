@@ -43,9 +43,11 @@ templates are in `references/stages.md`; what the self-check and the review reje
 6. **Decompose.** Phases with exit criteria, then epics, then features as vertical slices (one branch, criteria, a
    human test), then atomic tasks whose first step writes the tests for their criteria. Later phases may stop at
    feature level. Check with `agentready plan check`.
-7. **Self-check and propose.** Fix until `agentready lint`, `agentready trace`, `agentready spec score`,
-   `agentready spec check` and `agentready plan check` are clean, then `agentready plan propose --reason "…"`
-   (in change mode `agentready pcr propose`).
+7. **Self-check and propose.** Set `status: approved` on every requirement the plan's features close: the human
+   approves them with the revision, and a task is ready only when its requirements are approved. Fix until
+   `agentready lint`, `agentready trace`, `agentready spec score`, `agentready spec check` and
+   `agentready plan check` are clean, then `agentready plan propose --reason "…"` (in change mode
+   `agentready pcr propose`).
 8. **Independent review.** `agentready review request --plan <plan>`; hand the review to the Reviewer agent (a
    separate agent or session; you never review your own plan). Fix its findings, propose again and request the next
    round until the verdict is PASS.

@@ -32,7 +32,11 @@ function ask(event: string, payload: Record<string, unknown>, timeoutMs = TIMEOU
     };
     let child: any;
     try {
+      // The engine finds the project from its working directory. OpenCode's background service runs in a folder of
+      // its own, so the engine is started in the project's folder, not in OpenCode's.
+      const cwd = typeof payload.cwd === "string" && payload.cwd !== "" ? payload.cwd : undefined;
       child = spawn(ENGINE, ["hook", "agent", "--tool", "opencode", "--event", event], {
+        cwd,
         stdio: ["pipe", "pipe", "ignore"],
         env: { ...process.env, AGENTREADY_AGENT: "opencode" },
         windowsHide: true,
@@ -71,7 +75,7 @@ function blocked(a: Answer): string {
 
 /** One short line for the permission prompt: what the agent wants to do. */
 function summary(tool: string, input: any): string {
-  const detail = input?.command ?? input?.filePath ?? input?.file_path ?? input?.path ?? input?.url ?? "";
+  const detail = input?.command ?? input?.action?.command ?? input?.action?.code ?? input?.filePath ?? input?.file_path ?? input?.path ?? input?.directory ?? input?.url ?? input?.code ?? "";
   const text = `${tool}${detail ? `: ${String(detail)}` : ""}`.replace(/\s+/g, " ");
   return text.length > 200 ? `${text.slice(0, 199)}…` : text;
 }
@@ -79,6 +83,7 @@ function summary(tool: string, input: any): string {
 function promptText(event: any): string {
   if (typeof event?.text === "string") return event.text;
   if (typeof event?.prompt === "string") return event.prompt;
+  if (typeof event?.prompt?.text === "string") return event.prompt.text; // 2.6: { prompt: { text, files } }
   return (event?.parts ?? event?.message?.parts ?? [])
     .filter((p: any) => p?.type === "text")
     .map((p: any) => String(p.text ?? ""))

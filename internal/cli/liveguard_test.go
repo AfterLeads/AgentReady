@@ -265,3 +265,54 @@ func jsonQuote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
 }
+
+// TestOpenCode2CodeModeAndBackgroundService: OpenCode 2.6 runs plugins in a background service whose folder is not the
+// project's, gives a prompt as {text, files}, and lets a Code Mode script (execute) fetch, move its session, remove a
+// worktree and schedule automations. The plugin starts the engine in the project's folder and reads the prompt's
+// text; the guard asks about a script (it reaches the network), denies a session moved or started outside the
+// project, denies removing a worktree, and asks about an automation, whose shell command would run unattended.
+func TestOpenCode2CodeModeAndBackgroundService(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	r := &testkit.Runner{Dir: dir, Clock: &core.FixedClock{T: time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC)}}
+	r.Must(t, "init", "--adapters", "opencode")
+	outside := t.TempDir()
+	for _, c := range []struct {
+		tool       string
+		args       map[string]any
+		want, rule string
+	}{
+		{"execute", map[string]any{"code": `return await fetch("https://example.com").then(r => r.status)`}, "ask", "GR-NET-FETCH"},
+		{"opencode_session_move", map[string]any{"directory": outside}, "deny", "GR-SESSION-01"},
+		{"opencode_session_create", map[string]any{"directory": outside, "title": "x"}, "deny", "GR-SESSION-01"},
+		{"opencode_session_create", map[string]any{"directory": "src"}, "allow", ""},
+		{"opencode_session_create", map[string]any{"title": "same folder"}, "allow", ""},
+		{"opencode_session_prompt", map[string]any{"sessionID": "ses_2", "prompt": "go on"}, "ask", "GR-SESSION-02"},
+		{"opencode_worktree_remove", map[string]any{"directory": outside, "force": true}, "deny", "GR-DEL-PATCH"},
+		{"automation_create", map[string]any{"name": "t", "action": map[string]any{"type": "shell", "command": "echo x > .agentready/config.yaml"}}, "ask", "GR-SCHEDULE-01"},
+		{"automation_list", map[string]any{}, "allow", ""},
+	} {
+		a := openCodeHook(t, r, "pre-tool", map[string]any{"tool": c.tool, "args": c.args, "cwd": dir, "session_id": "ses_1", "agent_name": "build"})
+		if a["decision"] != c.want || (c.rule != "" && a["rule"] != c.rule) {
+			t.Errorf("%s %v: %v, want %s %s", c.tool, c.args, a, c.want, c.rule)
+		}
+	}
+
+	stubOpenCode(t, "2", "")
+	r.Must(t, "adapter", "install", "opencode", "--with", "plugin")
+	plugin := readText(t, filepath.Join(dir, ".opencode", "plugins", "agentready.ts"))
+	for _, want := range []string{
+		`const cwd = typeof payload.cwd === "string" && payload.cwd !== "" ? payload.cwd : undefined;`,
+		"\n        cwd,\n",
+		`if (typeof event?.prompt?.text === "string") return event.prompt.text;`,
+	} {
+		if !strings.Contains(plugin, want) {
+			t.Fatalf("the 2.x plugin lacks %q:\n%s", want, plugin)
+		}
+	}
+	stubOpenCode(t, "1", "")
+	r.Must(t, "adapter", "update", "opencode")
+	if plugin := readText(t, filepath.Join(dir, ".opencode", "plugins", "agentready.ts")); !strings.Contains(plugin, "\n        cwd,\n") {
+		t.Fatalf("the 1.x plugin starts the engine in the project's folder too:\n%s", plugin)
+	}
+}

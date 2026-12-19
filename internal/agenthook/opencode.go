@@ -2,6 +2,7 @@ package agenthook
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -72,7 +73,31 @@ func openCodeCall(name string, in map[string]any) guard.Call {
 			c.Paths = []string{p}
 		}
 	}
-	switch strings.ToLower(name) {
+	// OpenCode 2.x Code Mode names the tools a script calls by namespace and tool, such as opencode_session_move.
+	switch strings.ReplaceAll(strings.ToLower(name), ".", "_") {
+	case "execute":
+		// A Code Mode script: its fetch reaches the network, and each tool it calls comes through the plugin on its own.
+		c.Kind, c.Command = guard.KindFetch, clip(firstStr(in, "code"), 300)
+	case "opencode_session_move", "opencode_session_create":
+		// A session in another folder loads that folder's plugins, not this project's.
+		c.Kind = guard.KindSession
+		if d := firstStr(in, "directory"); d != "" {
+			c.Paths = []string{homePath(d)}
+		} else if !strings.HasSuffix(strings.ToLower(name), "move") {
+			c.Kind = guard.KindOther // a new session in the same folder
+		}
+	case "opencode_session_prompt":
+		c.Kind = guard.KindSession
+	case "opencode_worktree_remove":
+		c.Kind = guard.KindPatch
+		if d := firstStr(in, "directory"); d != "" {
+			c.Deletes = []string{homePath(d)}
+		}
+	case "automation_create", "automation_update", "automation_resume":
+		// An automation runs later on its own: a shell command or script there does not pass the plugin.
+		c.Kind = guard.KindSchedule
+		act := sub(in, "action")
+		c.Command = clip(strings.TrimSpace(str(act, "type")+" "+firstStr(act, "command", "code", "prompt")), 300)
 	case "bash", "shell":
 		c.Kind, c.Command = guard.KindShell, shellCommand(in)
 	case "read":
@@ -123,4 +148,24 @@ func (openCode) Render(ev *Event, out Output) Reply {
 // Fail denies a pre-tool call (the plugin blocks on it, and on exit code 2 too) and answers nothing otherwise.
 func (openCode) Fail(event, reason string) Reply {
 	return jsonTool{}.Fail(event, reason)
+}
+
+// homePath expands a leading "~" as OpenCode does for a session's folder.
+func homePath(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, `~\`) {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return p
+	}
+	return filepath.Join(home, p[1:])
+}
+
+// clip keeps a long argument short enough for a guard message.
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }

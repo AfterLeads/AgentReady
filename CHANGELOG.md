@@ -122,6 +122,20 @@ projects, everyday commands, messages in Arabic, signed merge evidence and GitHu
 - With OpenCode 2.x the plugin no longer blocks every `edit` as "names no file", and checks `write` and `edit` calls
   that name their file `path` (1.x says `filePath`); a `shell` call's `workdir` is now the folder its relative paths
   are judged from.
+- With OpenCode 2.x run the usual way, through its background service, the plugin no longer blocks every tool call
+  with "no vault found": the service runs in a folder of its own, and the plugin now starts the engine in the
+  project's folder (1.x too).
+- With OpenCode 2.6 the plugin reads the text of a chat message again (2.6 sends it as `{text, files}`), so
+  `approve <ID>` typed in the chat works where `approval.channels` lists `prompt-hook`.
+- OpenCode 2.x Code Mode (the `execute` tool) no longer gets past the guard: a script asks first, because its `fetch`
+  reaches the network (`GR-NET-FETCH`), as `webfetch` does; moving the session or starting one in a folder outside
+  the project, where the project's plugin does not load, is denied (`GR-SESSION-01`); a prompt to another session
+  asks (`GR-SESSION-02`); removing a worktree is a delete (`GR-DEL-PATCH`); and creating, changing or resuming an
+  automation asks (`GR-SCHEDULE-01`), because its shell command or script later runs unattended without the guard.
+- A plan whose requirements were left `draft` could be approved and then never start: its tasks wait for approved
+  requirements (R3), and an approved revision's requirements change only through a change request. `plan check` now
+  warns about a requirement a feature closes that is not approved (PLC-08), a plan review cannot pass while it
+  stands, and the planning skill marks the requirements approved before it proposes the plan.
 - `import repowill` maps a RepoWill `windsurf` agent to the windsurf adapter instead of skipping it.
 - `undo` of an import that weakened the approved policy is no longer refused for that weakening: the policy check
   judges the config.yaml the undo puts back. The import plan now says when the settings would weaken the policy.

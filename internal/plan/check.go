@@ -57,6 +57,15 @@ func Check(s *items.Set, snap *state.Snapshot, only ...string) []items.Diag {
 		for _, r := range f.Requirements {
 			closes[s.Resolve(r)] = true
 		}
+		// PLC-08: a requirement the feature closes that is not approved keeps every task of it from being ready (R3),
+		// and once the revision is approved the requirement changes only through a change request. The human approves
+		// the requirements with the revision, so they are marked approved before it is proposed.
+		for _, rid := range f.Requirements {
+			if r := s.Requirements[s.Resolve(rid)]; r != nil && (r.Status == "draft" || r.Status == "proposed") {
+				add("PLC-08", items.Warn, r.File, r.ID, r.ID+" is "+r.Status+" but "+fid+" closes it: its tasks become ready only "+
+					"when it is approved, so set status: approved before proposing the plan (the human approves it with the revision)")
+			}
+		}
 		// PLC-02: every feature criterion belongs to a requirement the feature closes.
 		for _, a := range f.Acceptance {
 			c, ok := s.Criteria[s.Resolve(a)]
