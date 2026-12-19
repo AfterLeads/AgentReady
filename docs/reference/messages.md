@@ -237,3 +237,8 @@ Every refusal names what happened, why, and what to do. The code is stable; sear
 | AR-E1002 | 3 | the snapshot does not match the worklog | {reason} | run 'agentready state rebuild' |
 | AR-E1101 | 1 | the vault's kit differs from this engine's kit in {n} files: {paths} | kit/ holds the engine's skills and roles; edits there are lost on the next export | run 'agentready kit export' to restore it; put project rules in memory, not in the kit |
 | AR-E1102 | 3 | the {where} has {n} problems | the problems are listed above with their rule, file and line | fix each one; 'agentready kit export' restores the canonical kit |
+| AR-E1201 | 5 | this change loosens protection: {changes} | a change that weakens a rule needs a person, who confirms it with the code shown in the terminal where 'agentready ui' runs | type the code shown in that terminal; an agent cannot make this change |
+| AR-E1202 | 7 | config.yaml changed while the settings page was open | someone or something saved the file after the page loaded it, so saving now would overwrite that change | reload the page to see the file as it is now, then make your change again |
+| AR-E1203 | 4 | the settings page could not start: {reason} | it listens only on 127.0.0.1, on a free port or the one passed with --port | close the program using the port, or run 'agentready ui --port 0' to pick a free one |
+| AR-E1204 | 8 | the confirmation was not given | {why} | make the change again in the settings page and type the code shown in the terminal |
+| AR-E1205 | 2 | {what} is not a setting the page can change | {why} | reload the settings page and use the controls it shows |

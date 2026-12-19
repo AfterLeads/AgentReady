@@ -147,8 +147,8 @@ returns `{path, language}`.
 - **Gates, branches and rules.** Besides plans, phases, features and recent activity, the page lists every
   configured gate with its latest result, the feature branches in flight with the files another branch also
   changes, and the rules in effect (protected branches, merge mode, approvals, review, scope, MCP pins, the
-  release-age wait and trace notes). It is a file, not a server: AgentReady opens no port, so it stays free of
-  network code.
+  release-age wait and trace notes). It is a file, not a server, so it opens no port; the only page AgentReady
+  serves is the settings page of `agentready ui`, on 127.0.0.1 while a person runs it.
 - **Nothing leaves the machine.** The page carries its data inline, loads nothing from the network, and a
   Content-Security-Policy allows only its own style and script, by hash. Titles from the plan are shown as text,
   never as markup.

@@ -9,6 +9,15 @@ The work for 1.1.0: guard rule packs, more adapters, repository and dependency c
 projects, everyday commands, messages in Arabic, signed merge evidence and GitHub rulesets.
 
 ### Added
+- The settings page: `agentready ui` opens every setting of `config.yaml` in the browser, each with a plain
+  explanation in English and Arabic, its default and a mark when it protects the project. Proposed checks are
+  confirmed with a button instead of deleting `confirm: true`, checks are added and removed, profiles fill in their
+  settings, agent tool adapters are installed and removed, and a project without AgentReady can be set up from it.
+  The page validates before it saves, writes `.agentready/config.yaml` in the project root, refuses to overwrite a
+  file changed since it loaded, repairs a broken file and lists recent saves with Undo. A save that loosens
+  protection waits for a code typed in the terminal that runs `agentready ui`; the command refuses to start for an
+  agent. The page is served on 127.0.0.1 only, on a free port, with a one-time key, while the command runs, and
+  loads nothing from the network. See [docs/settings-page.md](docs/settings-page.md).
 - The guard denies starting an agent tool with its own safety switched off (`--dangerously-skip-permissions`,
   `--yolo`, `--approval-mode=yolo`, `--sandbox danger-full-access` and the like), and denies reading the places tools
   keep credentials (`~/.aws/credentials`, `~/.kube/config`, `~/.docker/config.json`, `~/.config/gh/hosts.yml`,

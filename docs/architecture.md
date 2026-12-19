@@ -44,9 +44,12 @@ pattern cannot reach a parent directory); `assets` imports nothing and only `eng
 
 Fixed rules: only `platform` starts processes and writes files (every write is atomic); only `cli` writes to the
 terminal; nothing reads the clock or randomness except through `core`; no network access except through `git` and
-`gh` when a remote command is invoked. `test/arch` checks the last rule for every released system: the binary
-links no network package. On Windows `golang.org/x/sys/windows` imports `net` for a few address types, so there the
-test builds the binary and reads its symbol table, and allows no code of `net` but its init functions.
+`gh` when a remote command is invoked, and one listener: the settings page of `agentready ui`, which listens on
+127.0.0.1 only, on a free port, while a person keeps that command running. `test/arch` checks this for every
+released system: outside the standard library only `platform` imports a network package (and
+`golang.org/x/sys/windows`, for a few address types), only `platform/localserve.go` uses `net` or `net/http`, it
+uses only the names that listen and answer (nothing that dials out), and its one `net.Listen` is on the loopback
+address. No package that serves remote procedures, mail or debug pages is linked.
 
 On Windows, `platform` runs every command in a job object, so that a timeout stops the whole process tree, also the
 children whose parent has already exited (Git Bash starts commands that way). A command starts suspended, joins the

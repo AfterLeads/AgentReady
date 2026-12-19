@@ -36,9 +36,20 @@ A task counts as done only when your project's own checks pass, so AgentReady ne
 checks from what it finds (`agentready detect` shows what that is) and writes them under `gates:` in
 `.agentready/config.yaml`, each marked `confirm: true`.
 
-**You:** open `.agentready/config.yaml`, check each proposed command, delete `confirm: true` from the ones you keep,
-and add any that are missing. In a folder with no code yet the list is empty; add your build and test commands once
-they exist, for example:
+**You**, the easy way, with no file to edit:
+
+```sh
+agentready ui   # opens the settings page in your browser
+```
+
+On **Checks**, look at each proposed command and press **Looks right** for the ones you keep, add any that are
+missing with **Add a check**, then press **Review and save**. The page checks the settings and writes
+`.agentready/config.yaml` for you. [The settings page](settings-page.md) explains it, and every other setting is on
+it too.
+
+**Or** edit the file yourself: open `.agentready/config.yaml`, check each proposed command, delete `confirm: true`
+from the ones you keep, and add any that are missing. In a folder with no code yet the list is empty; add your build
+and test commands once they exist, for example:
 
 ```yaml
 gates:

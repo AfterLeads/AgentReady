@@ -167,6 +167,7 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `task start <task>` | Start a task: Definition of Ready, lease, reading list | I | yes |
 | `task unblock <task>` | Restore a blocked task | I | yes |
 | `trace` | Show traceability gaps and regenerate the matrix view | A |  |
+| `ui` | Open the settings page in your browser | H | yes |
 | `undo [entry]` | Reverse the engine's last change that can be undone | A | yes |
 | `uninstall` | Remove AgentReady from the project; the vault stays (human channel) | H | yes |
 | `vault export <file>` | Save the whole vault to one bundle file | A |  |
@@ -1963,6 +1964,18 @@ Follows every requirement to its criteria, features, tasks and status, writes vi
 ```sh
 agentready trace
 agentready trace --json
+```
+
+## `ui`
+
+Open the settings page in your browser
+
+Starts a settings page on this computer only (127.0.0.1, a free port, an address with a one-time key) and opens it in your browser. Every setting of config.yaml is on it with a plain explanation in English and Arabic: the checks and when they run, approvals, the agent guard, limits, reviews, git and commit rules, repository checks, docs, dependencies, planning, memory and the agent tools. Nothing is written until you save; the page checks the settings first and writes .agentready/config.yaml in the project for you, and every save can be undone. A change that loosens protection waits until you type the code this terminal shows, so keep it open; an agent cannot start the page. In a project without AgentReady the page offers to set it up. Type q and Enter, or press Close settings on the page, to stop it.
+
+```sh
+agentready ui
+agentready ui --lang ar
+agentready ui --port 8765 --no-open
 ```
 
 ## `undo [entry]`

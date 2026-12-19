@@ -58,6 +58,9 @@ type Engine struct {
 	InHook bool
 	// DryRun makes an agent hook decide without recording anything (adapter status and doctor probe with it).
 	DryRun bool
+	// ConfigProblem is set by OpenSettings when config.yaml does not parse or validate: Cfg then holds the defaults
+	// and the settings page offers to write a good file in its place.
+	ConfigProblem error
 
 	itemsMemo   *items.Set // the items read by this command, while itemsMemoFP is current (LoadItems)
 	itemsMemoFP string
@@ -65,7 +68,13 @@ type Engine struct {
 
 // Open opens the vault of the working directory, reads the configuration and loads the snapshot (read-only: a stale
 // snapshot is caught up in memory, never written).
-func Open(env Env) (*Engine, error) {
+func Open(env Env) (*Engine, error) { return open(env, false) }
+
+// OpenSettings opens the engine like Open, but a config.yaml that does not parse or validate is not an error: Cfg
+// starts from the defaults and ConfigProblem says what is wrong, so that the settings page can repair the file.
+func OpenSettings(env Env) (*Engine, error) { return open(env, true) }
+
+func open(env Env, tolerant bool) (*Engine, error) {
 	if env.Clock == nil {
 		env.Clock = core.SystemClock{}
 	}
@@ -87,7 +96,11 @@ func Open(env Env) (*Engine, error) {
 	}
 	e.Work = gitx.Repo{Dir: work}
 	if err := e.loadConfig(); err != nil {
-		return nil, err
+		var ce *core.Error
+		if !tolerant || !errors.As(err, &ce) || (ce.Code != "AR-E0201" && ce.Code != "AR-E0202") {
+			return nil, err
+		}
+		e.Cfg, e.ConfigProblem = config.Defaults(), err
 	}
 	if err := e.loadState(); err != nil {
 		return nil, err

@@ -19,7 +19,8 @@ project's own packages (workspace members, local folders) are left out. It exits
 
 ## What it checks
 
-`deps check` never uses the network. AgentReady makes no network calls at all.
+`deps check` never uses the network. AgentReady makes no network calls at all; its one listener is the local
+settings page of `agentready ui`, which answers only this computer.
 
 | Check | Needs | What it reports |
 |---|---|---|

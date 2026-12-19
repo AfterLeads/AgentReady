@@ -25,6 +25,8 @@ type UndoEntry struct {
 	UndoneBy int64  `json:"undone_by,omitempty"`
 	Undoes   int64  `json:"undoes,omitempty"` // for an undo: the change it reversed
 	Redo     bool   `json:"redo,omitempty"`   // an undo of an undo: the change done again
+	Target   string `json:"target,omitempty"` // the vault file an undo puts back, for a file change
+	restore  string // the vault-relative copy that undoing it puts back
 }
 
 // Next reports whether a plain 'undo' may pick the entry: a change, or a change done again, that is not undone yet.
@@ -62,6 +64,12 @@ func inverseOf(ev eventlog.Event) (inverse, bool) {
 		}
 		return inverse{kind: "file", target: "config.yaml", from: ev.Str("sha"), to: ev.Str("previous"), human: true,
 			what: "the import of the RepoWill rules into config.yaml"}, true
+	case "config.saved":
+		if ev.Str("previous") == "" || ev.Str("sha") == "" {
+			return inverse{}, false
+		}
+		return inverse{kind: "file", target: "config.yaml", from: ev.Str("sha"), to: ev.Str("previous"), human: true,
+			what: configEntryWhat(ev)}, true
 	case "checkpoint.restored":
 		if ev.Str("backup") == "" || ev.Str("tree") == "" {
 			return inverse{}, false
@@ -104,6 +112,9 @@ func (e *Engine) UndoList(n int) ([]UndoEntry, error) {
 	for i := len(recs) - 1; i >= 0 && len(out) < n; i-- {
 		r := recs[i]
 		u := UndoEntry{Seq: r.ev.Seq, Type: r.ev.Type, At: r.ev.TS, What: r.inv.what, Human: r.inv.human || e.protectedRef(r.inv), UndoneBy: undoneBy[r.ev.Seq]}
+		if r.inv.kind == "file" {
+			u.Target, u.restore = r.inv.target, r.inv.to
+		}
 		if r.ev.Type == "undo.done" {
 			u.Undoes, _ = strconv.ParseInt(r.ev.Str("undoes"), 10, 64)
 			u.Redo = isUndo[u.Undoes]

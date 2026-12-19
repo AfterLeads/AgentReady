@@ -23,10 +23,27 @@ func (c *Ctx) HumanChannel(what string) error {
 	if len(c.Args) > 0 {
 		cmd += " " + strings.Join(c.Args, " ")
 	}
+	if err := c.humanProblem(cmd); err != nil {
+		return err
+	}
+	return c.confirmCode(what)
+}
+
+// agentMarker returns the first agent marker set in the environment, or "".
+func (c *Ctx) agentMarker() string {
 	for _, m := range AgentMarkers {
 		if c.getenv(m) != "" {
-			return core.M("AR-E0401", "{cmd}", cmd)
+			return m
 		}
+	}
+	return ""
+}
+
+// humanProblem says why a person cannot confirm cmd here: an agent runs the command, or no interactive terminal is
+// at hand. Nil means a code can be asked for.
+func (c *Ctx) humanProblem(cmd string) error {
+	if c.agentMarker() != "" {
+		return core.M("AR-E0401", "{cmd}", cmd)
 	}
 	if c.IO.IsTTY == nil || !c.IO.IsTTY() || c.G.JSON {
 		if !c.G.JSON && c.getenv("MSYSTEM") != "" && c.getenv("TERM_PROGRAM") == "mintty" {
@@ -35,6 +52,11 @@ func (c *Ctx) HumanChannel(what string) error {
 		}
 		return core.M("AR-E0401", "{cmd}", cmd)
 	}
+	return nil
+}
+
+// confirmCode shows what is asked above a random code and returns nil once the person typed it back.
+func (c *Ctx) confirmCode(what string) error {
 	code, err := core.RandomCode(core.SystemRandom{}, CodeAlphabet, 4)
 	if err != nil {
 		return core.Internal(err)

@@ -62,6 +62,7 @@ again is safe: it finishes an interrupted setup, and says "No changes" when ever
 | Document | For |
 |---|---|
 | [docs/getting-started.md](docs/getting-started.md) | Your first project, step by step: from an empty folder to an approved feature |
+| [docs/settings-page.md](docs/settings-page.md) | The settings page (`agentready ui`): every setting in your browser, in English and Arabic, with checks, saves you can undo and a code for changes that loosen protection |
 | [docs/planning.md](docs/planning.md) | Writing requirements, specifications and plans; what makes work ready |
 | [docs/existing-projects.md](docs/existing-projects.md) | Existing projects: `detect` and its signature catalog, the history analysis, the inventory and rebuild reasons, adopting an existing plan |
 | [docs/specification.md](docs/specification.md) | Specification quality: the completeness score, requirement syntax (RFC 2119 or EARS), the glossary, consistency and contradiction candidates |
