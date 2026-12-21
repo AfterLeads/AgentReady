@@ -187,7 +187,8 @@ func TestAR_AC_03051_TaskDoneChecksEachConditionOfTheDefinitionOfDone(t *testing
 	})
 
 	t.Run("AR_AC_04251 no documentation change is refused", func(t *testing.T) {
-		expectRefused(t, p, 8, "no documentation path changed")
+		// the plan is approved: the waiver goes through a change request, and docs paths are open to every task
+		expectRefused(t, p, 8, "no documentation path changed", "allowed in every task", "through a change request")
 	})
 
 	t.Run("AR_AC_04241 a placeholder or a newly skipped test is refused unless a tracked exception exists", func(t *testing.T) {

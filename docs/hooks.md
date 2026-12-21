@@ -115,7 +115,7 @@ services whose format is fixed (Slack and Discord webhooks, Stripe live keys, Go
 Hugging Face, SendGrid, Twilio, Shopify, DigitalOcean, Docker Hub, Azure storage, HashiCorp Vault, GitLab, Telegram,
 Mailgun, Databricks, Postman, Linear, Sentry, Grafana, Notion and Atlassian tokens, each with its own rule), other
 provider prefixes, JSON Web Tokens, quoted passwords and API keys, URLs with embedded credentials, and long
-high-entropy strings (outside lockfiles and hexadecimal hashes). `agentready secrets scan --help` lists every rule. The refusal names the rule, the file and line, and the SHA-256 hash of the value;
+high-entropy strings (outside lockfiles, hexadecimal hashes and alphabet constants such as the base62 or base64 digits). `agentready secrets scan --help` lists every rule. The refusal names the rule, the file and line, and the SHA-256 hash of the value;
 the value itself is never printed or logged.
 
 For a value that is not a secret:

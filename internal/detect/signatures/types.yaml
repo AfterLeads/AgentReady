@@ -4,7 +4,22 @@
   kind: type
   all: [{file: go.mod}]
   any: [{file: "cmd/*/main.go"}, {file: main.go}]
+  none: [{contains: {file: "cmd/*/main.go", text: ListenAndServe}}, {contains: {file: main.go, text: ListenAndServe}},
+         {contains: {file: "cmd/*/main.go", text: "http.Server{"}}, {contains: {file: main.go, text: "http.Server{"}},
+         {contains: {file: "cmd/*/main.go", text: "gin.Default()"}}, {contains: {file: main.go, text: "gin.Default()"}},
+         {contains: {file: "cmd/*/main.go", text: "echo.New()"}}, {contains: {file: main.go, text: "echo.New()"}},
+         {contains: {file: "cmd/*/main.go", text: "fiber.New("}}, {contains: {file: main.go, text: "fiber.New("}}]
   facts: {types: [cli]}
+# A Go main package that serves HTTP is a web service, not a command-line tool.
+- id: go-http-service
+  kind: type
+  all: [{file: go.mod}]
+  any: [{contains: {file: "cmd/*/main.go", text: ListenAndServe}}, {contains: {file: main.go, text: ListenAndServe}},
+         {contains: {file: "cmd/*/main.go", text: "http.Server{"}}, {contains: {file: main.go, text: "http.Server{"}},
+         {contains: {file: "cmd/*/main.go", text: "gin.Default()"}}, {contains: {file: main.go, text: "gin.Default()"}},
+         {contains: {file: "cmd/*/main.go", text: "echo.New()"}}, {contains: {file: main.go, text: "echo.New()"}},
+         {contains: {file: "cmd/*/main.go", text: "fiber.New("}}, {contains: {file: main.go, text: "fiber.New("}}]
+  facts: {types: [api]}
 - id: node-cli
   kind: type
   any: [{json: {file: package.json, key: bin}}]

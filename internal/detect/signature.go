@@ -27,7 +27,7 @@ type Probe struct {
 
 // Contains probes a file's content.
 type Contains struct {
-	File string `yaml:"file" json:"file"`
+	File string `yaml:"file" json:"file"` // a path, or a glob: any matching file
 	Text string `yaml:"text" json:"text"`
 }
 
@@ -207,6 +207,15 @@ func (p Probe) holds(root string) bool {
 	case p.Dir != "":
 		return isDir(root, p.Dir)
 	case p.Contains != nil:
+		if strings.ContainsAny(p.Contains.File, "*?[") {
+			m, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(p.Contains.File)))
+			for _, f := range m {
+				if rel, err := filepath.Rel(root, f); err == nil && strings.Contains(read(root, filepath.ToSlash(rel)), p.Contains.Text) {
+					return true
+				}
+			}
+			return false
+		}
 		return strings.Contains(read(root, p.Contains.File), p.Contains.Text)
 	case p.JSON != nil:
 		var v any

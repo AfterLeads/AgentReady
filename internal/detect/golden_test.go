@@ -57,6 +57,10 @@ var fixtures = map[string]map[string]string{
 		"go.mod": "module example.com/tool\n\ngo 1.27\n", "cmd/tool/main.go": "package main\n\nfunc main() {}\n",
 		".github/workflows/ci.yml": "on: push\n", "AGENTS.md": "# Agents\n",
 	},
+	"go-http-service": {
+		"go.mod":              "module example.com/shortly\n\ngo 1.27\n",
+		"cmd/shortly/main.go": "package main\n\nimport \"net/http\"\n\nfunc main() { _ = http.ListenAndServe(\":8080\", nil) }\n",
+	},
 	"node-web": {
 		"package.json":   `{"name":"web","scripts":{"build":"next build","lint":"eslint .","test":"vitest run","test:e2e":"playwright test"},"devDependencies":{"typescript":"5.9.0"}}`,
 		"pnpm-lock.yaml": "lockfileVersion: '9.0'\n", "next.config.ts": "export default {}\n", "tsconfig.json": "{}\n",

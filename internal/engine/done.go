@@ -482,8 +482,8 @@ func (e *Engine) dodGroupAfterRun(g int, s *items.Set, t *items.Task, rec *Verif
 		out = append(out, found...)
 	case 8:
 		if t.DocsWaiver() == "" && !anyDocs(e.Cfg.Docs.Globs, l.Paths()) {
-			out = append(out, "no documentation path changed (docs.globs: "+strings.Join(e.Cfg.Docs.Globs, ", ")+"): update the documentation, "+
-				"or record in the task docs: {none: \"<reason>\"}")
+			out = append(out, "no documentation path changed (docs.globs: "+strings.Join(e.Cfg.Docs.Globs, ", ")+"): update the documentation "+
+				"(these paths are allowed in every task, whatever its scope), or record in the task docs: {none: \"<reason>\"}"+e.approvedTaskNote(t))
 		}
 	case 9:
 		for _, fact := range t.VerifyFacts {
@@ -848,4 +848,13 @@ func (e *Engine) RecordUsage(session string, in, out int, source string) error {
 		tx.Commit("session usage " + session)
 		return nil
 	})
+}
+
+// approvedTaskNote says that a task of an approved plan changes only through a change request, so the waiver in
+// the D8 refusal is not an edit the agent can simply make (the guard denies it: GR-APPROVED).
+func (e *Engine) approvedTaskNote(t *items.Task) string {
+	if ps := e.State.Plans[t.Plan]; ps != nil && ps.Baseline > 0 && ps.Change == "" {
+		return " through a change request ('agentready pcr open'), since " + t.Plan + " is approved"
+	}
+	return ""
 }

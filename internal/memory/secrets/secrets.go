@@ -272,7 +272,7 @@ func allowedInline(line, rule string) bool {
 // identifiers made of words (CamelCase or snake_case names) are not counted.
 func highEntropy(tok string) bool {
 	t := strings.Trim(tok, "=")
-	if len(t) < 32 || isHex(t) || strings.Count(t, "/") > 2 || wordShare(t) >= 0.5 {
+	if len(t) < 32 || isHex(t) || strings.Count(t, "/") > 2 || wordShare(t) >= 0.5 || sequenceShare(t) >= 0.8 {
 		return false
 	}
 	var lower, upper, digit int
@@ -303,6 +303,25 @@ func wordShare(t string) float64 {
 		n += len(w)
 	}
 	return float64(n) / float64(len(t))
+}
+
+// sequenceShare is the share of a token's characters that stand in runs of four or more consecutive characters
+// (abcd, XYZ, 0123…). An alphabet constant such as the base62 or base64 digits is almost entirely such runs; a random
+// key has next to none. With the threshold at 0.8, a key of 32 or more random characters glued to the base62
+// alphabet still stays below it (62 of 94 characters), so a real key cannot hide behind an alphabet.
+func sequenceShare(t string) float64 {
+	r := []rune(t)
+	in, start := 0, 0
+	for i := 1; i <= len(r); i++ {
+		if i < len(r) && r[i] == r[i-1]+1 {
+			continue
+		}
+		if i-start >= 4 {
+			in += i - start
+		}
+		start = i
+	}
+	return float64(in) / float64(len(r))
 }
 
 func isHex(s string) bool {

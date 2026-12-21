@@ -129,6 +129,14 @@ projects, everyday commands, messages in Arabic, signed merge evidence and GitHu
   and a failed checklist item says that a finding of an earlier round does not count.
 - The approval card counts findings a reviewer confirmed as fixed apart (`· 1 fixed`), so a PASS no longer reads as
   an open major.
+- The D8 refusal of `task done` says that documentation paths are allowed in every task whatever its scope, and
+  that waiving documentation on a task of an approved plan goes through a change request (the guard denies the edit).
+- The entropy rule of the secret scan no longer flags an alphabet constant written out in order, such as the
+  base62 digits of a short-code generator or the base64 digits; random keys of the same characters are still caught,
+  also when glued to an alphabet.
+- A Go project whose main package serves HTTP (`ListenAndServe`, `http.Server{`, Gin, Echo or Fiber) is detected as
+  an API service instead of a command-line tool, so its API specification uses the general template, not the
+  command-line one. `contains` probes in signatures take a glob.
 - `doctor` no longer calls `.agentready/analysis/` an unexpected entry: the plan skill writes its research there and
   `adopt import` its ledger.
 - `doctor` warns when the OpenCode adapter runs without its live guard plugin, with the command that adds it; the
