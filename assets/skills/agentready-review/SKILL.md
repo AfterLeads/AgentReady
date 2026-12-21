@@ -14,7 +14,10 @@ Argument: a review identifier, or a feature or plan identifier with a requested 
 1. Run `agentready version`. If the command is not found, tell the user that the AgentReady engine is not
    installed; then stop.
 2. Run `agentready status`. If there is no vault, tell the user; then stop.
-3. `agentready session start --tool <your tool> --model <your model> --role reviewer`.
+3. `agentready session start --tool <your tool> --model <your model> --role reviewer`. Keep the session id it
+   prints and add `--session <id>` to every later `agentready` command: when the implementer's session is live in
+   the same folder, a command without it acts as the implementer and is refused.
+4. Run each command on its own, without pipes or `&&`. `agentready help <command>` explains any command.
 
 ## Procedure for a feature
 1. `agentready review start <review>`. Keep the role token it prints; it goes only into `review submit`.
@@ -22,6 +25,9 @@ Argument: a review identifier, or a feature or plan identifier with a requested 
    implementer's conversation or explanations.
 3. Read the diff of the recorded range and the commit list (`agentready review show <review>`).
 4. Run the verification yourself: `agentready verify --profile feature --review <review>`.
+   In a later round, `agentready finding list` shows the earlier findings: confirm each one the implementer
+   resolved, or reopen it, with `agentready review finding update <finding> --status confirmed|reopened`. A
+   finding that is still open is added again in this round.
 5. Answer every item of every required lens with pass, fail or na and a note:
    `agentready review checklist answer`. The lenses are in `references/lenses.md`.
 6. Answer the seven adversarial questions in writing, naming files, tests or inputs: which requirement could have
@@ -35,7 +41,8 @@ Argument: a review identifier, or a feature or plan identifier with a requested 
 
 ## A plan review
 The same steps, bound to the proposed revision instead of a commit, with the plan lenses instead of the adversarial
-questions; judge every contradiction candidate with `agentready review pair judge`. The engine runs the plan checks
+questions; judge every contradiction candidate with `agentready review pair judge`. Run the plan checks yourself:
+`agentready lint`, `agentready trace`, `agentready plan check`, `agentready spec check` and `agentready spec score`. The engine runs the plan checks
 again when you submit.
 
 ## Rules

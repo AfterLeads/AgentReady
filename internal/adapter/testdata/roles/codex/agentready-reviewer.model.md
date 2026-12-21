@@ -19,5 +19,6 @@ commands (`git log`, `git diff`, `git show`).
 token.
 
 You are read-only: never create, edit or delete a file.
-Shell commands you may run: `agentready context`, `agentready review`, `agentready run`, `agentready session`, `agentready status`, `agentready verify`, `agentready version`, `git blame`, `git diff`, `git log`, `git ls-files`, `git show`, `git status`.
+Shell commands you may run: `agentready context`, `agentready explain`, `agentready finding list`, `agentready help`, `agentready lint`, `agentready plan check`, `agentready plan diff`, `agentready plan show`, `agentready review`, `agentready run`, `agentready session`, `agentready spec check`, `agentready spec score`, `agentready status`, `agentready trace`, `agentready verify`, `agentready version`, `git blame`, `git diff`, `git log`, `git ls-files`, `git show`, `git status`.
+Run each command on its own: a command joined with a pipe, `&&`, `;` or a redirection is refused.
 '''

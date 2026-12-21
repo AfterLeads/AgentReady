@@ -588,16 +588,26 @@ func countOf(n int, word string) string {
 	return strconv.Itoa(n) + " " + word + "s"
 }
 
-// reviewSummary is "AR-REV-0007 PASS (round 2) · 0 blocker · 0 major · 2 minor".
+// reviewSummary is "AR-REV-0007 PASS (round 2) · 0 blocker · 0 major · 2 minor", counting the findings still open;
+// findings a reviewer confirmed as fixed are counted apart (" · 1 fixed"), so a PASS never reads as an open major.
 func (e *Engine) reviewSummary(r *state.Review) string {
-	n := map[string]int{}
+	n, fixed := map[string]int{}, 0
 	for _, fid := range r.Findings {
-		if f := e.State.Findings[fid]; f != nil && f.Status != "withdrawn" {
+		f := e.State.Findings[fid]
+		switch {
+		case f == nil || f.Status == "withdrawn":
+		case f.Status == "confirmed":
+			fixed++
+		default:
 			n[f.Severity]++
 		}
 	}
-	return fmt.Sprintf("%s %s (round %d) · %d blocker · %d major · %d minor", r.ID, strings.ToUpper(orDash(r.Verdict)), r.Round,
+	out := fmt.Sprintf("%s %s (round %d) · %d blocker · %d major · %d minor", r.ID, strings.ToUpper(orDash(r.Verdict)), r.Round,
 		n["blocker"], n["major"], n["minor"])
+	if fixed > 0 {
+		out += fmt.Sprintf(" · %d fixed", fixed)
+	}
+	return out
 }
 
 // verifySummary is "AR-RUN-0412 PASS at 3f2a91c · unit 214 passed · coverage 87.2 %".

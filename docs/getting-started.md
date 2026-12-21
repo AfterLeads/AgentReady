@@ -77,6 +77,9 @@ agentready adapter status                # what is installed and whether it drif
 agentready adapter sandbox claude-code   # the permission settings we recommend
 ```
 
+For OpenCode, install it as `agentready adapter install opencode --with plugin`: the plugin is the live guard that
+checks every tool call, and `agentready doctor` warns while it is missing.
+
 The adapter adds the instructions and hooks your tool reads, so the agent knows to start a session, follow the
 plan and stop at the gates. Any tool that can run commands can use the `generic` adapter.
 

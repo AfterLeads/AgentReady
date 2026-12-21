@@ -62,5 +62,28 @@ func (e *Engine) RequireRole(cmd string, allowed ...string) error {
 		}
 	}
 	do := "use a session with the role " + allowed[0]
+	if live := e.liveRoleSession(allowed); e.Env.Session == "" && live != "" {
+		// no --session: the command most likely came from that session, which shares this worktree and must name itself
+		do = "the " + e.State.Sessions[live].Role + " session " + live + " is live in this worktree: run the command again with --session " + live
+	}
 	return core.M("AR-E0503", "{role}", s.Role, "{cmd}", cmd, "{do}", do)
+}
+
+// liveRoleSession returns the one live session of this worktree whose role is among roles, or "".
+func (e *Engine) liveRoleSession(roles []string) string {
+	var found []string
+	for _, s := range e.State.LiveSessions() {
+		if s.Worktree != e.WorktreeName() {
+			continue
+		}
+		for _, r := range roles {
+			if s.Role == r {
+				found = append(found, s.ID)
+			}
+		}
+	}
+	if len(found) == 1 {
+		return found[0]
+	}
+	return ""
 }

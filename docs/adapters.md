@@ -171,7 +171,10 @@ command that restores it.
 - the five skills in `.opencode/skills/` and a thin command per skill in `.opencode/commands/` (`/agentready-start`
   and so on), for clients that do not offer skills as slash commands;
 - the three roles in `.opencode/agents/`; the reviewer and the explorer are subagents with `permissions` that deny
-  edits and allow only the read-only `agentready` commands;
+  edits and allow only the read-only `agentready` commands (with `help` and `explain`; the reviewer also runs the
+  plan checks). A rule matches a whole command, so these roles run one command per call, without pipes or `&&`. A
+  subagent shares its parent's folder, so the reviewer passes `--session <its id>` on every command: without it a
+  command acts for the implementer's session;
 - its part of `opencode.json` (or `.opencode/opencode.json` when `opencode.json` is tracked): an `instructions`
   entry for `.agentready/AGENTREADY.md`, and deny rules in the ordered `permissions` list, generated from the guard
   policy the same way as for Claude Code (`shell` command prefixes, `read` secret files, `edit` the vault's own

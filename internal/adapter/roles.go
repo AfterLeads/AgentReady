@@ -27,10 +27,16 @@ func (r *Role) ReadOnly() bool { return r.Name != "agentready-implementer" }
 
 // readCommands are the shell commands every read-only role may run.
 var readCommands = []string{"git log*", "git diff*", "git show*", "git status*", "git ls-files*", "git blame*",
-	"agentready version*", "agentready status*", "agentready context*"}
+	"agentready version*", "agentready status*", "agentready context*", "agentready help*", "agentready explain*"}
 
 // reviewerCommands are the further commands the reviewer runs.
-var reviewerCommands = []string{"agentready session *", "agentready review *", "agentready verify*", "agentready run *"}
+// A plan review runs the plan checks itself; they only read the plan (trace also refreshes its generated view).
+var reviewerCommands = []string{"agentready session *", "agentready review *", "agentready verify*", "agentready run *",
+	"agentready finding list*", "agentready lint*", "agentready trace*", "agentready plan check*", "agentready plan show*",
+	"agentready plan diff*", "agentready spec check*", "agentready spec score*"}
+
+// oneCommand tells a read-only role how its allowlist matches: one command per call.
+const oneCommand = "Run each command on its own: a command joined with a pipe, `&&`, `;` or a redirection is refused.\n"
 
 // shellAllow returns the shell commands a read-only role may run, sorted.
 func shellAllow(r *Role) []string {
@@ -157,6 +163,7 @@ func RenderRole(r *Role, tool string, o RoleOptions) ([]byte, bool) {
 	b.WriteString(strings.TrimLeft(r.Body, "\n"))
 	if r.ReadOnly() && tool != ToolGeneric {
 		b.WriteString("\nShell commands you may run: " + strings.Join(quoteAll(shellAllow(r)), ", ") + ".\n")
+		b.WriteString(oneCommand)
 	}
 	return []byte(b.String()), true
 }
@@ -173,6 +180,7 @@ func codexRole(r *Role, model string) []byte {
 	if r.ReadOnly() {
 		in.WriteString("\nYou are read-only: never create, edit or delete a file.\n")
 		in.WriteString("Shell commands you may run: " + strings.Join(quoteAll(shellAllow(r)), ", ") + ".\n")
+		in.WriteString(oneCommand)
 	}
 	var b strings.Builder
 	b.WriteString("name = " + tomlString(r.Name) + "\n")

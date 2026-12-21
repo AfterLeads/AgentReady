@@ -603,7 +603,15 @@ func runSessionStart(c *Ctx) (any, error) {
 	}
 	e.Env.Session = id
 	c.Printf("Session %s started (%s, %s, %s)\n", id, tool, model, role)
-	c.Printf("Use it with --session %s or AGENTREADY_SESSION=%s\n\n", id, id)
+	c.Printf("Use it with --session %s or AGENTREADY_SESSION=%s\n", id, id)
+	// Without --session a command picks the only live session of the worktree, or its one implementer: a reviewer
+	// or explorer beside another session must name itself on every command, or it acts as the implementer.
+	e.Env.Session = ""
+	if e.SessionID() != id {
+		c.Printf("Important: another session is live in this worktree, so pass --session %s on every agentready command of this session\n", id)
+	}
+	e.Env.Session = id
+	c.Printf("\n")
 	for _, x := range integrity {
 		c.Printf("Integrity escalation %s is open: nothing starts or merges until a human decides ('agentready resume --check').\n\n", x)
 	}

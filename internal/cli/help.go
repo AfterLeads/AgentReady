@@ -43,6 +43,19 @@ func writeHelp(w io.Writer, c *Command, fs *flag.FlagSet) {
 	}
 }
 
+// writeGroupHelp lists the commands of a group, for "agentready review --help".
+func writeGroupHelp(w io.Writer, group string, subs []*Command) {
+	fmt.Fprintf(w, "%s %s <command>\n\nThe commands of %s (%s help %s <command> for details):\n", brand.Binary, group, group, brand.Binary, group)
+	for _, c := range subs {
+		marker := ""
+		if c.Who == WhoHuman {
+			marker = "  [human]"
+		}
+		fmt.Fprintf(w, "  %-26s %s%s\n", c.Path, c.Summary, marker)
+	}
+	fmt.Fprintln(w)
+}
+
 func wrap(s string, width int) string {
 	var out []string
 	for _, para := range strings.Split(s, "\n") {
@@ -92,6 +105,14 @@ func init() {
 					}
 					writeHelp(c.Out, cmd, fs)
 					return map[string]any{"command": cmd.Path, "summary": cmd.Summary, "examples": cmd.Examples}, nil
+				}
+				if group, subs := groupOf(c.Args); len(subs) > 0 {
+					writeGroupHelp(c.Out, group, subs)
+					paths := make([]string, 0, len(subs))
+					for _, s := range subs {
+						paths = append(paths, s.Path)
+					}
+					return map[string]any{"group": group, "commands": paths}, nil
 				}
 			}
 			type entry struct {

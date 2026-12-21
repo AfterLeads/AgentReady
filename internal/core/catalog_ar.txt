@@ -529,7 +529,7 @@ AR-E0902
 AR-E0903
  W لا تستطيع {session} مراجعة {subject}
  Y {why}
- D ابدأ جلسة منفصلة بالأمر 'agentready session start --role reviewer' في سياقها الخاص
+ D {do}
 AR-E0904
  W رمز المراجعة مفقود أو غير صالح لـ {review}
  Y يحتاج review submit إلى رمز الدور الذي طبعه 'agentready review start' مرة واحدة في سياق المراجع؛ والرمز يصلح مرة واحدة

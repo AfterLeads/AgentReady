@@ -115,6 +115,24 @@ projects, everyday commands, messages in Arabic, signed merge evidence and GitHu
   it.
 
 ### Fixed
+- Found in a live run of the whole journey in OpenCode 2.6.6 with a reasoning model in charge: OpenCode's reviewer
+  subagent shares the implementer's folder, so its commands without `--session` acted as the implementer and
+  `review start` refused with "start a separate session" although it had one. `session start` now says to pass
+  `--session` when another session is live in the worktree, the refusal names the live reviewer session, and the
+  review skill says to name the session on every command.
+- The reviewer and explorer roles may run `agentready help` and `agentready explain`; the reviewer also runs the
+  plan checks (`lint`, `trace`, `plan check`, `spec check`, `spec score`, `finding list`) that its plan lenses ask
+  about. The roles say to run one command per call: a piped or chained command was refused without a reason.
+- `agentready review --help` and `agentready help review finding` list the commands of the group instead of
+  "unknown command"; `explain` names the command that reports a check rule such as `CNS-11` or `PLC-08`.
+- A PASS refused for an unconfirmed finding says how to confirm it (`review finding update … --status confirmed`),
+  and a failed checklist item says that a finding of an earlier round does not count.
+- The approval card counts findings a reviewer confirmed as fixed apart (`· 1 fixed`), so a PASS no longer reads as
+  an open major.
+- `doctor` no longer calls `.agentready/analysis/` an unexpected entry: the plan skill writes its research there and
+  `adopt import` its ledger.
+- `doctor` warns when the OpenCode adapter runs without its live guard plugin, with the command that adds it; the
+  plan skill documents `glossary.yaml`, `parameters.yaml` with `{{param:…}}`, and how to add a criterion.
 
 - On Windows, `verify`, `undo` and checkpoints no longer fail when an untracked file has a name Windows reserves (such
   as `aux.txt`): git there refuses to index it, so the snapshot of the working tree leaves it out, and

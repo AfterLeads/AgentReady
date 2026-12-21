@@ -32,7 +32,7 @@ func engineClass(s Segment) string {
 	switch cmd {
 	case "approve", "deny", "resolve", "uninstall", "key", "hook":
 		return classHuman
-	case "version", "detect", "status", "context", "next", "lint", "trace", "impact":
+	case "version", "detect", "status", "context", "next", "lint", "trace", "impact", "explain":
 		return classRead
 	case "help":
 		return classSession

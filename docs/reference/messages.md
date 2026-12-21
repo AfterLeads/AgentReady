@@ -138,7 +138,7 @@ Every refusal names what happened, why, and what to do. The code is stable; sear
 | AR-E0900 | 1 | {feature} is not ready for review | {conditions} | {do} |
 | AR-E0901 | 1 | {review} of {subject} is still open (round {round}, {status}) | a subject has one open review at a time | finish it with 'agentready review submit', then request the next round |
 | AR-E0902 | 5 | {subject} reached the review round limit of {limit} | {rounds} rounds ended without PASS; escalation {escalation} is open | ask the human to decide on {escalation} ('agentready resolve {escalation} --decision extend:<n>\|replan\|takeover\|cancel') |
-| AR-E0903 | 1 | {session} cannot review {subject} | {why} | start a separate session with 'agentready session start --role reviewer' in its own context |
+| AR-E0903 | 1 | {session} cannot review {subject} | {why} | {do} |
 | AR-E0904 | 1 | the review token is missing or not valid for {review} | review submit needs the role token that 'agentready review start' printed once in the reviewer's context; a token works once | pass --token <token>, or start a new reviewer part with 'agentready review start {review}' |
 | AR-E0905 | 1 | the verdict {verdict} is refused for {review} | {failures} | {do} |
 | AR-E0906 | 3 | {lens} is not a lens of {review} | the lenses of this part are: {lenses} | pass one of them |

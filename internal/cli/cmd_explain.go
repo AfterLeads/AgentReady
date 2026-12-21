@@ -47,6 +47,12 @@ func runExplain(c *Ctx) (any, error) {
 	}
 	code, m, ok := lookupCode(arg)
 	if !ok {
+		if rule, cmd, ok := checkRule(arg); ok {
+			c.Printf("%s · a rule of the plan checks, reported by '%s'\n", rule, cmd)
+			c.Printf("what: a finding of a check, not a refusal; the report line that carries it says what is wrong, where, and what to change\n")
+			c.Printf("do:   run '%s' again to see the line with its file and line number; fix every error before a plan is proposed\n", cmd)
+			return map[string]string{"code": rule, "kind": "check rule", "reported_by": cmd}, nil
+		}
 		return nil, core.M("AR-E0005", "{value}", arg, "{name}", "<code>", "{reason}", "no message has this code",
 			"{allowed}", "a code from docs/reference/messages.md, such as AR-E0950")
 	}
@@ -63,6 +69,27 @@ func runExplain(c *Ctx) (any, error) {
 	c.Printf("why:  %s\n", x.Why)
 	c.Printf("do:   %s\n", x.Do)
 	return x, nil
+}
+
+// checkRules maps the prefix of a check rule (CNS-11, PLC-08 …) to the command whose report carries it.
+var checkRules = map[string]string{
+	"ADR": "agentready lint", "ASM": "agentready lint", "FEA": "agentready lint", "FMT": "agentready lint",
+	"INV": "agentready lint", "ITM": "agentready lint", "NFR": "agentready lint", "PRM": "agentready lint",
+	"REG": "agentready lint", "REQ": "agentready lint", "RSK": "agentready lint", "SPC": "agentready lint",
+	"TSK": "agentready lint", "PLN": "agentready lint", "CNS": "agentready spec check", "SYN": "agentready spec check",
+	"CMP": "agentready spec score", "PLC": "agentready plan check", "GRF": "agentready plan check",
+	"TRC": "agentready trace", "DRF": "agentready trace",
+}
+
+// checkRule recognises the code of a check rule, which the message catalog does not hold.
+func checkRule(arg string) (string, string, bool) {
+	s := strings.ToUpper(strings.TrimSpace(arg))
+	prefix, rest, ok := strings.Cut(s, "-")
+	if !ok || rest == "" {
+		return "", "", false
+	}
+	cmd, known := checkRules[prefix]
+	return s, cmd, known
 }
 
 // lookupCode finds a catalog entry from a code written with or without its prefix, in any case.

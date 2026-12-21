@@ -6,7 +6,7 @@ func init() {
 		"AR-E0900": {CatBlocked, "{feature} is not ready for review", "{conditions}", "{do}"},
 		"AR-E0901": {CatBlocked, "{review} of {subject} is still open (round {round}, {status})", "a subject has one open review at a time", "finish it with 'agentready review submit', then request the next round"},
 		"AR-E0902": {CatHuman, "{subject} reached the review round limit of {limit}", "{rounds} rounds ended without PASS; escalation {escalation} is open", "ask the human to decide on {escalation} ('agentready resolve {escalation} --decision extend:<n>|replan|takeover|cancel')"},
-		"AR-E0903": {CatBlocked, "{session} cannot review {subject}", "{why}", "start a separate session with 'agentready session start --role reviewer' in its own context"},
+		"AR-E0903": {CatBlocked, "{session} cannot review {subject}", "{why}", "{do}"},
 		"AR-E0904": {CatBlocked, "the review token is missing or not valid for {review}", "review submit needs the role token that 'agentready review start' printed once in the reviewer's context; a token works once", "pass --token <token>, or start a new reviewer part with 'agentready review start {review}'"},
 		"AR-E0905": {CatBlocked, "the verdict {verdict} is refused for {review}", "{failures}", "{do}"},
 		"AR-E0917": {CatBlocked, "{session} cannot review {subject}: {why}", "review.model_diversity is require: the reviewer runs on a different model from every session that implemented or proposed the subject (AR-REQ-0710)", "start the reviewer session with another model, recorded with 'agentready session start --role reviewer --model <model>'; or have a human relax review.model_diversity"},

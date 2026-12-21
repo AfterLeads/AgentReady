@@ -39,7 +39,7 @@ var Dirs = []string{
 var Ignored = []string{"state/lock", "state/merge.lock", "state/cache/", "state/tokens/", "worktrees/", "tmp/", "views/PROGRESS.html"}
 
 // Known top-level entries; doctor reports anything else.
-var Known = []string{".git", ".gitignore", "AGENTREADY.md", "config.yaml", "memory", "specs", "plans", "records", "state", "views", "kit", "worktrees", "tmp"}
+var Known = []string{".git", ".gitignore", "AGENTREADY.md", "config.yaml", "memory", "specs", "plans", "analysis", "records", "state", "views", "kit", "worktrees", "tmp"}
 
 // Vault is an opened vault.
 type Vault struct {

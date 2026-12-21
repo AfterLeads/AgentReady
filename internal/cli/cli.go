@@ -251,6 +251,13 @@ func Main(args []string, io IO) int {
 	}
 	cmd, pos := lookup(rest)
 	if cmd == nil {
+		// a command group such as "review": list its commands, so --help finds them as it does for a command
+		if group, subs := groupOf(rest); len(subs) > 0 && !g.JSON {
+			writeGroupHelp(io.Stdout, group, subs)
+			if g.Help {
+				return 0
+			}
+		}
 		return emit(io, g, "", nil, nil, core.M("AR-E0001", "{cmd}", strings.Join(firstWords(rest), " ")))
 	}
 	ctx := &Ctx{G: g, Cmd: cmd, Out: &bytes.Buffer{}, IO: io, vals: map[string]any{}}
@@ -325,6 +332,28 @@ func flagName(err error) string {
 }
 
 // lookup finds the longest command path that prefixes the non-flag words of args.
+// groupOf returns the longest run of leading words that starts the path of a command (a group such as "review" or
+// "review finding") and the commands under it.
+func groupOf(args []string) (string, []*Command) {
+	words := 0
+	for words < len(args) && !strings.HasPrefix(args[words], "-") {
+		words++
+	}
+	for n := min(words, 2); n >= 1; n-- {
+		prefix := strings.Join(args[:n], " ") + " "
+		var subs []*Command
+		for _, c := range Commands() {
+			if strings.HasPrefix(c.Path, prefix) && !c.Hidden {
+				subs = append(subs, c)
+			}
+		}
+		if len(subs) > 0 {
+			return strings.TrimSpace(prefix), subs
+		}
+	}
+	return "", nil
+}
+
 func lookup(args []string) (*Command, []string) {
 	words := 0
 	for words < len(args) && !strings.HasPrefix(args[words], "-") {

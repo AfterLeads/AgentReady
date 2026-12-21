@@ -792,6 +792,10 @@ func (e *Engine) adapterChecks() []Check {
 			out = append(out, Check{Name: name, Result: "fail", Detail: "dry-run hook call failed: " + st.Probe, Do: "agentready adapter update " + st.Tool})
 		case st.Plugin != "" && st.Plugin != "ok":
 			out = append(out, Check{Name: name, Result: "warn", Detail: "plugin: " + st.Plugin, Do: "agentready adapter update " + st.Tool})
+		case st.Tool == adapter.ToolOpenCode && st.Plugin == "":
+			// installed without --with plugin: only OpenCode's static permission rules stand in for the live guard
+			out = append(out, Check{Name: name, Result: "warn", Detail: "the live guard plugin is not installed, so tool calls are not sent through the guard",
+				Do: "agentready adapter install opencode --with plugin"})
 		case st.Missing > 0 || st.Drifted > 0:
 			var bad []string
 			for _, f := range st.Files {

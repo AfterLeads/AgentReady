@@ -311,7 +311,8 @@ func TestAR_AC_07061_AR_AC_07071_RoundsCarryFindingsAndCoverTheDelta(t *testing.
 	token2, lenses2 := start(t, p.rev, second)
 	p.rev.Must(t, "verify", "--review", second)
 	answer(t, p.rev, second, lenses2, true)
-	if code, _, msg, _ := submit(t, p.rev, "pass", token2); code != 1 || !strings.Contains(msg, fnd+" (major, resolved) is not confirmed fixed") {
+	if code, _, msg, _ := submit(t, p.rev, "pass", token2); code != 1 || !strings.Contains(msg, fnd+" (major, resolved) is not confirmed fixed") ||
+		!strings.Contains(msg, "agentready review finding update "+fnd+" --status confirmed") {
 		t.Fatalf("an unconfirmed resolution stops PASS: %d %s", code, msg)
 	}
 	f := data(t, p.rev.Must(t, "review", "finding", "update", fnd, "--status", "confirmed", "--note", "TestStart runs", "--json"))
@@ -324,6 +325,10 @@ func TestAR_AC_07061_AR_AC_07071_RoundsCarryFindingsAndCoverTheDelta(t *testing.
 	rows := p.r.Must(t, "review", "list", "--subject", p.feat).Stdout
 	if !strings.Contains(rows, first) || !strings.Contains(rows, second) || !strings.Contains(rows, "REQUEST_CHANGES") || !strings.Contains(rows, "PASS") {
 		t.Fatalf("both rounds persist:\n%s", rows)
+	}
+	// The card counts the confirmed major apart, so a PASS does not read as an open major.
+	if card := p.impl.Run("approval", "request", "--feature", p.feat).Stdout; !strings.Contains(card, "0 blocker · 0 major · 0 minor · 1 fixed") {
+		t.Fatalf("the card's review line:\n%s", card)
 	}
 }
 

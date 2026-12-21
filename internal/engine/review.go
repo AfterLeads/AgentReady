@@ -492,7 +492,7 @@ func (e *Engine) separation(r *state.Review, session string) error {
 		}
 		if p := s.Plans[r.Plan]; p != nil {
 			if m, err := e.Revision(p, r.Revision); err == nil && m.By == session {
-				return core.M("AR-E0903", "{session}", session, "{subject}", subject, "{why}", "this session proposed the revision; a plan review needs another session")
+				return core.M("AR-E0903", "{session}", session, "{subject}", subject, "{why}", "this session proposed the revision; a plan review needs another session", "{do}", e.reviewerSessionDo())
 			}
 		}
 		return nil
@@ -502,9 +502,19 @@ func (e *Engine) separation(r *state.Review, session string) error {
 		return err
 	}
 	if imp[session] {
-		return core.M("AR-E0903", "{session}", session, "{subject}", subject, "{why}", "this session worked on a task of the feature; the reviewer is a separate session")
+		return core.M("AR-E0903", "{session}", session, "{subject}", subject, "{why}", "this session worked on a task of the feature; the reviewer is a separate session", "{do}", e.reviewerSessionDo())
 	}
 	return nil
+}
+
+// reviewerSessionDo is the Do line of AR-E0903. When no --session was given and a reviewer session is live in this
+// worktree, the command most likely came from that reviewer and only lacked --session: say so, naming it.
+func (e *Engine) reviewerSessionDo() string {
+	if live := e.liveRoleSession([]string{"reviewer"}); e.Env.Session == "" && live != "" {
+		return "the reviewer session " + live + " is live in this worktree: run the command again with --session " + live +
+			" (a reviewer beside another session names itself on every command)"
+	}
+	return "start a separate session with 'agentready session start --role reviewer' in its own context, and pass --session <its id> on every command"
 }
 
 // knownModel reports whether a recorded model names an actual model.
@@ -1215,6 +1225,10 @@ func (e *Engine) verdictFailures(r *state.Review, part *state.ReviewPart, verdic
 		return out, nil
 	}
 	for _, f := range blocking {
+		if f.Status == "resolved" {
+			out = append(out, f.ID+" ("+f.Severity+", resolved) is not confirmed fixed: check the fix, then 'agentready review finding update "+f.ID+" --status confirmed' or '--status reopened'")
+			continue
+		}
 		out = append(out, f.ID+" ("+f.Severity+", "+f.Status+") is not confirmed fixed")
 	}
 	for _, l := range part.Lenses {
@@ -1227,7 +1241,7 @@ func (e *Engine) verdictFailures(r *state.Review, part *state.ReviewPart, verdic
 				continue
 			}
 			if a.Result == "fail" && !e.hasFinding(r, l) {
-				out = append(out, l+" item "+strconv.Itoa(i+1)+" failed without a finding of the "+l+" lens")
+				out = append(out, l+" item "+strconv.Itoa(i+1)+" failed without a finding of the "+l+" lens in this round ('agentready review finding add --lens "+l+" …'; a finding of an earlier round does not count)")
 			}
 		}
 		if len(unanswered) > 0 {
