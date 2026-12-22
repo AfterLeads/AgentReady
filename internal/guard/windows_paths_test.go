@@ -1,6 +1,7 @@
 package guard_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/afterleads/agentready/internal/guard"
@@ -72,4 +73,44 @@ func TestRootedPathsAreAbsoluteOnLinuxToo(t *testing.T) {
 	expect(t, "the key", g.Decide(baseContext(), guard.Call{Kind: guard.KindRead,
 		Paths: []string{"/home/me/.config/agentready/keys/vault.key"}}), guard.Deny)
 	expect(t, "Git Bash form is a plain path here", g.Decide(baseContext(), write("/c/work/proj/a.go")), guard.Ask)
+}
+
+// TestShortAndLinkedSpellingsOfTheProject: Windows names the same folder in short 8.3 names (C:\Users\RUNNER~1, as
+// %TEMP% and a process's working directory may) and in long ones (as git does), and a symbolic link gives a folder a
+// second name. The engine's Resolve turns both into one spelling, so a path written the other way is still judged by
+// where it lies: the vault stays denied though the project sits under the temporary directory, the key stays
+// unreadable, and a project folder is not outside the project.
+func TestShortAndLinkedSpellingsOfTheProject(t *testing.T) {
+	defer guard.SetWindowsPaths(true)()
+	g := newGuard(t)
+	long := map[string]string{"c:/users/runner~1": "C:/Users/runneradmin"}
+	resolve := func(p string) string {
+		for short, l := range long {
+			if len(p) >= len(short) && strings.EqualFold(p[:len(short)], short) {
+				return l + p[len(short):]
+			}
+		}
+		return p
+	}
+	ctx := func() *guard.Context {
+		c := baseContext()
+		c.Root, c.KeyDir = `C:\Users\runneradmin\AppData\Local\Temp\proj`, `C:\Users\RUNNER~1\.config\agentready\keys`
+		c.Temp = []string{`C:\Users\RUNNER~1\AppData\Local\Temp`}
+		c.Resolve = resolve
+		return c
+	}
+	short := `C:\Users\RUNNER~1\AppData\Local\Temp\proj`
+	for _, c := range []struct {
+		what, kind, path, want string
+	}{
+		{"the vault by its short name", guard.KindWrite, short + `\.agentready\config.yaml`, guard.Deny},
+		{"git hooks by the short name", guard.KindWrite, short + `\.git\hooks\pre-commit`, guard.Deny},
+		{"the key by its long name", guard.KindRead, `C:\Users\runneradmin\.config\agentready\keys\vault.key`, guard.Deny},
+		{"a project file by its short name", guard.KindWrite, short + `\src\main.go`, guard.Allow},
+		{"a file in the temporary directory", guard.KindWrite, `C:\Users\runneradmin\AppData\Local\Temp\out.txt`, guard.Allow},
+	} {
+		expect(t, c.what, g.Decide(ctx(), guard.Call{Kind: c.kind, Name: "Edit", Paths: []string{c.path}, Cwd: short}), c.want)
+	}
+	session := guard.Call{Kind: guard.KindSession, Name: "opencode_session_create", Paths: []string{"src"}, Cwd: short}
+	expect(t, "a session in a project folder by the short name", g.Decide(ctx(), session), guard.Allow)
 }

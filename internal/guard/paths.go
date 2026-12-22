@@ -61,8 +61,8 @@ func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision 
 	if base == "" {
 		base = ctx.Root
 	}
-	abs := absPath(raw, base)
-	if ctx.KeyDir != "" && within(abs, absPath(ctx.KeyDir, "/")) {
+	abs := ctx.abs(raw, base)
+	if ctx.KeyDir != "" && within(abs, ctx.abs(ctx.KeyDir, "/")) {
 		return Decision{Decision: Deny, Rule: "GR-PATH-KEY", Category: "secrets-read", Segment: p,
 			Reason: "the key directory holds AgentReady's signing key", Alternative: "only the human uses the key"}
 	}
@@ -78,10 +78,10 @@ func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision 
 			Reason:      "deleting files is a human decision",
 			Alternative: "agentready request delete-file " + p + " --reason \"<why>\""}
 	}
-	root := absPath(ctx.Root, "/")
+	root := ctx.abs(ctx.Root, "/")
 	if !within(abs, root) {
 		for _, t := range ctx.Temp {
-			if within(abs, absPath(t, "/")) {
+			if within(abs, ctx.abs(t, "/")) {
 				return allow
 			}
 		}
@@ -228,6 +228,16 @@ func absPath(p, base string) string {
 		p = path.Join(absPath(base, "/"), p)
 	}
 	return path.Clean(p)
+}
+
+// abs is absPath followed by the context's Resolve: the path the file system means, in the same spelling as the
+// project's root, its key directory and the temporary directories, which go through it too.
+func (ctx *Context) abs(p, base string) string {
+	a := absPath(p, base)
+	if ctx.Resolve != nil {
+		a = ctx.Resolve(a)
+	}
+	return a
 }
 
 // fromMSYS turns /c/x and /cygdrive/c/x into c:/x.

@@ -147,11 +147,21 @@ func CreateExclusive(path string, data []byte) error {
 }
 
 // Remove removes one engine-owned file (locks, tokens, temporary files). User files are never removed: they are
-// moved to a backup with Move.
+// moved to a backup with Move. On Windows a removal is refused while another process has the file open for a moment
+// (Busy), so it is tried again for up to about a second.
 func Remove(path string) error {
-	err := os.Remove(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+	var err error
+	delay := 10 * time.Millisecond
+	for i := 0; i < 8; i++ {
+		err = os.Remove(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if !Busy(err) {
+			return err
+		}
+		time.Sleep(delay)
+		delay *= 2
 	}
 	return err
 }
@@ -211,13 +221,44 @@ func Rel(base, target string) (string, error) {
 	return filepath.ToSlash(r), nil
 }
 
-// Within reports whether target lies inside base (or equals it).
+// Within reports whether target lies inside base (or equals it). Both are compared in their canonical form, so a
+// folder spelled two ways (a Windows short name, a symbolic link such as macOS's /var) is still the same folder.
 func Within(base, target string) bool {
-	r, err := filepath.Rel(base, target)
+	r, err := filepath.Rel(Canonical(base), Canonical(target))
 	if err != nil {
 		return false
 	}
 	return r == "." || (r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)))
+}
+
+// Canonical returns p as a clean absolute path in the one spelling the file system gives it: symbolic links and
+// junctions resolved and, on Windows, short 8.3 names (C:\Users\RUNNER~1) expanded to the long ones, each name in
+// its stored case. The same folder reaches AgentReady spelled differently: the process's working directory or
+// %TEMP% in short names, git's paths in long ones; macOS's /var is a link to /private/var. Comparing canonical forms
+// keeps containment checks exact. Names that do not exist yet are kept as written under their nearest existing
+// parent, which is resolved.
+func Canonical(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	// A Windows network share (\\server\share) is kept as written: resolving it would reach the network, and a guard
+	// decision must not wait on a server that may not answer.
+	if strings.HasPrefix(filepath.VolumeName(abs), `\\`) {
+		return abs
+	}
+	rest := ""
+	for dir := abs; ; {
+		if r, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(r, rest)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return abs
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+		dir = parent
+	}
 }
 
 // Abs returns an absolute, clean path.

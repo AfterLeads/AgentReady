@@ -150,7 +150,7 @@ func (e *Engine) managedFile(file string) (string, AdapterFile, bool) {
 	}
 	rel := filepath.ToSlash(file)
 	if filepath.IsAbs(file) {
-		r, err := filepath.Rel(e.V.Root, file)
+		r, err := filepath.Rel(platform.Canonical(e.V.Root), platform.Canonical(file))
 		if err != nil || strings.HasPrefix(r, "..") {
 			return "", AdapterFile{}, false
 		}

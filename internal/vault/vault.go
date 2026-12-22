@@ -223,6 +223,13 @@ func (l *Lock) Release() {
 	}
 }
 
+// lockRetry is how often Acquire tries again while the lock is taken or busy, and pendingTries how many tries in a
+// row it treats a denied access to the lock file as a deletion in progress (about two seconds) before it reports it.
+const (
+	lockRetry    = 100 * time.Millisecond
+	pendingTries = 20
+)
+
 // Acquire takes state/lock (or another lock file such as merge.lock), waiting up to wait. A lock left by a process
 // that no longer runs on this host is taken over.
 func (v *Vault) Acquire(name, command string, wait time.Duration) (*Lock, error) {
@@ -232,11 +239,31 @@ func (v *Vault) Acquire(name, command string, wait time.Duration) (*Lock, error)
 	var taken *LockInfo
 	var holder LockInfo
 	var lock *Lock
-	ok, err := platform.Retry(wait, 100*time.Millisecond, func() (bool, error) {
+	// A denied access may be a file another process is deleting (Windows refuses every open of it until the last
+	// handle closes, which takes moments): it is tried again pendingTries times in a row, then reported as the write
+	// failure it then is, so a real permission problem still stops the command. Tries are counted, not timed, so the
+	// engine reads no clock of its own here.
+	var denied error
+	deniedTries := 0
+	retryDenied := func(err error) bool {
+		if !platform.MaybePendingDelete(err) {
+			return false
+		}
+		denied = err
+		deniedTries++
+		return deniedTries < pendingTries
+	}
+	readable := func() { denied, deniedTries = nil, 0 } // the file could be read or was gone: no denial in a row
+	ok, err := platform.Retry(wait, lockRetry, func() (bool, error) {
 		err := platform.CreateExclusive(path, append(body, '\n'))
 		if err == nil {
 			lock = &Lock{path: path, TakeOver: taken}
 			return true, nil
+		}
+		// On Windows another process that is releasing the lock (its deletion holds the file open) or reading the
+		// holder keeps this open out for a moment: that is contention, so wait like for a held lock.
+		if platform.Busy(err) || retryDenied(err) {
+			return false, nil
 		}
 		if !errors.Is(err, os.ErrExist) {
 			return false, core.M("AR-E0106", "{path}", path, "{reason}", err.Error())
@@ -244,11 +271,16 @@ func (v *Vault) Acquire(name, command string, wait time.Duration) (*Lock, error)
 		holder = LockInfo{}
 		b, rerr := os.ReadFile(path)
 		if errors.Is(rerr, os.ErrNotExist) {
-			return false, nil // released meanwhile; try again
+			readable()
+			return false, nil // released meanwhile: try again
+		}
+		if platform.Busy(rerr) || retryDenied(rerr) {
+			return false, nil // being released: try again
 		}
 		if rerr != nil {
 			return false, core.M("AR-E0106", "{path}", path, "{reason}", rerr.Error())
 		}
+		readable()
 		_ = json.Unmarshal(b, &holder)
 		if holder.Host == me.Host && holder.PID > 0 && holder.PID != me.PID && !platform.ProcessAlive(holder.PID) {
 			h := holder
@@ -266,6 +298,9 @@ func (v *Vault) Acquire(name, command string, wait time.Duration) (*Lock, error)
 		return nil, err
 	}
 	if !ok {
+		if denied != nil { // the wait ended while the file was still refused: say so, not that someone holds it
+			return nil, core.M("AR-E0106", "{path}", path, "{reason}", denied.Error())
+		}
 		who := fmt.Sprintf("process %d on %s (%s) since %s", holder.PID, holder.Host, holder.Command, holder.At)
 		return nil, core.M("AR-E0105", "{holder}", who, "{seconds}", strconv.Itoa(int(wait.Seconds())))
 	}

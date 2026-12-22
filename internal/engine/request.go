@@ -211,8 +211,10 @@ func (e *Engine) workPath(p string) (string, string, error) {
 	if !filepath.IsAbs(p) {
 		abs = filepath.Join(e.Env.Cwd, p)
 	}
-	abs = filepath.Clean(abs)
-	root := filepath.Clean(e.Work.Dir)
+	// Compare canonical spellings: the working directory may name the tree in Windows short names or through a
+	// symbolic link while git names it in long ones. The last name stays as written, so a link is the link itself.
+	abs = filepath.Join(platform.Canonical(filepath.Dir(filepath.Clean(abs))), filepath.Base(abs))
+	root := platform.Canonical(e.Work.Dir)
 	rel, err := filepath.Rel(root, abs)
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", "", core.M("AR-E0938", "{path}", p, "{why}", "it lies outside the working tree "+root)
@@ -298,7 +300,7 @@ func (e *Engine) commandRequest(q *approval.Request, argv []string) (string, err
 	if len(argv) == 0 {
 		return "", core.M("AR-E0940", "{kind}", q.Kind, "{need}", "the command after --", "{why}", "the request records the exact argument vector that will run", "{do}", "agentready request command --reason \"…\" -- <command…>")
 	}
-	dir, err := filepath.Rel(e.Work.Dir, e.Env.Cwd)
+	dir, err := filepath.Rel(platform.Canonical(e.Work.Dir), platform.Canonical(e.Env.Cwd))
 	if err != nil || strings.HasPrefix(dir, "..") {
 		dir = "."
 	}

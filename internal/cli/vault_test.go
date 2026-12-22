@@ -318,6 +318,11 @@ func (a *answering) Write(p []byte) (int, error) {
 func TestAR_AC_01162_PurgeNeedsTheTypedPathAndMovesTheVault(t *testing.T) {
 	skipOnWindows(t)
 	r, dir := hooksProject(t, nil)
+	// The confirmation is the vault path as AgentReady shows it, which git gives with links resolved (macOS's
+	// /var is /private/var); the test types back what it is shown, as the human does.
+	if d, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = d
+	}
 	vdir := filepath.Join(dir, ".agentready")
 
 	if err := os.MkdirAll(filepath.Join(vdir, "worktrees", "feat-x"), 0o755); err != nil {

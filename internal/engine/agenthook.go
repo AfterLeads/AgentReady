@@ -70,6 +70,7 @@ func (e *Engine) GuardContext() guard.Context {
 		LookalikeProtect:  e.Cfg.Deps.LookalikeProtect,
 		LookalikeIgnore:   e.Cfg.Deps.LookalikeIgnore,
 		Approved:          map[string]guard.ApprovedItem{},
+		Resolve:           func(p string) string { return filepath.ToSlash(platform.Canonical(filepath.FromSlash(p))) },
 	}
 	if rel, err := filepath.Rel(e.V.Root, e.V.Dir); err == nil {
 		ctx.VaultDir = filepath.ToSlash(rel)

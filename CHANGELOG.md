@@ -115,6 +115,24 @@ projects, everyday commands, messages in Arabic, signed merge evidence and GitHu
   it.
 
 ### Fixed
+- On Windows the same folder can reach AgentReady under two names: short 8.3 names (`C:\Users\RUNNER~1`) in the
+  working directory or `%TEMP%`, long ones from git. Paths were compared as written, so a project under a short-named
+  folder failed eight checks on the Windows release runner: `request delete-file` called its own files outside the
+  working tree, a key inside the repository was not refused, and the guard took a write into the vault for a write
+  in the temporary directory and allowed it. Paths are now compared in the file system's own spelling (links
+  resolved, short names expanded, stored case), on macOS too, where `/var` is a link to `/private/var`. A path on a
+  Windows network share is compared as written, so a check never waits on a server.
+- The hook fast path's speed test measures what AR-NFR-0002 sets: the median of 50 runs, within 100 ms on Linux and
+  macOS and 200 ms on Windows. It took the mean of 5 runs against 100 ms everywhere, so one run that waited on a busy
+  Windows machine failed the export.
+- On Windows, a command that wanted the project lock could fail with `AR-E0106` ("being used by another
+  process") instead of waiting: while another process released the lock, its deletion held the file open, and an
+  open of the file meanwhile is refused with a sharing violation. That is now treated as the lock being busy, so the
+  command waits as for a held lock, and releasing the lock tries again while a reader has the file open for a moment.
+  Windows also refuses every open of a file that is being deleted with "Access is denied"; that is tried again about
+  twenty times in a row (some two seconds) and then reported as `AR-E0106`, so a real permission problem still stops
+  the command. The lock is
+  still taken only by creating the file when no other exists.
 - Found in a live run of the whole journey in OpenCode 2.6.6 with a reasoning model in charge: OpenCode's reviewer
   subagent shares the implementer's folder, so its commands without `--session` acted as the implementer and
   `review start` refused with "start a separate session" although it had one. `session start` now says to pass

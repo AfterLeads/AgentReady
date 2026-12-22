@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -287,13 +288,22 @@ func TestAR_AC_00021_TheReferenceTransactionFastPathIsQuick(t *testing.T) {
 		}
 		return time.Since(start)
 	}
-	run() // warm the file cache
-	var total time.Duration
-	for i := 0; i < 5; i++ {
-		total += run()
+	// AR-NFR-0002: at most 100 ms on Linux and macOS and 200 ms on Windows, where starting a process and git costs
+	// more, process start included; measured as the median of 50 runs, as the quality plan says. The median is what
+	// the code costs: a real slowdown moves every run, and so the median, while a few runs that wait for a busy
+	// machine (the export runs the command-line tests in four parts side by side) do not decide.
+	limit := 100 * time.Millisecond
+	if runtime.GOOS == "windows" {
+		limit = 200 * time.Millisecond
 	}
-	if avg := total / 5; avg > 100*time.Millisecond {
-		t.Fatalf("the fast path takes %v on average, more than 100 ms", avg)
+	run() // warm the file cache
+	runs := make([]time.Duration, 50)
+	for i := range runs {
+		runs[i] = run()
+	}
+	slices.Sort(runs)
+	if med := (runs[24] + runs[25]) / 2; med > limit {
+		t.Fatalf("the fast path takes %v (median of %d runs; fastest %v, slowest %v), more than %v", med, len(runs), runs[0], runs[len(runs)-1], limit)
 	}
 }
 

@@ -59,7 +59,9 @@ and its common git directory while the file system still shows them, and reads a
 changes from one `git status --porcelain=v2 --branch`. Windows starts only files with a program extension, so a
 `#!` script named by its path runs through the `sh` of Git for Windows. The guard reads paths as Windows does:
 a path that starts with a slash is absolute (the current drive), `/c/…` and `/cygdrive/c/…` are `C:\…`, and case is
-ignored, on macOS too.
+ignored, on macOS too. A folder can also have two names, a Windows short 8.3 name or a symbolic link such as macOS's
+`/var`, so containment checks (`platform.Within`, the guard through its context's `Resolve`) compare
+`platform.Canonical` forms: links resolved, short names expanded, each name in its stored case.
 
 ## Items and plans
 

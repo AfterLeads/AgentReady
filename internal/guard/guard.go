@@ -97,6 +97,9 @@ type Context struct {
 	Approved          map[string]ApprovedItem // project-relative paths of approved specification and plan items
 	AdapterFiles      []string                // project-relative paths (globs) that adapters own
 	Timeout           time.Duration           // the decision budget before failing closed; 0: two seconds
+	// Resolve turns a clean absolute slash path into the file system's own spelling of it (symbolic links, Windows
+	// short names), so that a path and the project's root compare alike however each was written; nil: as written.
+	Resolve func(string) string
 }
 
 // ApprovedItem is an approved item's file and whether a change request is open for its plan.
@@ -338,9 +341,9 @@ func sessionDecision(ctx *Context, call Call) Decision {
 	if base == "" {
 		base = ctx.Root
 	}
-	root := absPath(ctx.Root, "/")
+	root := ctx.abs(ctx.Root, "/")
 	for _, p := range call.Paths {
-		if !within(absPath(p, base), root) {
+		if !within(ctx.abs(p, base), root) {
 			return Decision{Decision: Deny, Rule: "GR-SESSION-01", Category: "agent-bypass", Segment: p,
 				Reason:      "a session in a folder outside the project runs without AgentReady's guard",
 				Alternative: "work in this project; for work elsewhere, the human opens a session in that folder"}

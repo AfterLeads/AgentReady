@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/afterleads/agentready/internal/platform"
 	"github.com/afterleads/agentready/internal/testkit"
 )
 
@@ -128,7 +129,7 @@ func TestAR_AC_09031_WorktreesShareTheVaultAndRetireOnlyMergedCleanWork(t *testi
 	p := newParallelProject(t)
 	setTop(t, p.dir, "worktrees", "worktrees:\n    location: inside\n    cleanup: request")
 	wt1, wt2 := p.worktreeOf(t, p.feat), p.worktreeOf(t, p.feat2)
-	if !strings.HasPrefix(wt1, filepath.Join(p.dir, ".agentready", "worktrees")) {
+	if !platform.Within(filepath.Join(p.dir, ".agentready", "worktrees"), wt1) {
 		t.Fatalf("worktrees.location inside: %s", wt1)
 	}
 	// The worktree shares the vault: a session started there is the one main sees.
