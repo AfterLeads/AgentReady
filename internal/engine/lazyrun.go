@@ -71,7 +71,7 @@ func (e *Engine) lazyNext(planID string) (*LazyStep, error) {
 		return nil, err
 	}
 	if planID == "" && len(s.Plans) == 0 { // a new product starts with the person describing it
-		return &LazyStep{Who: StepPerson, What: "describe your product to your agent: open it in this folder and run its plan command; the interview comes first",
+		return &LazyStep{Who: StepPerson, What: "describe what you want to your agent in your own words: open it in this folder and run its plan command; it chooses how to plan it, and the interview comes first",
 			Command: "/agentready-plan", Why: "the project has no plan yet"}, nil
 	}
 	p, err := e.findPlan(s, planID)

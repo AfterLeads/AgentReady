@@ -55,10 +55,16 @@ func init() {
 			[]string{"agentready new adr --title \"Store events as JSON lines\"", "agentready new adr --title \"Use SQLite\" --json"},
 			func(*flag.FlagSet, *Ctx) {}),
 		newCmd("plan", "", "Scaffold a plan with its first phase and epic",
-			"Writes plans/<id>-<slug>/plan.yaml and PLAN.md. A new-project plan starts with the Bootstrap phase; an existing-project plan with an empty first phase.",
-			[]string{"agentready new plan --title \"Version 1\" --goal \"A usable first release\"", "agentready new plan --title \"Hardening\" --mode existing --priority 2"},
+			"Writes plans/<id>-<slug>/plan.yaml and PLAN.md. --workflow records the shape the planning agent chose from the request "+
+				"(quick, bugfix, feature, release, product, refactor; 'agentready plan workflows' lists them) with --reason, which the "+
+				"approval card shows. A new product's first plan starts with the Bootstrap phase; any other plan with an empty first phase.",
+			[]string{"agentready new plan --title \"Empty password crash\" --workflow bugfix --reason \"the login page crashes on an empty password\"",
+				"agentready new plan --title \"Version 1\" --goal \"A usable first release\" --workflow product --reason \"a new product in an empty folder\"",
+				"agentready new plan --title \"Hardening\" --mode existing --priority 2"},
 			func(fs *flag.FlagSet, c *Ctx) {
 				c.StrFlag(fs, "goal", "", "the outcome the plan delivers")
+				c.StrFlag(fs, "workflow", "", "the plan's shape: "+strings.Join(items.PlanWorkflows(), ", "))
+				c.StrFlag(fs, "reason", "", "why the workflow fits the request, in one line (shown on the approval card)")
 				c.StrFlag(fs, "mode", "", "new or existing (default: the project's mode)")
 				c.IntFlag(fs, "priority", 0, "the plan's order among plans (1 first)")
 			}),
@@ -234,7 +240,7 @@ func runNew(c *Ctx, kind string) (any, error) {
 		Category: c.String("category"), Metric: c.String("metric"), Target: c.String("target"), Measurement: c.String("measurement"),
 		Type: c.String("type"), Goal: c.String("goal"), Mode: c.String("mode"), PlanOrder: c.Int("priority"), Plan: c.String("plan"),
 		Phase: c.String("phase"), Epic: c.String("epic"), Feature: c.String("feature"), FeatureKind: c.String("kind"),
-		Branch: c.String("branch"), Exit: c.List("exit")}
+		Branch: c.String("branch"), Exit: c.List("exit"), Workflow: c.String("workflow"), WorkflowReason: c.String("reason")}
 	if kind == "spec" && n.Type == "" {
 		return nil, core.M("AR-E0709", "{what}", "new spec", "{need}", "--type", "{why}", "the type decides the required sections", "{do}", "pass --type with one of "+strings.Join(items.SpecTypes, ", "))
 	}

@@ -128,6 +128,7 @@ plan:
       - Nothing is planned that no requirement asks for
       - Existing capabilities are not rebuilt
       - Phases deliver something runnable
+      - The plan's workflow fits what the person asked and what the plan holds, neither bigger nor smaller
 adversarial:
   - Which requirement could have been misunderstood?
   - What happens with invalid input?

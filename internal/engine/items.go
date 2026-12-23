@@ -218,13 +218,16 @@ type NewItem struct {
 	Goal        string
 	Mode        string
 	PlanOrder   int
-	Plan        string
-	Phase       string
-	Epic        string
-	Feature     string
-	FeatureKind string
-	Branch      string
-	Exit        []string
+	// Workflow and WorkflowReason: the shape the planning agent chose for a new plan, and why (new plan).
+	Workflow       string
+	WorkflowReason string
+	Plan           string
+	Phase          string
+	Epic           string
+	Feature        string
+	FeatureKind    string
+	Branch         string
+	Exit           []string
 	// Adoption: the source identifiers kept as aliases, one list per criterion, and the source file.
 	Aliases          []string
 	CriterionAliases [][]string
@@ -459,6 +462,11 @@ func (e *Engine) createPlan(s *items.Set, n NewItem) (*Created, error) {
 	if n.PlanOrder <= 0 {
 		n.PlanOrder = len(s.Plans) + 1
 	}
+	if n.Workflow != "" || n.WorkflowReason != "" {
+		if err := checkWorkflow(n.Workflow, n.WorkflowReason); err != nil {
+			return nil, err
+		}
+	}
 	id, err := e.alloc(core.KindPLAN)
 	if err != nil {
 		return nil, err
@@ -479,12 +487,29 @@ func (e *Engine) createPlan(s *items.Set, n NewItem) (*Created, error) {
 	if platform.Exists(e.V.Path(dir)) {
 		return nil, core.M("AR-E0704", "{file}", dir)
 	}
-	tpl, src, err := e.template("plan-" + n.Mode + ".yaml")
+	// The Bootstrap phase of plan-new sets up an empty repository: a new product's first plan. Any other workflow, or
+	// a later plan, starts from the open roadmap of plan-existing, keeping the plan's mode.
+	shape := n.Mode
+	if n.Mode == "new" && n.Workflow != "" && (n.Workflow != "product" || e.anyApprovedPlan()) {
+		shape = "existing"
+	}
+	tpl, src, err := e.template("plan-" + shape + ".yaml")
 	if err != nil {
 		return nil, core.Internal(err)
 	}
 	vals := map[string]string{"id": id, "title": q(n.Title), "goal": q(goal), "priority": strconv.Itoa(n.PlanOrder), "phase": phase, "epic": epic}
-	if err := e.write(dir+"/plan.yaml", items.Render(tpl, vals)); err != nil {
+	text := items.Render(tpl, vals)
+	if shape != n.Mode {
+		text = strings.Replace(text, "\nmode: "+shape+"\n", "\nmode: "+n.Mode+"\n", 1)
+	}
+	if n.Workflow != "" {
+		b, err := items.SetWorkflow([]byte(text), n.Workflow, strings.TrimSpace(n.WorkflowReason))
+		if err != nil {
+			return nil, core.Internal(err)
+		}
+		text = string(b)
+	}
+	if err := e.write(dir+"/plan.yaml", text); err != nil {
 		return nil, err
 	}
 	md, _, err := e.template("PLAN.md")

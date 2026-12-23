@@ -85,7 +85,10 @@ plan and stop at the gates. Any tool that can run commands can use the `generic`
 
 ## 5. Let the agent plan
 
-**You**, to your agent: describe what you want built, and ask it to plan the work with AgentReady.
+**You**, to your agent: describe what you want built, and ask it to plan the work with AgentReady. You do not have
+to say how to split it: the agent chooses the workflow (a quick change, a bug fix, one feature, several features, a
+new product, a change that keeps behaviour) and tells you which in one line; say "bigger" or "smaller" if it got
+the size wrong ([planning.md](planning.md#choosing-the-workflow)).
 
 **Agent:** writes the plan as files under `.agentready/plans/` with `agentready new plan`, `new req`, `new feature`
 and `new task`, then checks it:

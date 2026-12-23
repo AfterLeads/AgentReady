@@ -71,6 +71,56 @@ feature or task reaches its own criteria (naming one criterion does not pull in 
 the specifications, features, tasks and tests that trace to them, and the reviews that are not stale and the
 approvals pending or approved for those features and their plans. An unknown identifier is refused (`AR-E0712`).
 
+## Choosing the workflow
+
+The person describes what they want in their own words. They never have to name a workflow, say how big the work
+is or how to split it into phases, features and tasks: the planning agent chooses, says which in one line ("I'll
+treat this as a bug fix: the sign-in crashes on an empty password. Say 'bigger', 'smaller' or name another to
+change it") and records it in `plan.yaml`.
+
+| Workflow | When | The plan |
+|---|---|---|
+| `quick` Quick change | a small, clear change with nothing to reproduce | one phase, one feature |
+| `bugfix` Bug fix | something behaves wrongly and a test can show it | one phase, features of kind `fix`, each with a criterion verified by a test that reproduces the bug first |
+| `feature` One feature | one new capability in an existing product | one phase, one feature or a few slices of it |
+| `release` Several features | several capabilities together, or a fix and a feature asked together | phases and epics as needed |
+| `product` New product | a new product built from nothing | a roadmap of phases; in an empty project the first is Bootstrap |
+| `refactor` Same behaviour | what users see must not change: restructure, rename, upgrade, migrate, speed up, tests, CI | a constraint stating what stays, verified by test; no feature of kind `feat` |
+| `change` | the words change what an approved plan holds | no new plan: a change request (`pcr open`) |
+| `adopt` | plan documents written elsewhere (Spec Kit, OpenSpec, requirement tables) | `adopt import`, then a shape for the rest |
+| `investigate` | a question, or the right build depends on an unknown | research and a decision record, then choose again |
+| `clarify` | no goal a test could decide ("make it better") | one question with concrete options |
+
+```sh
+agentready plan suggest --signal wrong-behaviour "the login page crashes when the password is empty"
+agentready new plan --title "Empty password" --workflow bugfix --reason "the sign-in crashes on an empty password"
+agentready plan workflow feature --reason "exploring the code showed a new settings screen, not one spot"
+agentready plan workflows
+```
+
+`plan suggest` reads only. The agent passes the signals it read in the words, in any language (`wrong-behaviour`,
+`new-capability`, `several`, `new-product`, `same-behaviour`, `question`, `changes-approved`, `documents`, `vague`,
+`small`); the engine adds what it knows of the project (code, approved plans, plans still being planned, plan
+documents from other tools) and applies the rules in order. When two workflows are close it prints the one question
+that separates them, which the agent asks first in its clarifying questions. With no clear signal it leans one size
+heavier (`feature`), never to a new product next to existing code.
+
+What the engine holds the plan to:
+
+| Rule | Severity | When |
+|---|---|---|
+| PLC-09 | error | the plan's structure contradicts its workflow: more phases or features than the workflow has room for (a quick change has one feature; quick, bug fix and one feature have one phase), or a feature of a kind it excludes (a bug fix holds only `fix` features; same behaviour no `feat`) |
+| PLC-10 | warning | a smaller workflow may fit (several features with one feature, a new product with one phase and one feature or on existing code, one feature in more than three slices), or a `fix` feature has no criterion verified by test |
+| PLC-11 | error before the approval, warning after | the plan names no workflow |
+
+PLC-10 and an approved plan's PLC-11 do not refuse a plan review's PASS: the reviewer weighs the size with the
+workflow lens. The workflow and its reason are part of the plan's hashed revision, so the approval card shows them
+(`Workflow: Bug fix (bugfix) — …`, with how to ask for another size) and the approval seals them: switching an
+approved plan's workflow needs a change request, like any approved item (`AR-E0716`). Every workflow keeps every
+check, the independent review and the person's approval; under profile lazy, the interview, the question hunt and
+the production bar too. `new plan --workflow product` in an empty project scaffolds the Bootstrap phase; any other
+workflow, or a later plan, starts from an open first phase.
+
 ## Several plans, elaboration and planning stages
 
 A vault may hold several plans, each with its own lifecycle and revisions (`plan list` shows them all). They share

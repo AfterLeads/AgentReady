@@ -32,7 +32,7 @@ func newProject(t *testing.T, approve bool) *project {
 	r := &testkit.Runner{Dir: p.dir, Clock: p.clock}
 	p.r = r
 	r.Must(t, "init")
-	p.plan, p.planFile = created(t, r.Must(t, "new", "plan", "--mode", "new", "--title", "Version 1", "--goal", "A first release", "--json"))
+	p.plan, p.planFile = created(t, r.Must(t, "new", "plan", "--mode", "new", "--title", "Version 1", "--goal", "A first release", "--workflow", "product", "--reason", "a new product in an empty folder", "--json"))
 	p.req, p.reqFile = created(t, r.Must(t, "new", "req", "--title", "Sign in", "--priority", "must", "--statement", "The system shall let a user sign in.",
 		"--ac", "Given an account, when the user signs in, then a session starts.", "--json"))
 	fill(t, p.dir, p.reqFile, "status", "approved")

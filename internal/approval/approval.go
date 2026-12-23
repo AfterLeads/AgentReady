@@ -113,7 +113,10 @@ type Summary struct {
 	Review     string   `json:"review,omitempty"`
 	Verify     string   `json:"verify,omitempty"`
 	Overview   []string `json:"overview,omitempty"`
-	Sandbox    bool     `json:"sandbox,omitempty"`
+	// Workflow is the plan's workflow as a person reads it ("Bug fix (bugfix)") and WorkflowReason the agent's one line.
+	Workflow       string `json:"workflow,omitempty"`
+	WorkflowReason string `json:"workflow_reason,omitempty"`
+	Sandbox        bool   `json:"sandbox,omitempty"`
 }
 
 // Request is what an action request asks for: the exact effect, the paths, refs or command, the risk and

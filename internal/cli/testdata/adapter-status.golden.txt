@@ -1,5 +1,5 @@
 generic · any tool that reads AGENTS.md (pointer block and skills under .agents/skills/)
-Files    : 13 managed, 0 drifted, 0 missing
+Files    : 14 managed, 0 drifted, 0 missing
 Engine   : <engine> (ok)
 Hook     : ok
 Protection                                           Level

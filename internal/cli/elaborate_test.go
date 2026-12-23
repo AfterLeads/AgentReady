@@ -115,7 +115,7 @@ func TestAR_AC_02171_PlanningStagesAreEventsAndResumeNamesTheNextStage(t *testin
 func TestAR_AC_02022_AFeatureWaitsForAFeatureOfAnotherPlanOverTheSharedSpecifications(t *testing.T) {
 	p := newMergeProject(t)
 	r := p.impl
-	plan2, plan2File := created(t, r.Must(t, "new", "plan", "--mode", "new", "--title", "Version 2", "--goal", "Exports", "--json"))
+	plan2, plan2File := created(t, r.Must(t, "new", "plan", "--mode", "new", "--title", "Version 2", "--goal", "Exports", "--workflow", "release", "--reason", "exports for the product", "--json"))
 	epic := regexp.MustCompile(`AR-EPIC-\d+`).FindString(vaultFile(t, p.dir, plan2File))
 	feat, featFile := created(t, r.Must(t, "new", "feature", "--epic", epic, "--title", "Export sessions", "--json"))
 	fill(t, p.dir, featFile, "requirements", "["+p.req+"]")

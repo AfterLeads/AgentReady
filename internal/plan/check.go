@@ -148,6 +148,12 @@ func Check(s *items.Set, snap *state.Snapshot, only ...string) []items.Diag {
 			}
 		}
 	}
+	// PLC-09, PLC-10, PLC-11: the plan's shape against the workflow the planning agent chose for it.
+	for _, pid := range sortedKeys(s.Plans) {
+		if want(pid) {
+			out = append(out, workflowShape(s, snap, s.Plans[pid])...)
+		}
+	}
 	// The graph: cycles and missing references.
 	for _, d := range NewGraph(s).Validate() {
 		if want(planOf(s, d.Item)) || d.Item == "" {

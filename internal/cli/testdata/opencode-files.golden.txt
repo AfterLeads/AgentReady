@@ -11,6 +11,7 @@
 .opencode/skills/agentready-plan/SKILL.md (whole)
 .opencode/skills/agentready-plan/references/quality-bar.md (whole)
 .opencode/skills/agentready-plan/references/stages.md (whole)
+.opencode/skills/agentready-plan/references/workflows.md (whole)
 .opencode/skills/agentready-resume/SKILL.md (whole)
 .opencode/skills/agentready-review/SKILL.md (whole)
 .opencode/skills/agentready-review/references/lenses.md (whole)

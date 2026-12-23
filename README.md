@@ -122,6 +122,7 @@ change.
 | Impact and drift: `impact <ID…>`, the drift report in `trace`, derived requirement status | ✅ |
 | Change requests: `pcr open\|propose\|cancel\|show`, items under change, scoped plan review, restore on denial | ✅ |
 | Several plans, rolling-wave `plan elaborate`, resumable planning stages (`plan stage`) | ✅ |
+| The agent chooses the plan's workflow from a plain description (`plan suggest`, `plan workflow`), shown on the approval card | ✅ |
 | Existing projects: data-driven `detect` signatures, `detect --history`, the inventory and the rebuild check | ✅ |
 | Plan adoption | ✅ |
 | Memory core: `memory add\|list\|lint\|seed`, provenance and confidence, the index and its loading map | ✅ |

@@ -13,6 +13,7 @@
 .cursor/skills/agentready-plan/SKILL.md (whole)
 .cursor/skills/agentready-plan/references/quality-bar.md (whole)
 .cursor/skills/agentready-plan/references/stages.md (whole)
+.cursor/skills/agentready-plan/references/workflows.md (whole)
 .cursor/skills/agentready-resume/SKILL.md (whole)
 .cursor/skills/agentready-review/SKILL.md (whole)
 .cursor/skills/agentready-review/references/lenses.md (whole)

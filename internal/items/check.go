@@ -3,6 +3,7 @@ package items
 import (
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/afterleads/agentready/internal/core"
@@ -496,6 +497,17 @@ func (c *checker) plan(p *Plan) {
 	c.required(m, p.ID, "goal", p.Goal)
 	if c.required(m, p.ID, "mode", p.Mode) {
 		c.enum(m, p.ID, "mode", p.Mode, PlanModes)
+	}
+	if p.Workflow != "" {
+		c.enum(m, p.ID, "workflow", p.Workflow, PlanWorkflows())
+		switch r := strings.TrimSpace(p.WorkflowReason); {
+		case r == "":
+			c.add("ITM-REQUIRED", m.File, m.Line("workflow"), p.ID, "workflow_reason is required with workflow: say in one line why this workflow fits the request")
+		case !workflowReasonOK(r):
+			c.add("PLN-WORKFLOW", m.File, m.Line("workflow_reason"), p.ID, "workflow_reason is printed on the approval card: keep it to one line of at most "+strconv.Itoa(MaxWorkflowReason)+" characters")
+		}
+	} else if strings.TrimSpace(p.WorkflowReason) != "" {
+		c.add("PLN-WORKFLOW", m.File, m.Line("workflow_reason"), p.ID, "workflow_reason without workflow: name the workflow ("+strings.Join(PlanWorkflows(), ", ")+")")
 	}
 	if p.Priority < 1 {
 		c.add("ITM-REQUIRED", m.File, m.Line("priority"), p.ID, "priority is a whole number from 1 (first)")

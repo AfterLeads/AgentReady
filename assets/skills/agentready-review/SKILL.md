@@ -41,7 +41,9 @@ Argument: a review identifier, or a feature or plan identifier with a requested 
 
 ## A plan review
 The same steps, bound to the proposed revision instead of a commit, with the plan lenses instead of the adversarial
-questions; judge every contradiction candidate with `agentready review pair judge`. Run the plan checks yourself:
+questions; judge every contradiction candidate with `agentready review pair judge`. Judge the workflow too: does
+the plan's `workflow` (the approval card shows it) fit what the person asked and what the plan holds, neither bigger
+nor smaller (`agentready plan check` warns with PLC-10 when a smaller one may fit)? A wrong size is a major finding. Run the plan checks yourself:
 `agentready lint`, `agentready trace`, `agentready plan check`, `agentready spec check` and `agentready spec score`. The engine runs the plan checks
 again when you submit.
 

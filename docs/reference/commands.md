@@ -117,6 +117,9 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `plan show <plan>` | Show a plan's roadmap with the state of every item | A |  |
 | `plan stage <stage>` | Record that a planning stage ended | I | yes |
 | `plan status [plan]` | Show a plan's lifecycle status, revisions and drift | A |  |
+| `plan suggest [<the person's words>]` | Suggest the workflow for a request | A |  |
+| `plan workflow <workflow>` | Record or switch a plan's workflow, with the reason | I | yes |
+| `plan workflows` | List the workflows a plan can take, and when each fits | A |  |
 | `pr create <feature>` | Push a feature branch and open its pull request (pull-request mode) | I | yes |
 | `pr sync [feature]` | Record the pull requests a human merged on GitHub | I | yes |
 | `production answers` | Record what the product handles, from the interview | A | yes |
@@ -1228,10 +1231,11 @@ agentready new phase --title "Polish" --goal "Release quality"
 
 Scaffold a plan with its first phase and epic
 
-Writes plans/<id>-<slug>/plan.yaml and PLAN.md. A new-project plan starts with the Bootstrap phase; an existing-project plan with an empty first phase.
+Writes plans/<id>-<slug>/plan.yaml and PLAN.md. --workflow records the shape the planning agent chose from the request (quick, bugfix, feature, release, product, refactor; 'agentready plan workflows' lists them) with --reason, which the approval card shows. A new product's first plan starts with the Bootstrap phase; any other plan with an empty first phase.
 
 ```sh
-agentready new plan --title "Version 1" --goal "A usable first release"
+agentready new plan --title "Empty password crash" --workflow bugfix --reason "the login page crashes on an empty password"
+agentready new plan --title "Version 1" --goal "A usable first release" --workflow product --reason "a new product in an empty folder"
 agentready new plan --title "Hardening" --mode existing --priority 2
 ```
 
@@ -1431,6 +1435,39 @@ The lifecycle status (draft, proposed, approved, active, paused, completed), the
 ```sh
 agentready plan status
 agentready plan status AR-PLAN-0001 --json
+```
+
+## `plan suggest [<the person's words>]`
+
+Suggest the workflow for a request
+
+Reads only. The agent passes the signals it read in the person's words, in any language (--signal, repeatable: wrong-behaviour, new-capability, several, new-product, same-behaviour, question, changes-approved, documents, vague, small); the engine adds what it knows of the project (code, approved plans, plans still being planned, plan documents from other tools) and applies the catalogue's rules in order. It prints the pick and why, the alternatives, and, when two are close, the one question that separates them.
+
+```sh
+agentready plan suggest --signal wrong-behaviour "the login page crashes when the password is empty"
+agentready plan suggest --signal new-product "an app to book doctor appointments" --json
+```
+
+## `plan workflow <workflow>`
+
+Record or switch a plan's workflow, with the reason
+
+Writes workflow and workflow_reason in plan.yaml; the approval card shows both. Use it when the size found while planning differs from the first choice (plan check says so with PLC-09 and PLC-10). An approved plan's workflow changes only inside an open change request.
+
+```sh
+agentready plan workflow feature --plan AR-PLAN-0002 --reason "exploring the code showed a new settings screen, not one spot"
+agentready plan workflow bugfix --reason "the totals are wrong since last week; a test can show it" --json
+```
+
+## `plan workflows`
+
+List the workflows a plan can take, and when each fits
+
+The person describes what they want and never names a workflow: the planning agent chooses one from this list and says which in one line. Six are plan shapes (quick, bugfix, feature, release, product, refactor), recorded in plan.yaml and shown on the approval card; four are routes that start no plan of their own (change, adopt, investigate, clarify).
+
+```sh
+agentready plan workflows
+agentready plan workflows --json
 ```
 
 ## `pr create <feature>`

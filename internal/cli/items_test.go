@@ -52,7 +52,7 @@ func TestAR_AC_02041_NewPlanStartsWithBootstrapAndPassesPlanCheckOnceFilled(t *t
 	dir := testkit.ExistingProject(t)
 	r := &testkit.Runner{Dir: dir}
 	r.Must(t, "init")
-	plan, planFile := created(t, r.Must(t, "new", "plan", "--mode", "new", "--title", "Version 1", "--goal", "A first release", "--json"))
+	plan, planFile := created(t, r.Must(t, "new", "plan", "--mode", "new", "--title", "Version 1", "--goal", "A first release", "--workflow", "product", "--reason", "a first release of a new product", "--json"))
 	py := vaultFile(t, dir, planFile)
 	for _, want := range []string{"title: Bootstrap", "root commit", "toolchain", "CI runs", "hooks and gates"} {
 		if !strings.Contains(py, want) {

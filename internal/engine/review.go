@@ -1284,6 +1284,9 @@ func (e *Engine) verdictFailures(r *state.Review, part *state.ReviewPart, verdic
 			return nil, err
 		}
 		for _, d := range diags {
+			if d.Severity == items.Warn && (d.Rule == "PLC-10" || d.Rule == "PLC-11") {
+				continue // advice on the workflow's size, for the reviewer to weigh (the workflow lens), not a refusal
+			}
 			out = append(out, "plan check: "+d.Item+": "+d.Message)
 		}
 		return out, nil

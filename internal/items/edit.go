@@ -251,3 +251,33 @@ func UpdateEntry(data []byte, id string, fields map[string]any) ([]byte, error) 
 	}
 	return nil, ErrNotFound
 }
+
+// SetWorkflow sets a plan's workflow and workflow_reason, placed right after mode when they are new, keeping the
+// rest of the file and its comments.
+func SetWorkflow(planYAML []byte, workflow, reason string) ([]byte, error) {
+	doc, err := loadNode(planYAML)
+	if err != nil {
+		return nil, err
+	}
+	m := root(doc, yaml.MappingNode)
+	if m == nil {
+		return nil, ErrNotFound
+	}
+	r := Str(reason)
+	r.Style = yaml.DoubleQuotedStyle
+	if value(m, "workflow") != nil || value(m, "workflow_reason") != nil {
+		set(m, "workflow", Str(workflow))
+		set(m, "workflow_reason", r)
+		return dumpNode(doc)
+	}
+	at := len(m.Content)
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == "mode" {
+			at = i + 2
+		}
+	}
+	key := func(k string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k} }
+	ins := []*yaml.Node{key("workflow"), Str(workflow), key("workflow_reason"), r}
+	m.Content = append(m.Content[:at], append(ins, m.Content[at:]...)...)
+	return dumpNode(doc)
+}

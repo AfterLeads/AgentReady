@@ -2,6 +2,7 @@
 .agents/skills/agentready-plan/SKILL.md (whole)
 .agents/skills/agentready-plan/references/quality-bar.md (whole)
 .agents/skills/agentready-plan/references/stages.md (whole)
+.agents/skills/agentready-plan/references/workflows.md (whole)
 .agents/skills/agentready-resume/SKILL.md (whole)
 .agents/skills/agentready-review/SKILL.md (whole)
 .agents/skills/agentready-review/references/lenses.md (whole)

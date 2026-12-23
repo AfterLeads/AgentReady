@@ -2,6 +2,7 @@ package engine
 
 import (
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -14,16 +15,20 @@ import (
 
 // InterviewView is the coverage map of a plan's interview.
 type InterviewView struct {
-	Plan        string            `json:"plan"`
-	Settled     int               `json:"settled"`
-	Answered    int               `json:"answered"`
-	Assumptions []string          `json:"assumptions"` // area: note, for the person to see on the plan card
-	Gaps        []string          `json:"gaps"`
-	Rounds      []int             `json:"rounds"`
-	Questions   []*state.Question `json:"questions"`
-	Open        int               `json:"open_questions"`
-	Done        bool              `json:"done"`
-	Why         string            `json:"why,omitempty"` // why it is not done
+	Plan        string   `json:"plan"`
+	Settled     int      `json:"settled"`
+	Answered    int      `json:"answered"`
+	Assumptions []string `json:"assumptions"`  // area: note, for the person to see on the plan card
+	NotApplying []string `json:"not_applying"` // area: note, settled as n/a, for the person to see on the plan card
+	// Carried lists the product areas this plan takes from an approved plan, where the person answered them or saw
+	// the assumption: they describe the product, not one plan.
+	Carried   []string          `json:"carried"`
+	Gaps      []string          `json:"gaps"`
+	Rounds    []int             `json:"rounds"`
+	Questions []*state.Question `json:"questions"`
+	Open      int               `json:"open_questions"`
+	Done      bool              `json:"done"`
+	Why       string            `json:"why,omitempty"` // why it is not done
 }
 
 // interviewFeatures are the features of a plan, the units the per-feature areas cover.
@@ -53,7 +58,8 @@ func (e *Engine) Interview(planID string) (*InterviewView, error) {
 }
 
 func (e *Engine) interviewOf(s *items.Set, planID string) *InterviewView {
-	v := &InterviewView{Plan: planID, Assumptions: []string{}, Gaps: []string{}, Rounds: []int{}, Questions: []*state.Question{}}
+	v := &InterviewView{Plan: planID, Assumptions: []string{}, NotApplying: []string{}, Carried: []string{}, Gaps: []string{}, Rounds: []int{},
+		Questions: []*state.Question{}}
 	iv := e.State.Interview[planID]
 	c := lazy.Coverage{Project: map[lazy.Area]bool{}, Features: map[string]map[lazy.Area]bool{}}
 	note := func(where string, a lazy.Area, by, n string) {
@@ -63,6 +69,8 @@ func (e *Engine) interviewOf(s *items.Set, planID string) *InterviewView {
 			v.Answered++
 		case "assumption":
 			v.Assumptions = append(v.Assumptions, where+string(a)+": "+n)
+		case "n/a":
+			v.NotApplying = append(v.NotApplying, where+string(a)+": "+n)
 		}
 	}
 	if iv != nil {
@@ -73,6 +81,13 @@ func (e *Engine) interviewOf(s *items.Set, planID string) *InterviewView {
 		if iv != nil && iv.Project[string(a)] != nil {
 			c.Project[a] = true
 			note("", a, iv.Project[string(a)].By, iv.Project[string(a)].Note)
+		} else if from, st := e.carriedArea(planID, string(a)); st != nil {
+			c.Project[a] = true
+			v.Carried = append(v.Carried, string(a)+" (from "+from+")")
+			v.Settled++ // the person saw it in that plan; the card lists it as carried, not as a new assumption
+			if st.By == "answer" {
+				v.Answered++
+			}
 		}
 	}
 	for _, f := range interviewFeatures(s, planID) {
@@ -86,6 +101,9 @@ func (e *Engine) interviewOf(s *items.Set, planID string) *InterviewView {
 		}
 	}
 	v.Gaps, v.Done = c.Gaps(), c.Done()
+	if v.Gaps == nil {
+		v.Gaps = []string{}
+	}
 	if iv != nil {
 		v.Questions = append(v.Questions, iv.Questions...)
 	}
@@ -110,6 +128,28 @@ func (e *Engine) interviewOf(s *items.Set, planID string) *InterviewView {
 		v.Why = "the last round found " + strconv.Itoa(v.Rounds[len(v.Rounds)-1]) + " new questions; ask them, then run another round"
 	}
 	return v
+}
+
+// carriedArea finds a product area that an approved plan settled by the person's answer or an assumption they saw:
+// the areas of the product (who uses it, what data it keeps, where it runs) hold for every later plan of the same
+// product, so a small plan does not ask them again. An area settled as not applying is not carried: it said so of
+// that plan only. The newest approved plan wins.
+func (e *Engine) carriedArea(planID, area string) (string, *state.Settled) {
+	var ids []string
+	for id, ps := range e.State.Plans {
+		if id != planID && ps != nil && ps.Baseline > 0 {
+			ids = append(ids, id)
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(ids)))
+	for _, id := range ids {
+		if iv := e.State.Interview[id]; iv != nil {
+			if st := iv.Project[area]; st != nil && (st.By == "answer" || st.By == "assumption") {
+				return id, st
+			}
+		}
+	}
+	return "", nil
 }
 
 func firstN(xs []string, n int) []string {

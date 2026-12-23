@@ -279,6 +279,8 @@ func Lint(fsys fs.FS, tree []Command) []Problem {
 				"**Research.**", "**Specify.**", "**Decompose.**", "**Self-check and propose.**", "**Independent review.**",
 				"**Approval request.**"})...)
 			ps = append(ps, mustContain(s, file, "KIT-PLAN-RULES", "- Ask in batches of at most five questions", "- Never implement")...)
+			ps = append(ps, mustContain(s, file, "KIT-PLAN-WORKFLOW", "## Choose the workflow", "`agentready plan suggest", "--workflow",
+				"Never ask them to choose from the list")...)
 		case "agentready-start":
 			ps = append(ps, inOrder(s, file, "KIT-START-LOOP", []string{"`agentready session start", "`agentready next`",
 				"`agentready feature start", "`agentready task start", "`agentready step done", "`agentready task done",

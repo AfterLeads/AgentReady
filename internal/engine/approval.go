@@ -540,6 +540,9 @@ func (e *Engine) planRequest(s *items.Set, id string) (*approval.Record, error) 
 	}
 	r.Summary.Review = e.reviewSummary(last)
 	r.Summary.Overview = planOverview(s, p.ID)
+	if p.Workflow != "" {
+		r.Summary.Workflow, r.Summary.WorkflowReason = items.WorkflowLabel(p.Workflow), p.WorkflowReason
+	}
 	if ps.Baseline > 0 {
 		r.Summary.Overview = append(r.Summary.Overview, "replaces the approved revision "+strconv.Itoa(ps.Baseline))
 	}
@@ -557,6 +560,12 @@ func (e *Engine) planRequest(s *items.Set, id string) (*approval.Record, error) 
 			strconv.Itoa(iv.Answered)+" answered by you, "+core.Count(len(iv.Assumptions), "assumption")+" to check")
 		for _, a := range iv.Assumptions {
 			r.Summary.Overview = append(r.Summary.Overview, "assumed: "+a)
+		}
+		if len(iv.Carried) > 0 {
+			r.Summary.Overview = append(r.Summary.Overview, "taken from your earlier approved plans: "+strings.Join(iv.Carried, ", "))
+		}
+		for _, a := range iv.NotApplying {
+			r.Summary.Overview = append(r.Summary.Overview, "not applying: "+a)
 		}
 		r.Summary.Overview = append(r.Summary.Overview, e.productionLines()[0]) // 'production bar' lists the items
 	}

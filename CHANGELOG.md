@@ -9,6 +9,20 @@ The work for 1.1.0: guard rule packs, more adapters, repository and dependency c
 projects, everyday commands, messages in Arabic, signed merge evidence and GitHub rulesets.
 
 ### Added
+- Plan mode chooses the workflow itself: the person describes what they want and never names a workflow, a size or
+  how to split it. The planning agent picks one of six plan shapes (quick change, bug fix, one feature, several
+  features, new product, same behaviour) or four routes (a change request, an import of plan documents, an
+  investigation, one question back), says which in one line and records it with `agentready new plan --workflow
+  <workflow> --reason "…"`. `agentready plan suggest` adds the project's facts to the signals the agent read in the
+  person's words, in any language, and applies the rules in order, with one question when two workflows are close;
+  `agentready plan workflows` lists them and `agentready plan workflow` switches one. The workflow is part of the
+  plan's hashed revision, the approval card shows it with its reason and how to ask for another size, and an
+  approved plan's workflow changes only through a change request. `plan check` refuses a plan whose structure
+  contradicts its workflow (PLC-09) or, before its approval, one that names none (PLC-11), and warns when a smaller
+  workflow may fit or a fix has no criterion verified by test (PLC-10); the plan reviewer weighs the size. Every
+  workflow keeps every check, the review and the person's approval. Under `profile: lazy` product areas the person
+  settled in an earlier approved plan carry over to the next plan's interview, and the card lists them and every
+  area settled as not applying. See [docs/planning.md](docs/planning.md#choosing-the-workflow).
 - Lazy mode tester: a fourth agent role, `agentready-tester`, writes acceptance tests from the specification and
   seals them. It may write test files only: the guard refuses any other write, a commit or a review from it, and
   OpenCode's permissions allow it to edit only test files. With one model family, `lazy next` gives the tester the

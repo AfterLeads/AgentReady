@@ -122,16 +122,20 @@ type Phase struct {
 
 // Plan is plans/<plan>/plan.yaml.
 type Plan struct {
-	ID        string   `yaml:"id" json:"id"`
-	Title     string   `yaml:"title" json:"title"`
-	Aliases   []string `yaml:"aliases,omitempty" json:"aliases,omitempty"`
-	Tags      []string `yaml:"tags,omitempty" json:"tags,omitempty"`
-	Project   string   `yaml:"project,omitempty" json:"project,omitempty"`
-	Mode      string   `yaml:"mode" json:"mode"` // new | existing
-	Goal      string   `yaml:"goal" json:"goal"`
-	DependsOn []string `yaml:"depends_on,omitempty" json:"depends_on,omitempty"`
-	Priority  int      `yaml:"priority" json:"priority"`
-	Roadmap   []Phase  `yaml:"roadmap" json:"roadmap"`
+	ID      string   `yaml:"id" json:"id"`
+	Title   string   `yaml:"title" json:"title"`
+	Aliases []string `yaml:"aliases,omitempty" json:"aliases,omitempty"`
+	Tags    []string `yaml:"tags,omitempty" json:"tags,omitempty"`
+	Project string   `yaml:"project,omitempty" json:"project,omitempty"`
+	Mode    string   `yaml:"mode" json:"mode"` // new | existing
+	// Workflow is the shape the planning agent chose for the plan (PlanWorkflows), and WorkflowReason why, in one
+	// line; both are part of the hashed revision, so the approval seals them.
+	Workflow       string   `yaml:"workflow,omitempty" json:"workflow,omitempty"`
+	WorkflowReason string   `yaml:"workflow_reason,omitempty" json:"workflow_reason,omitempty"`
+	Goal           string   `yaml:"goal" json:"goal"`
+	DependsOn      []string `yaml:"depends_on,omitempty" json:"depends_on,omitempty"`
+	Priority       int      `yaml:"priority" json:"priority"`
+	Roadmap        []Phase  `yaml:"roadmap" json:"roadmap"`
 
 	Dir  string `yaml:"-" json:"dir"` // vault-relative
 	Meta `yaml:"-" json:"-"`

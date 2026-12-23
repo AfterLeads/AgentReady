@@ -92,6 +92,7 @@ Every line of `state/events/YYYY/MM/DD.jsonl` is one event:
 | `plan.proposed` | a plan revision was proposed with its manifest of item hashes | plan | revision, hash, reason, file, changed (count of differing files) |
 | `plan.stage.completed` | a planning stage ended (orient, understand, clarify, research, specify, decompose, propose, review, approval), so planning resumes at the next one | plan | stage, number, note |
 | `plan.status` | a plan moved in its lifecycle (approved, active, paused, completed, draft after a denial) | plan | status, revision, hash, from, approval, mandate (the approval holding a Lazy mode mandate) |
+| `plan.workflow` | the planning agent chose or switched a plan's workflow (its shape), with the reason the approval card shows | plan | workflow, from, reason |
 | `production.answers` | what the product handles, from the interview: it picks the items of the Lazy mode production bar | — | accounts, personal_data, payments, public, multi_tenant, uploads |
 | `production.cell` | one cell of the access matrix got its expected outcome and the test that tries it | — | cell (role:resource:action), expect (allow or deny), test, by |
 | `production.evidence` | evidence was recorded for an item of the production bar | — | item, note, by |

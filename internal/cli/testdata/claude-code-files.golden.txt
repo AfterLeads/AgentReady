@@ -8,6 +8,7 @@
 .claude/skills/agentready-plan/SKILL.md (whole)
 .claude/skills/agentready-plan/references/quality-bar.md (whole)
 .claude/skills/agentready-plan/references/stages.md (whole)
+.claude/skills/agentready-plan/references/workflows.md (whole)
 .claude/skills/agentready-resume/SKILL.md (whole)
 .claude/skills/agentready-review/SKILL.md (whole)
 .claude/skills/agentready-review/references/lenses.md (whole)

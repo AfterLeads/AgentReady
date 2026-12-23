@@ -98,6 +98,10 @@ func Card(r *Record) string {
 			what += " · " + plural(r.Summary.Files, "changed file")
 		}
 		line("What", what+" · "+shortHash(s.PlanHash))
+		if r.Summary.Workflow != "" {
+			line("Workflow", r.Summary.Workflow+" — "+r.Summary.WorkflowReason)
+			line("", "not the right size? deny it and tell your agent \"bigger\", \"smaller\" or the workflow you want")
+		}
 		if len(r.Summary.Overview) > 0 {
 			line("Overview", strings.Join(r.Summary.Overview, " · "))
 		}

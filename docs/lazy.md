@@ -61,8 +61,10 @@ agentready interview ask --topic money "Are refunds allowed after 30 days?"
 agentready interview answer 1 "No refunds after 30 days"
 ```
 
-The plan's approval card counts how many areas you answered and lists every assumption, so you see each one before
-you grant the mandate.
+The plan's approval card counts how many areas you answered and lists every assumption and every area settled as not
+applying, so you see each one before you grant the mandate. The interview runs for every workflow, a one-line fix
+too. Product areas you answered, or whose assumption you saw, in an earlier approved plan carry over to the next plan
+of the same project, and its card lists them; an area a small change does not touch is settled as not applying.
 
 ## The production bar
 

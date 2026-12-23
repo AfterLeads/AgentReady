@@ -79,6 +79,7 @@ func init() {
 		"register.updated":     {Summary: "a register entry changed: a question answered, an assumption validated, a risk updated", Subject: "item", Data: "register, action, status"},
 		"plan.proposed":        {Summary: "a plan revision was proposed with its manifest of item hashes", Subject: "plan", Data: "revision, hash, reason, file, changed (count of differing files)"},
 		"plan.stage.completed": {Summary: "a planning stage ended (orient, understand, clarify, research, specify, decompose, propose, review, approval), so planning resumes at the next one", Subject: "plan", Data: "stage, number, note"},
+		"plan.workflow":        {Summary: "the planning agent chose or switched a plan's workflow (its shape), with the reason the approval card shows", Subject: "plan", Data: "workflow, from, reason"},
 		"plan.elaborated":      {Summary: "the tasks of a feature-level phase were written and accepted automatically as a new baseline revision (adds tasks only)", Subject: "plan, phase", Data: "revision, tasks"},
 		"pcr.opened":           {Summary: "a plan change request was opened on the approved baseline", Subject: "pcr, plan", Data: "base_revision, reason, by, files (already differing when it was opened)"},
 		"pcr.proposed":         {Summary: "a change request proposed its revision with the diff, checks and impact", Subject: "pcr, plan", Data: "revision, hash, files, impact"},

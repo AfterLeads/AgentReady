@@ -28,4 +28,5 @@ are listed by `agentready review show <review>`.
 
 ## Plan lenses
 completeness, consistency (every contradiction candidate judged), feasibility, testability, traceability, risk,
-simplicity.
+simplicity, workflow fit (the plan's workflow matches the request and the plan; every fix has a criterion verified by a
+test that reproduces it first; a same-behaviour plan states what must not change and adds no capability for users).

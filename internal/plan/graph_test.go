@@ -11,9 +11,9 @@ import (
 
 // cyclic builds two plans that wait for each other and a phase whose own feature waits for the phase.
 func cyclic() *items.Set {
-	p1 := &items.Plan{ID: "AR-PLAN-0001", DependsOn: []string{"AR-PLAN-0002"}, Meta: items.Meta{File: "plans/one/plan.yaml"},
+	p1 := &items.Plan{ID: "AR-PLAN-0001", Workflow: "release", WorkflowReason: "test", DependsOn: []string{"AR-PLAN-0002"}, Meta: items.Meta{File: "plans/one/plan.yaml"},
 		Roadmap: []items.Phase{{Phase: "AR-PHASE-0001", Epics: []items.Epic{{Epic: "AR-EPIC-0001", Features: []string{"AR-FEAT-0001"}}}}}}
-	p2 := &items.Plan{ID: "AR-PLAN-0002", DependsOn: []string{"AR-PLAN-0001"}, Meta: items.Meta{File: "plans/two/plan.yaml"}}
+	p2 := &items.Plan{ID: "AR-PLAN-0002", Workflow: "release", WorkflowReason: "test", DependsOn: []string{"AR-PLAN-0001"}, Meta: items.Meta{File: "plans/two/plan.yaml"}}
 	return &items.Set{
 		Plans:    map[string]*items.Plan{p1.ID: p1, p2.ID: p2},
 		Phases:   map[string]string{"AR-PHASE-0001": p1.ID},
