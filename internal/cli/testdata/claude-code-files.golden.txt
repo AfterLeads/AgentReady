@@ -1,6 +1,7 @@
 .claude/agents/agentready-explorer.md (whole)
 .claude/agents/agentready-implementer.md (whole)
 .claude/agents/agentready-reviewer.md (whole)
+.claude/agents/agentready-tester.md (whole)
 .claude/rules/agentready.md (whole)
 .claude/settings.local.json (json)
 .claude/skills/agentready-context/SKILL.md (whole)

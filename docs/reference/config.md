@@ -4,12 +4,12 @@
 
 `.agentready/config.yaml` holds the project's policy. Every key has the default shown; `agentready config explain` prints the same table with the effective values. Unknown keys are errors.
 
-`profile` selects a preset: `guarded` (the defaults), `phase-gated` (approval per phase) or `sandbox` (no pushes, automatic approval after a passing review — for experiments only). Explicit keys always win over the preset.
+`profile` selects a preset: `guarded` (the defaults), `phase-gated` (approval per phase), `sandbox` (no pushes, automatic approval after a passing review — for experiments only) or `lazy` (approval per phase, with the engine approving inside a mandate by risk tier; see [Lazy mode](../lazy.md)). Explicit keys always win over the preset.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `adapters.installed` | `[]` | the agent tools whose adapters init or adapter install wrote; kept by the engine |
-| `approval.channels` | `["tty"]` | where a human may approve: tty, prompt-hook, github-pr, or auto (sandbox only) |
+| `approval.channels` | `["tty"]` | where a human may approve: tty, prompt-hook, github-pr, auto (sandbox only), or mandate (lazy only: the engine approves within the mandate) |
 | `approval.expiry_hours` | `72` | how long an approval request stays valid |
 | `approval.granularity` | `"feature"` | what one approval covers: a feature, or a whole phase on an integration branch |
 | `approval.phase_gate` | `"human"` | whether closing a phase needs a human approval (human) or not (auto) |
@@ -82,6 +82,14 @@
 | `guard.protected_paths` | `[]` | extra paths agents may not write, in addition to the engine's own |
 | `guard.require_mcp_pins` | `false` | deny tool calls to an MCP server that is not pinned with 'agentready mcp pin', or changed since |
 | `guard.unknown_command` | `"allow"` | what a command no rule names does: allow, ask or deny |
+| `lazy.auto_tier` | `"T1"` | Lazy mode: the highest risk tier the engine approves without listing it: T0, T1 or T2 |
+| `lazy.checkpoint_tier` | `"T2"` | Lazy mode: the highest risk tier approved and listed at the next checkpoint: T1 or T2; above it a person decides |
+| `lazy.independence` | `"auto"` | Lazy mode: the least separated review accepted: family, model, session, or auto (one-model safeguards below family) |
+| `lazy.max_unseen_merges` | `8` | Lazy mode: approvals under the mandate that may pile up before the run waits for a checkpoint |
+| `lazy.mutation_min` | `80` | Lazy mode: the percent of planted faults the tests must catch; 0 turns the check off |
+| `lazy.reviewers_t2` | `2` | Lazy mode: independent reviewer sessions a T2 change needs |
+| `lazy.tripwires.denials_in_a_row` | `3` | Lazy mode: guard denials in a row that stop the run for a person |
+| `lazy.tripwires.denials_total` | `15` | Lazy mode: guard denials in one run that stop it for a person |
 | `limits.checkpoint_minutes` | `10` | minutes after which the agent hooks record an automatic checkpoint |
 | `limits.lease_minutes` | `30` | how long a task's lease lasts without activity before another session may take it |
 | `limits.lock_wait_seconds` | `30` | how long a command waits for the vault lock |
@@ -100,7 +108,7 @@
 | `planning.task_horizon_phases` | `2` | how many phases ahead must be planned down to tasks |
 | `privacy.agents_md` | `"auto"` | whether init writes its block in AGENTS.md: auto (not when git tracks it), block or skip |
 | `privacy.public_titles` | `false` | item titles may appear in commit messages, tags and pull requests |
-| `profile` | `"guarded"` | the preset: guarded, phase-gated or sandbox; explicit keys win over it |
+| `profile` | `"guarded"` | the preset: guarded, phase-gated, sandbox or lazy; explicit keys win over it |
 | `project.name` | `""` | the project's name; empty means the folder name |
 | `project.projects` | `[{"key":"main","path":".","types":[]}]` | the packages of a monorepo: key, path and types |
 | `review.model` | `""` | the model the generated reviewer agent uses, when the tool lets one be chosen |

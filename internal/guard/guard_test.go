@@ -388,3 +388,52 @@ func TestSessionsAndSchedulesLeaveNoGap(t *testing.T) {
 		t.Errorf("a schedule call parses: %v", err)
 	}
 }
+
+// TestLazySelfProtection: an agent cannot answer the person's questions, waive the production bar, record the
+// checkpoint, start the driver or give a stuck step its hint; reading the rescue stays allowed.
+func TestLazySelfProtection(t *testing.T) {
+	g := newGuard(t)
+	ctx := baseContext()
+	for c, rule := range map[string]string{"agentready interview answer 1 yes": "GR-SELF-05", "agentready production waive PB-CI --reason x": "GR-SELF-05",
+		"agentready mandate checkpoint": "GR-SELF-05", "agentready lazy run --tool opencode": "GR-SELF-05", "agentready lazy rescue --hint go": "GR-SELF-06"} {
+		d := g.Decide(ctx, shell(c, guard.POSIX))
+		expect(t, c, d, guard.Deny)
+		if d.Rule != rule {
+			t.Errorf("%s: rule %s, want %s", c, d.Rule, rule)
+		}
+	}
+	expect(t, "lazy rescue", g.Decide(ctx, shell("agentready lazy rescue", guard.POSIX)), guard.Allow)
+}
+
+// TestTesterWritesTestsOnly: the tester agent writes acceptance tests and seals them; it may not change the product,
+// the vault or the history, nor review.
+func TestTesterWritesTestsOnly(t *testing.T) {
+	g := newGuard(t)
+	ctx := baseContext()
+	ctx.Role = guard.Tester
+	ctx.TestGlobs = []string{"**/*_test.go", "**/testdata/**"}
+	for _, p := range []string{"cmd/tally/accept_test.go", "accept_test.go", "internal/count/testdata/in.txt"} {
+		expect(t, "tester writes "+p, g.Decide(ctx, write(p)), guard.Allow)
+	}
+	for _, p := range []string{"cmd/tally/main.go", "README.md", ".agentready/state/seals/x_test.go", "go.mod"} {
+		d := g.Decide(ctx, write(p))
+		expect(t, "tester writes "+p, d, guard.Deny)
+		if d.Rule != "GR-ROLE" && d.Rule != "GR-PATH-ENGINE" && d.Rule != "GR-PATH-VAULT" {
+			t.Errorf("tester writes %s: rule %s", p, d.Rule)
+		}
+	}
+	for _, c := range []string{"agentready tests seal --feature F --hidden a_test.go", "agentready tests run-sealed F",
+		"agentready feature status F", "git diff", "agentready session start --role tester", "agentready verify"} {
+		expect(t, c, g.Decide(ctx, shell(c, guard.POSIX)), guard.Allow)
+	}
+	for _, c := range []string{"agentready review start AR-REV-0001", "agentready task done AR-TASK-0001", "git commit -m x",
+		"git add a_test.go", "agentready interview round --found 0"} {
+		expect(t, c, g.Decide(ctx, shell(c, guard.POSIX)), guard.Deny)
+	}
+	if guard.RoleOf("agentready-tester") != guard.Tester {
+		t.Fatal("the tester agent is the tester role")
+	}
+	// With no test patterns known, the tester writes nothing.
+	ctx.TestGlobs = nil
+	expect(t, "no patterns", g.Decide(ctx, write("cmd/tally/accept_test.go")), guard.Deny)
+}

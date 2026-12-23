@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/afterleads/agentready/internal/config"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/eventlog"
 	"github.com/afterleads/agentready/internal/platform"
@@ -60,6 +61,7 @@ type Record struct {
 	HumanTest   []Step    `json:"human_test"`
 	NoTest      string    `json:"human_test_none,omitempty"`
 	Request     *Request  `json:"request,omitempty"`
+	Mandate     *Mandate  `json:"mandate,omitempty"` // plan revision under profile lazy: what the approval also grants
 	Decision    *Decision `json:"decision"`
 	ConsumedAt  *string   `json:"consumed_at"`
 	EndedAt     string    `json:"ended_at,omitempty"`   // when it became invalidated, expired or cancelled
@@ -140,6 +142,14 @@ type Request struct {
 	RanAt      string      `json:"ran_at,omitempty"`
 	RanHead    string      `json:"ran_head,omitempty"`
 	Outcome    string      `json:"outcome,omitempty"`
+}
+
+// Mandate is what a person grants, under profile lazy, when they approve a plan revision: the engine may approve the
+// plan's features on their behalf within these limits. It is part of the sealed record, so it holds only as the person
+// saw it on the card; config.yaml can narrow it later, never widen it.
+type Mandate struct {
+	Policy string      `json:"policy"` // the hash of the guarded policy the person saw
+	Lazy   config.Lazy `json:"lazy"`
 }
 
 // Dependency is what a dependency request records: a dependency at one version under one licence, or (with Files)

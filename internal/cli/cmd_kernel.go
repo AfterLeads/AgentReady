@@ -319,6 +319,7 @@ func buildStatus(e *engine.Engine) *StatusData {
 			d.Warnings = append(d.Warnings, "profile sandbox: approvals are granted automatically, without a human")
 		}
 	}
+	d.Warnings = append(d.Warnings, e.MandateNotes()...)
 	for _, g := range e.Cfg.Gates {
 		if g.Confirm {
 			d.Warnings = append(d.Warnings, "gate "+g.ID+" was proposed by detection and is not confirmed (config.yaml)")
@@ -541,7 +542,7 @@ func compact(v any) string {
 	return s
 }
 
-var roles = []string{"implementer", "reviewer", "explorer"}
+var roles = []string{"implementer", "reviewer", "explorer", "tester"}
 
 func runSessionStart(c *Ctx) (any, error) {
 	tool, err := c.Need("tool")

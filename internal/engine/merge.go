@@ -14,6 +14,7 @@ import (
 	"github.com/afterleads/agentready/internal/eventlog"
 	"github.com/afterleads/agentready/internal/gitx"
 	"github.com/afterleads/agentready/internal/items"
+	"github.com/afterleads/agentready/internal/lazy"
 	"github.com/afterleads/agentready/internal/platform"
 	"github.com/afterleads/agentready/internal/request"
 	"github.com/afterleads/agentready/internal/review"
@@ -43,6 +44,8 @@ type MergeResult struct {
 	Message       string   `json:"message"`
 	Evidence      string   `json:"evidence"` // the hash of the evidence manifest, also in the commit's trailer
 	Warnings      []string `json:"warnings"`
+	// Lazy is the mandate's decision when Lazy mode approved the merge into the phase branch.
+	Lazy *LazyVerdict `json:"lazy,omitempty"`
 }
 
 // mergeLockWait is how long a merge waits for another merge to finish: merges are serialised, not refused.
@@ -114,6 +117,12 @@ func (e *Engine) Merge(id string, progress func(config.Gate, *GateResult)) (*Mer
 	}
 	res.Approval = e.latestMergeApproval(f.ID)
 	res.Review = e.passedReview(f.ID)
+	if e.lazyOn() && IsIntegration(target) {
+		if st, err := e.FeatureStatus(f.ID); err == nil && st.Lazy != nil &&
+			(st.Lazy.Decision == string(lazy.Auto) || st.Lazy.Decision == string(lazy.Checkpoint)) {
+			res.Lazy = st.Lazy
+		}
+	}
 
 	// Where the merge happens: the worktree that has the target checked out, or this one, switched to the target.
 	tw := e.checkedOutIn("refs/heads/" + target)
@@ -324,6 +333,13 @@ func (e *Engine) Merge(id string, progress func(config.Gate, *GateResult)) (*Mer
 		if err := e.V.WriteJSON(rec.Dir+"/evidence.json", manifest); err != nil {
 			return err
 		}
+		if l := res.Lazy; l != nil {
+			if err := tx.Emit(eventlog.Event{Type: "lazy.decided", Subject: map[string]string{"feature": f.ID, "approval": l.Mandate},
+				Data: map[string]any{"tier": l.Tier, "decision": l.Decision, "reasons": orEmpty(l.Reasons), "why": orEmpty(l.Why), "head": head,
+					"target": target}}); err != nil {
+				return err
+			}
+		}
 		if r, err := e.readApproval(res.Approval); res.Approval != "" && err == nil {
 			key, _, kerr := approval.LoadKey(e.approvalRoots(), false)
 			if kerr != nil {
@@ -517,6 +533,11 @@ func (e *Engine) syncBranch(place gitx.Repo, branch string) (bool, error) {
 	remote := e.Cfg.Git.Remote
 	if !e.Repo.HasRemote(remote) {
 		return false, nil
+	}
+	if has, err := e.Repo.RemoteHasBranch(remote, branch); err != nil {
+		return false, core.M("AR-E0807", "{base}", branch, "{remote}", remote, "{reason}", firstLine(err.Error()))
+	} else if !has {
+		return false, nil // made here and never pushed: nothing to bring in
 	}
 	if err := e.Repo.Fetch(remote, branch); err != nil {
 		return false, core.M("AR-E0807", "{base}", branch, "{remote}", remote, "{reason}", firstLine(err.Error()))

@@ -48,6 +48,12 @@ type doneProject struct {
 
 func newDoneProject(t *testing.T, limits string, setup ...func(dir string)) *doneProject {
 	t.Helper()
+	return newDoneProjectApproved(t, limits, func(p *project) { testkit.ApprovePlan(t, p.dir, p.clock, p.plan) }, setup...)
+}
+
+// newDoneProjectApproved is newDoneProject with the plan approved by approve.
+func newDoneProjectApproved(t *testing.T, limits string, approve func(p *project), setup ...func(dir string)) *doneProject {
+	t.Helper()
 	p := newProject(t, false)
 	r := p.r
 	req2, req2File := created(t, r.Must(t, "new", "req", "--title", "Readable sign-in", "--priority", "must",
@@ -72,7 +78,7 @@ func newDoneProject(t *testing.T, limits string, setup ...func(dir string)) *don
 	}
 	r.Must(t, "plan", "check")
 	r.Must(t, "plan", "propose", "--reason", "first complete plan")
-	testkit.ApprovePlan(t, p.dir, p.clock, p.plan)
+	approve(p)
 	p.session(t)
 	r.Must(t, "feature", "start", p.feat)
 	r.Must(t, "task", "start", p.task)
@@ -200,7 +206,11 @@ func TestAR_AC_03051_TaskDoneChecksEachConditionOfTheDefinitionOfDone(t *testing
 		testkit.WriteFile(t, dir, "internal/auth/session_test.go", "package auth\n\nimport \"testing\"\n\nfunc TestLater(t *testing.T) {\n\tt.Skip(\"later\")\n}\n")
 		commit(t, dir, "test: skip", p.task)
 		expectRefused(t, p, 7, "internal/auth/session_test.go:6 adds a skipped test")
-		testkit.Git(t, dir, "reset", "-q", "--hard", "HEAD~1")
+		// A later commit that takes the skip out again clears it: only what stands at the head counts.
+		testkit.WriteFile(t, dir, "internal/auth/session_test.go", "package auth\n\nimport \"testing\"\n\nfunc TestLater(t *testing.T) {}\n")
+		commit(t, dir, "test: run it", p.task)
+		expectRefused(t, p, 8)
+		testkit.Git(t, dir, "reset", "-q", "--hard", "HEAD~2")
 	})
 
 	testkit.WriteFile(t, dir, "docs/auth.md", "# Sign-in\n\nA session starts when the user signs in.\n")

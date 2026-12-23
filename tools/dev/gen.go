@@ -237,8 +237,9 @@ func genConfig() string {
 	var b strings.Builder
 	b.WriteString("# Configuration reference\n\n`.agentready/config.yaml` holds the project's policy. Every key has the default shown; " +
 		"`agentready config explain` prints the same table with the effective values. Unknown keys are errors.\n\n" +
-		"`profile` selects a preset: `guarded` (the defaults), `phase-gated` (approval per phase) or `sandbox` " +
-		"(no pushes, automatic approval after a passing review — for experiments only). Explicit keys always win over the preset.\n\n")
+		"`profile` selects a preset: `guarded` (the defaults), `phase-gated` (approval per phase), `sandbox` " +
+		"(no pushes, automatic approval after a passing review — for experiments only) or `lazy` (approval per phase, with the " +
+		"engine approving inside a mandate by risk tier; see [Lazy mode](../lazy.md)). Explicit keys always win over the preset.\n\n")
 	b.WriteString("| Key | Default | Meaning |\n|---|---|---|\n")
 	d := config.Defaults()
 	for _, k := range config.Keys() {

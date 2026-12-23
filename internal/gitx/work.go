@@ -39,6 +39,16 @@ func (r Repo) Fetch(remote, branch string) error {
 	return Wrap(err)
 }
 
+// RemoteHasBranch reports whether the remote has the branch. A branch made here and never pushed, like a phase's
+// integration branch, is not there yet.
+func (r Repo) RemoteHasBranch(remote, branch string) (bool, error) {
+	out, err := r.Run("ls-remote", "--heads", remote, "refs/heads/"+branch)
+	if err != nil {
+		return false, Wrap(err)
+	}
+	return strings.TrimSpace(out) != "", nil
+}
+
 // FastForward moves a local branch to target when that is a fast-forward. When the branch is checked out in this
 // working tree the merge runs there (--ff-only), otherwise only the ref moves. It reports whether anything moved and
 // refuses a diverged branch.

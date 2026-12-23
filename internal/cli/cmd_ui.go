@@ -19,6 +19,7 @@ import (
 	"github.com/afterleads/agentready/internal/engine"
 	"github.com/afterleads/agentready/internal/gitx"
 	"github.com/afterleads/agentready/internal/platform"
+	"github.com/afterleads/agentready/internal/state"
 	"github.com/afterleads/agentready/internal/ui"
 )
 
@@ -245,6 +246,40 @@ type uiState struct {
 	Saves            []engine.UndoEntry        `json:"saves"`
 	CanConfirm       bool                      `json:"can_confirm"`
 	ConfirmNote      any                       `json:"confirm_note"`
+	Lazy             *uiLazy                   `json:"lazy,omitempty"`
+}
+
+// uiLazy is the Lazy mode cockpit on the overview: whether the mandate holds, what waits on the person, the merges
+// approved since their last look and the trust each area has earned. The page shows it; the person acts in the
+// terminal with the commands it names.
+type uiLazy struct {
+	Mandate string                     `json:"mandate"`
+	Reason  string                     `json:"reason,omitempty"`
+	Inbox   []*engine.InboxItem        `json:"inbox"`
+	Merges  []*engine.LazyMerge        `json:"merges"`
+	Max     int                        `json:"max_unseen_merges"`
+	Areas   map[string]*state.LazyArea `json:"areas"`
+}
+
+// lazyCockpit fills the cockpit; nil outside profile lazy. A plan that is missing or not approved yet still shows
+// the inbox, which names the step that comes next.
+func lazyCockpit(e *engine.Engine) *uiLazy {
+	if e.Cfg.Profile != "lazy" {
+		return nil
+	}
+	l := &uiLazy{Mandate: "none", Inbox: []*engine.InboxItem{}, Merges: []*engine.LazyMerge{}, Areas: map[string]*state.LazyArea{}}
+	if in, err := e.LazyInbox(""); err == nil {
+		l.Inbox = in
+	}
+	if r, err := e.LazyReport(); err == nil {
+		l.Merges, l.Max, l.Areas = r.Merges, r.Max, r.Areas
+	}
+	if st, err := e.LazyNext(""); err == nil && st.Plan != "" {
+		if mv, err := e.Mandate(st.Plan); err == nil {
+			l.Mandate, l.Reason = mv.Status, mv.Reason
+		}
+	}
+	return l
 }
 
 // profilePresets are the settings each profile gives its own value, so that the page can apply them when the
@@ -302,6 +337,7 @@ func (b *uiBackend) State() (any, error) {
 		if options, err = e.AdapterOptions(); err != nil {
 			return nil, err
 		}
+		st.Lazy = lazyCockpit(e)
 	} else {
 		root, gerr := gitx.TopLevel(b.env.Cwd)
 		if gerr != nil || root == "" {

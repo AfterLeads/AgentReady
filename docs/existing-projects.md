@@ -92,6 +92,28 @@ agentready adopt check                                                      # re
   the documents use identifiers of a different shape, such as `REQ_12`; the check reuses it.
 - The adopted items are drafts. They go through the usual planning: lint, specification, features and approval.
 
+### Plans from Spec Kit and OpenSpec
+
+A plan written with GitHub Spec Kit or OpenSpec is read as its own lists, so it can move to AgentReady without
+rewriting it as tables:
+
+```sh
+agentready adopt import specs/003-sign-in/spec.md specs/004-billing/spec.md
+agentready adopt import openspec/specs/billing/spec.md openspec/changes/add-export/specs/billing/spec.md
+```
+
+- Spec Kit (`spec.md`): each user story becomes a requirement with its priority (P1 is must, P2 should, P3 could)
+  and its acceptance scenarios as criteria; each `FR-` and `SC-` item becomes a requirement, must when it says MUST.
+  Every feature numbers its `FR-001` anew, so identifiers carry the feature's number: `SK003-FR-001`,
+  `SK003-US-1`, `SK003-US-1-AC-2`. Each `[NEEDS CLARIFICATION: …]` is listed as an open question; under profile lazy
+  ask it with `agentready interview ask`, because the run will not guess.
+- OpenSpec (`spec.md` under `openspec/specs/<capability>/` or a change's `specs/`): each `### Requirement:` becomes a
+  requirement, must when it says SHALL or MUST, and each `#### Scenario:` under it a criterion with its WHEN and
+  THEN steps; identifiers are `OS-<CAPABILITY>-<n>`. Requirements under `## REMOVED Requirements` are left out and
+  listed.
+- Tasks lists (`tasks.md`) are not imported: in AgentReady the agent writes tasks against the plan's features, each
+  with its scope.
+
 ## Choices made where the design left room
 
 - The signature catalog lives in `internal/detect/signatures/` and is embedded in the binary, so detection needs no

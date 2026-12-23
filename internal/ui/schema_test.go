@@ -91,6 +91,9 @@ func TestSchemaChoicesAreValid(t *testing.T) {
 				if x.Key == "approval.channels" && c.Value == "auto" {
 					cfg.Profile = "sandbox"
 				}
+				if x.Key == "approval.channels" && c.Value == "mandate" {
+					cfg.Profile = "lazy"
+				}
 				if x.Key == "git.commit.style" && c.Value == "regex" {
 					cfg.Git.Commit.Regex = "^.+$"
 				}

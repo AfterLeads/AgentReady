@@ -142,7 +142,8 @@ func TestAR_AC_10011_EachProfileYieldsItsDocumentedEffectivePolicy(t *testing.T)
 	}
 	want := `guarded: granularity=feature channels=tty phase_gate=human push=auto scope=warn network=ask triggers=approval,environment,escalation,integrity,request,stop
 phase-gated: granularity=phase channels=tty phase_gate=human push=auto scope=warn network=ask triggers=approval,environment,escalation,integrity,request,stop
-sandbox: granularity=feature channels=auto phase_gate=auto push=never scope=warn network=allow triggers=approval,environment,escalation,integrity,request,stop`
+sandbox: granularity=feature channels=auto phase_gate=auto push=never scope=warn network=allow triggers=approval,environment,escalation,integrity,request,stop
+lazy: granularity=phase channels=mandate,tty phase_gate=human push=auto scope=block network=ask triggers=approval,environment,escalation,integrity,request,stop`
 	if strings.Join(got, "\n") != want {
 		t.Fatalf("effective policies:\n%s\nwant:\n%s", strings.Join(got, "\n"), want)
 	}

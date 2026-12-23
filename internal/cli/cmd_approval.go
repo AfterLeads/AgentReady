@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/afterleads/agentready/internal/approval"
 	"github.com/afterleads/agentready/internal/engine"
 )
 
@@ -195,10 +196,18 @@ func runDecide(c *Ctx, approve bool) (any, error) {
 }
 
 func headline(v *engine.ApprovalView) string {
-	if v.Kind == "plan-revision" {
+	switch v.Kind {
+	case approval.KindPlanRevision:
 		return "plan " + v.Subject.Plan + " revision " + strconv.Itoa(v.Subject.PlanRevision)
+	case approval.KindPhaseGate:
+		return "close phase " + v.Subject.Phase + ": " + v.Subject.Branch + " → " + v.Subject.Target
+	case approval.KindMerge:
+		return "merge " + v.Subject.Feature + " → " + v.Subject.Target
 	}
-	return "merge " + v.Subject.Feature + " → " + v.Subject.Target
+	if v.Summary.Title != "" { // a request, a policy, an escalation: the card's own title says what it is
+		return v.Kind + ": " + v.Summary.Title
+	}
+	return v.Kind
 }
 
 func runResolve(c *Ctx) (any, error) {

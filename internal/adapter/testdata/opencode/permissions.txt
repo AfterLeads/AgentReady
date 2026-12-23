@@ -123,6 +123,12 @@ shell agentready stop --clear * deny
 shell agentready stop * --clear * deny
 shell agentready hooks install --replace * deny
 shell agentready hooks install * --replace * deny
+shell agentready interview answer * deny
+shell agentready production waive * deny
+shell agentready mandate checkpoint * deny
+shell agentready lazy run * deny
+shell agentready lazy rescue --hint * deny
+shell agentready lazy rescue * --hint * deny
 shell sudo * deny
 shell su * deny
 shell doas * deny

@@ -9,6 +9,60 @@ The work for 1.1.0: guard rule packs, more adapters, repository and dependency c
 projects, everyday commands, messages in Arabic, signed merge evidence and GitHub rulesets.
 
 ### Added
+- Lazy mode tester: a fourth agent role, `agentready-tester`, writes acceptance tests from the specification and
+  seals them. It may write test files only: the guard refuses any other write, a commit or a review from it, and
+  OpenCode's permissions allow it to edit only test files. With one model family, `lazy next` gives the tester the
+  sealing step (the feature's own tests, then one hidden test per criterion), `tests seal --hidden` takes hidden
+  tests out of the working tree, and a failing hidden test becomes the implementer's step to fix the product
+  without seeing the test.
+- Lazy mode, first stage: `profile: lazy` sets phase approval with the new `mandate` approval channel, blocks
+  changes outside a task's scope and over budget, and asks for a plan completeness of 95. The `lazy` keys hold the
+  mandate (risk tiers approved without a person or listed for a checkpoint, how separate reviewers must be, reviewers
+  for wide changes, the planted fault score, approvals before a checkpoint, tripwires). They are validated, on the
+  settings page in English and Arabic, and part of the guarded policy under `profile: lazy`, so loosening them needs
+  a policy request. Under `profile: lazy` a plan approval also grants a mandate: the card says what it allows,
+  the person's approval at the terminal seals it into the approval record, `config.yaml` can narrow it but never
+  widen it, `agentready mandate show` shows whether it holds and `agentready mandate revoke` ends it. Before a
+  merge into the phase branch, the mandate decides from recorded evidence (the change's risk tier, acceptance
+  criteria with passing tests, how separate and how many the reviewers are, weakened tests, planted faults when
+  required): it approves, approves and lists the merge for the person, or asks the person through a feature
+  approval. `agentready mandate checkpoint` is the person's look at what it approved: accepted merges earn their
+  area trust (wider changes merge without a listing after 8 in a row, 12 with one model family), and a turned-down
+  merge drops its area a level. The mandate also approves housekeeping a person can undo (deleting a feature's own
+  files, or the branch of a merged feature), and repeated guard denials set the emergency stop. `agentready feature mutate` plants faults in a feature's new lines,
+  one at a time, on a fresh checkout and lists the lines its tests do not check; the mandate needs the share caught
+  to reach `lazy.mutation_min`. `agentready tests seal` lets a reviewer session seal acceptance tests the implementer
+  cannot change (a changed one stops the mandate), with a hidden share kept in the vault that `agentready tests
+  run-sealed` runs on a fresh checkout of the head. Under `profile: lazy` a plan is proposed only after its interview
+  is done (`agentready interview status`, `settle`, `round`): every area of the product and of each feature settled,
+  with no cap on questions, and every assumption listed on the plan's approval card. `agentready production bar` lists what a real product of
+  the project's kind needs (picked from its types and six answers recorded with `production answers`); each item is
+  met by evidence or waived by a person at their terminal, and under `profile: lazy` the plan's last phase cannot
+  close while one is open. `agentready lazy next` names the one next step of a Lazy mode run and who takes it: the
+  agent, a fresh reviewer session or the person; `agentready lazy run --tool claude-code|opencode|codex` runs those
+  steps in fresh sessions of the tool, with its fixed headless command, until one needs the person. See [docs/lazy.md](docs/lazy.md).
+- Lazy mode second opinion: when a change needs more independent reviewers than passed it (`lazy.reviewers_t2`),
+  `review request` accepts another round at the same head and `lazy next` asks for it, instead of sending the merge
+  to the person.
+- Lazy mode rescue: after three runs of one step that changed nothing, across driver runs, the step goes to the
+  person; `agentready lazy rescue` shows the diagnosis (the last exit, the end of the tool's output, what is still
+  missing) and `--hint`, in the person's terminal, gives the agent fresh tries with the hint in its prompt.
+- Lazy mode questions: `agentready interview ask --topic <area>` records a question for the person, from the question
+  hunt or from an agent during the build instead of guessing; the run waits and `interview answer`, in the person's
+  terminal, settles it. Only a reviewer session or a person records a round of the hunt.
+- Lazy mode access matrix: `agentready production matrix` crosses roles (logged out and another customer's user
+  included) with resources and actions, `production cell` gives each cell its outcome and test; under profile lazy
+  the access and tenant items of the production bar are met only by a complete matrix whose tests appear in the code.
+- `adopt import` reads plans written with GitHub Spec Kit (user stories with their acceptance scenarios, FR- and
+  SC- items, identifiers carrying the feature's number) and OpenSpec (requirements and scenarios, removed ones left
+  out), and lists each open question the source marked. See [docs/existing-projects.md](docs/existing-projects.md).
+- Lazy mode run fixes found by a scripted trial of a whole run: a phase condition that needs a change to the
+  settings is now the person's step (`agentready ui`), and the phase profile step names the switch to the phase
+  branch before `verify --profile phase`.
+- Lazy mode checkpoint report and inbox: `agentready lazy report` (also `--markdown`) shows every merge approved
+  without you since your last look, the ones to look at first on top, with the evidence and how to try each;
+  `agentready lazy inbox` lists what waits on you, what blocks the run first; the overview of `agentready ui` shows
+  both as the Lazy mode cockpit.
 - The settings page: `agentready ui` opens every setting of `config.yaml` in the browser, each with a plain
   explanation in English and Arabic, its default and a mark when it protects the project. Proposed checks are
   confirmed with a button instead of deleting `confirm: true`, checks are added and removed, profiles fill in their

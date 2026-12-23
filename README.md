@@ -63,6 +63,7 @@ again is safe: it finishes an interrupted setup, and says "No changes" when ever
 |---|---|
 | [docs/getting-started.md](docs/getting-started.md) | Your first project, step by step: from an empty folder to an approved feature |
 | [docs/settings-page.md](docs/settings-page.md) | The settings page (`agentready ui`): every setting in your browser, in English and Arabic, with checks, saves you can undo and a code for changes that loosen protection |
+| [docs/lazy.md](docs/lazy.md) | Lazy mode (`profile: lazy`): far fewer approvals on a large plan, with the engine approving routine steps under a mandate by risk tier |
 | [docs/planning.md](docs/planning.md) | Writing requirements, specifications and plans; what makes work ready |
 | [docs/existing-projects.md](docs/existing-projects.md) | Existing projects: `detect` and its signature catalog, the history analysis, the inventory and rebuild reasons, adopting an existing plan |
 | [docs/specification.md](docs/specification.md) | Specification quality: the completeness score, requirement syntax (RFC 2119 or EARS), the glossary, consistency and contradiction candidates |
@@ -77,7 +78,7 @@ again is safe: it finishes an interrupted setup, and says "No changes" when ever
 | [docs/phases.md](docs/phases.md) | Closing a phase: the Definition of Done from evidence, exit criteria, the human gate, the phase tag, release tags and release gates |
 | [docs/vault.md](docs/vault.md) | The vault's history and tagged states, `report progress`, backup and transfer with `vault export\|import`, `doctor --fix`, `uninstall` |
 | [docs/memory.md](docs/memory.md) | The universal memory: files, the entry format, provenance and confidence, `memory add\|list\|lint\|stats\|seed`, the inbox and superseding, `memory search` and `context` |
-| [docs/kit.md](docs/kit.md) | The five skills and three agent roles, `kit lint` and `kit export`, changing a skill |
+| [docs/kit.md](docs/kit.md) | The five skills and four agent roles, `kit lint` and `kit export`, changing a skill |
 | [docs/dependencies.md](docs/dependencies.md) | Checking the locked packages: look-alike names, and known vulnerabilities and malicious packages from a local copy of OSV |
 | [docs/import.md](docs/import.md) | Bringing a RepoWill project's rules over to config.yaml |
 | [docs/checks.md](docs/checks.md) | The built-in repository checks: forbidden and large files, conflict markers, portable names, text hygiene, GitHub Actions security, documentation that must change with the code, the OpenSSF Baseline report |
@@ -128,7 +129,7 @@ change.
 | Memory consolidation: `memory note\|candidates\|promote\|discard\|supersede`, richer session digests | ✅ |
 | Memory search and `context --orient\|--task\|--feature\|--role` within the budget | ✅ |
 | Secrets: `secrets scan` of the vault or the project, refused memory writes and vault commits | ✅ |
-| Skills and roles: five skills, three agent roles, `kit lint\|export`, the skill index | ✅ |
+| Skills and roles: five skills, four agent roles, `kit lint\|export`, the skill index | ✅ |
 | Agent roles per tool and the model-diversity policy | ✅ |
 | Guard: the rule table, the command analyzer for POSIX shell, PowerShell and cmd, the path guard and the role matrix | ✅ |
 | Agent adapters: the hook protocol (`hook agent`), `adapter install\|status\|update\|remove`, the generic adapter | ✅ |

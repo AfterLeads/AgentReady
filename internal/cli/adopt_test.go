@@ -102,3 +102,42 @@ func TestAR_AC_02131_AdoptImportsTablesWithAliasesAndChecksLoss(t *testing.T) {
 		t.Fatalf("the check reads the adopted sources by default: %v", src)
 	}
 }
+
+// TestAdoptReadsSpecKitAndOpenSpec: plans written with Spec Kit and OpenSpec are read as their lists, with
+// identifiers that keep features and capabilities apart, the open questions listed and removed requirements left out.
+func TestAdoptReadsSpecKitAndOpenSpec(t *testing.T) {
+	p := newProject(t, false)
+	testkit.WriteFile(t, p.dir, "specs/003-sign-in/spec.md", "# Feature Specification: Sign in\n\n## User Scenarios & Testing\n\n"+
+		"### User Story 1 - Sign in with email (Priority: P1)\n\nA returning user signs in.\n\n**Acceptance Scenarios**:\n\n"+
+		"1. **Given** a registered user, **When** they enter the right password, **Then** they see their dashboard\n\n"+
+		"## Requirements\n\n### Functional Requirements\n\n- **FR-001**: System MUST lock an account after five wrong passwords\n"+
+		"- **FR-002**: System MUST keep sessions for [NEEDS CLARIFICATION: session length not specified]\n")
+	testkit.WriteFile(t, p.dir, "openspec/specs/billing/spec.md", "# billing\n\n### Requirement: Invoice export\nThe system SHALL export invoices as PDF.\n\n"+
+		"#### Scenario: Export one invoice\n- **WHEN** the user clicks Export\n- **THEN** a PDF downloads\n\n"+
+		"## REMOVED Requirements\n\n### Requirement: Fax invoices\nNobody faxes.\n")
+	res := p.r.Run("adopt", "import", "specs/003-sign-in/spec.md", "openspec/specs/billing/spec.md", "--json")
+	if res.Code != 0 {
+		t.Fatalf("adopt import: %d %s", res.Code, res.Stdout)
+	}
+	d := data(t, res)
+	var sources []string
+	for _, x := range d["created"].([]any) {
+		sources = append(sources, x.(map[string]any)["source"].(string))
+	}
+	if got := strings.Join(sources, " "); got != "SK003-US-1 SK003-US-1-AC-1 SK003-FR-001 SK003-FR-002 OS-BILLING-1 OS-BILLING-1-S-1" {
+		t.Fatalf("created: %s", got)
+	}
+	if toJSON(d["formats"]) != `{"openspec/specs/billing/spec.md":"openspec","specs/003-sign-in/spec.md":"spec-kit"}` {
+		t.Fatalf("formats: %v", d["formats"])
+	}
+	if q := toJSON(d["clarifications"]); !strings.Contains(q, "session length not specified") || !strings.Contains(toJSON(d["removed"]), "Fax invoices") {
+		t.Fatalf("questions %s, removed %v", q, d["removed"])
+	}
+	out := p.r.Must(t, "adopt", "import", "specs/003-sign-in/spec.md", "openspec/specs/billing/spec.md").Stdout
+	if !strings.Contains(out, "Imported 0 requirements") || !strings.Contains(out, "read as spec-kit") || !strings.Contains(out, "open question: specs/003-sign-in/spec.md: session length") {
+		t.Fatalf("a second import:\n%s", out)
+	}
+	if chk := p.r.Must(t, "adopt", "check").Stdout; !strings.Contains(chk, "0 unmapped") {
+		t.Fatalf("the loss check:\n%s", chk)
+	}
+}

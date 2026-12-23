@@ -3,6 +3,8 @@ package adapter
 import (
 	"sort"
 	"strings"
+
+	"github.com/afterleads/agentready/internal/lazy"
 )
 
 // Tools an adapter renders agent roles for. "generic" is the canonical, tool-neutral file.
@@ -19,11 +21,25 @@ var RoleTools = []string{ToolGeneric, ToolClaude, ToolOpenCode, ToolCursor, Tool
 
 // RoleOptions are the project settings that change a rendered role.
 type RoleOptions struct {
-	ReviewModel string // review.model: the reviewer's model override; empty means the tool's default
+	ReviewModel string   // review.model: the reviewer's model override; empty means the tool's default
+	TestGlobs   []string // the test files the tester may write: tests.globs, or the built-in test patterns
 }
 
 // ReadOnly reports whether a role may not change files (the reviewer and the explorer).
-func (r *Role) ReadOnly() bool { return r.Name != "agentready-implementer" }
+func (r *Role) ReadOnly() bool { return r.Name != "agentready-implementer" && !r.TestsOnly() }
+
+// TestsOnly reports whether a role may write test files and nothing else (the tester).
+func (r *Role) TestsOnly() bool { return r.Name == "agentready-tester" }
+
+// Limited reports whether a role runs under an allowlist: the read-only roles and the tester.
+func (r *Role) Limited() bool { return r.ReadOnly() || r.TestsOnly() }
+
+func (o RoleOptions) testGlobs() []string {
+	if len(o.TestGlobs) > 0 {
+		return o.TestGlobs
+	}
+	return lazy.Rules{}.TestPatterns()
+}
 
 // readCommands are the shell commands every read-only role may run.
 var readCommands = []string{"git log*", "git diff*", "git show*", "git status*", "git ls-files*", "git blame*",
@@ -33,7 +49,14 @@ var readCommands = []string{"git log*", "git diff*", "git show*", "git status*",
 // A plan review runs the plan checks itself; they only read the plan (trace also refreshes its generated view).
 var reviewerCommands = []string{"agentready session *", "agentready review *", "agentready verify*", "agentready run *",
 	"agentready finding list*", "agentready lint*", "agentready trace*", "agentready plan check*", "agentready plan show*",
-	"agentready plan diff*", "agentready spec check*", "agentready spec score*"}
+	"agentready plan diff*", "agentready spec check*", "agentready spec score*",
+	// Lazy mode: the question hunt, sealed acceptance tests, and reading the verdict and the bar.
+	"agentready interview status*", "agentready interview ask *", "agentready interview round*", "agentready tests seal *",
+	"agentready feature status*", "agentready production bar*", "agentready lazy next*", "agentready mandate show*"}
+
+// testerCommands are the further commands the tester runs: sealing its tests and running the hidden ones.
+var testerCommands = []string{"agentready session *", "agentready tests seal *", "agentready tests run-sealed *",
+	"agentready feature status*", "agentready plan show*", "agentready lazy next*", "agentready mandate show*"}
 
 // oneCommand tells a read-only role how its allowlist matches: one command per call.
 const oneCommand = "Run each command on its own: a command joined with a pipe, `&&`, `;` or a redirection is refused.\n"
@@ -41,8 +64,11 @@ const oneCommand = "Run each command on its own: a command joined with a pipe, `
 // shellAllow returns the shell commands a read-only role may run, sorted.
 func shellAllow(r *Role) []string {
 	out := append([]string{}, readCommands...)
-	if r.Name == "agentready-reviewer" {
+	switch r.Name {
+	case "agentready-reviewer":
 		out = append(out, reviewerCommands...)
+	case "agentready-tester":
+		out = append(out, testerCommands...)
 	}
 	sort.Strings(out)
 	return out
@@ -99,9 +125,13 @@ func RenderRole(r *Role, tool string, o RoleOptions) ([]byte, bool) {
 		line("---")
 		line("name: ", r.Name)
 		line("description: ", desc)
-		if r.ReadOnly() {
+		switch {
+		case r.ReadOnly():
 			line("tools: Read, Grep, Glob, Bash")
 			line("disallowedTools: Edit, Write, NotebookEdit")
+		case r.TestsOnly(): // the guard's hooks refuse a write to any file that is not a test
+			line("tools: Read, Grep, Glob, Bash, Write, Edit")
+			line("disallowedTools: NotebookEdit")
 		}
 		if r.Skill != "none" && r.Skill != "" {
 			line("skills:")
@@ -114,7 +144,7 @@ func RenderRole(r *Role, tool string, o RoleOptions) ([]byte, bool) {
 	case ToolOpenCode:
 		line("---")
 		line("description: ", desc)
-		if r.ReadOnly() {
+		if r.Limited() {
 			line("mode: subagent")
 		} else {
 			line("mode: all")
@@ -122,7 +152,7 @@ func RenderRole(r *Role, tool string, o RoleOptions) ([]byte, bool) {
 		if model != "" {
 			line("model: ", yamlString(model))
 		}
-		if r.ReadOnly() {
+		if r.Limited() {
 			line("permissions:")
 			rule := func(action, resource, effect string) {
 				line("  - action: ", action)
@@ -130,6 +160,14 @@ func RenderRole(r *Role, tool string, o RoleOptions) ([]byte, bool) {
 				line("    effect: ", effect)
 			}
 			rule("edit", "*", "deny")
+			if r.TestsOnly() { // the last matching rule wins: test files only
+				for _, g := range o.testGlobs() {
+					rule("edit", g, "allow")
+					if s := strings.TrimPrefix(g, "**/"); s != g {
+						rule("edit", s, "allow")
+					}
+				}
+			}
 			rule("shell", "*", "deny")
 			for _, c := range shellAllow(r) {
 				rule("shell", c, "allow")
@@ -161,7 +199,10 @@ func RenderRole(r *Role, tool string, o RoleOptions) ([]byte, bool) {
 		return nil, false
 	}
 	b.WriteString(strings.TrimLeft(r.Body, "\n"))
-	if r.ReadOnly() && tool != ToolGeneric {
+	if r.TestsOnly() && tool != ToolGeneric {
+		b.WriteString("\nYou may create and edit test files only: " + strings.Join(quoteAll(o.testGlobs()), ", ") + ".\n")
+	}
+	if r.Limited() && tool != ToolGeneric {
 		b.WriteString("\nShell commands you may run: " + strings.Join(quoteAll(shellAllow(r)), ", ") + ".\n")
 		b.WriteString(oneCommand)
 	}
@@ -177,8 +218,13 @@ func codexRole(r *Role, model string) []byte {
 		in.WriteString("Before anything else, read the skill `" + r.Skill + "` and follow it.\n\n")
 	}
 	in.WriteString(strings.TrimLeft(r.Body, "\n"))
+	if r.TestsOnly() {
+		in.WriteString("\nYou may create and edit test files only: " + strings.Join(quoteAll(lazy.Rules{}.TestPatterns()), ", ") + "; never any other file.\n")
+	}
 	if r.ReadOnly() {
 		in.WriteString("\nYou are read-only: never create, edit or delete a file.\n")
+	}
+	if r.Limited() {
 		in.WriteString("Shell commands you may run: " + strings.Join(quoteAll(shellAllow(r)), ", ") + ".\n")
 		in.WriteString(oneCommand)
 	}

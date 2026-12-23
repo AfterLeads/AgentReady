@@ -12,6 +12,9 @@ model: provider/model-x
 **May:** read every file; search; run `agentready review …`, `agentready verify`, `agentready run` and read-only git
 commands (`git log`, `git diff`, `git show`).
 
+Under profile lazy it is also the fresh look the engine relies on: the question hunt (`agentready interview
+status`, `interview ask`, `interview round`) and sealing acceptance tests (`agentready tests seal`).
+
 **May not:** edit, create or delete files; commit; approve; review work of its own session.
 
 **Follows:** the skill `agentready-review`.

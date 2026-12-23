@@ -548,13 +548,29 @@ func (e *Engine) forbiddenAdditions(t *items.Task, l *Linked) ([]string, error) 
 		}
 	}
 	var out []string
+	// A line a commit added and a later commit took out again is no longer in the work: only what stands at the head
+	// counts.
+	atHead := map[string]map[string]bool{}
+	standing := func(path, text string) bool {
+		m, ok := atHead[path]
+		if !ok {
+			m = map[string]bool{}
+			if body, err := e.Work.Run("show", "HEAD:"+path); err == nil {
+				for _, l := range strings.Split(body, "\n") {
+					m[strings.TrimRight(l, "\r")] = true
+				}
+			}
+			atHead[path] = m
+		}
+		return m[strings.TrimRight(text, "\r")]
+	}
 	for _, c := range l.Commits {
 		lines, err := e.Work.AddedLines(c.Oid)
 		if err != nil {
 			return nil, err
 		}
 		for _, ln := range lines {
-			if core.GlobAny(exceptions, ln.Path) {
+			if core.GlobAny(exceptions, ln.Path) || !standing(ln.Path, ln.Text) {
 				continue
 			}
 			where := ln.Path + ":" + strconv.Itoa(ln.Line)

@@ -102,13 +102,15 @@ func Schema() []Section {
 		{ID: "approvals", Title: T{"Profile and approvals", "الوضع والموافقات"},
 			Intro: T{"How strict AgentReady is, and how a person approves the work.", "مدى صرامة AgentReady، وكيف يوافق شخص على العمل."},
 			Fields: []Field{
-				f("profile", KindChoice, "Profile", "الوضع", "مجموعة إعدادات جاهزة: guarded للعمل العادي المحمي، وphase-gated للموافقة مرة لكل مرحلة، وsandbox للتجربة دون موافقات بشرية").
+				f("profile", KindChoice, "Profile", "الوضع", "مجموعة إعدادات جاهزة: guarded للعمل العادي المحمي، وphase-gated للموافقة مرة لكل مرحلة، وsandbox للتجربة دون موافقات بشرية، وlazy لموافقات أقل بكثير ضمن تفويض محكوم بدرجة الخطر").
 					choices(lc("guarded", "guarded: protected everyday work", "guarded: عمل يومي محمي"),
 						lc("phase-gated", "phase-gated: one approval per phase", "phase-gated: موافقة واحدة لكل مرحلة"),
-						lc("sandbox", "sandbox: experiments, no human approval", "sandbox: تجارب دون موافقة بشرية")).guards(),
-				f("approval.channels", KindMulti, "Where a person may approve", "أين يوافق الشخص", "الطرق التي يوافق بها شخص: tty في الطرفية، وprompt-hook داخل أداة الوكيل، وgithub-pr بدمج طلب السحب، وauto في وضع sandbox فقط").
+						lc("sandbox", "sandbox: experiments, no human approval", "sandbox: تجارب دون موافقة بشرية"),
+						lc("lazy", "lazy: far fewer approvals, within a mandate by risk", "lazy: موافقات أقل بكثير ضمن تفويض حسب الخطر")).guards(),
+				f("approval.channels", KindMulti, "Where a person may approve", "أين يوافق الشخص", "الطرق التي يوافق بها شخص: tty في الطرفية، وprompt-hook داخل أداة الوكيل، وgithub-pr بدمج طلب السحب، وauto في وضع sandbox فقط، وmandate في وضع lazy فقط حيث يوافق المحرك ضمن التفويض").
 					choices(lc("tty", "tty: in the terminal", "tty: في الطرفية"), lc("prompt-hook", "prompt-hook: inside the agent tool", "prompt-hook: داخل أداة الوكيل"),
-						lc("github-pr", "github-pr: by merging a pull request", "github-pr: بدمج طلب سحب"), lc("auto", "auto: automatic (sandbox only)", "auto: تلقائي (sandbox فقط)")).guards(),
+						lc("github-pr", "github-pr: by merging a pull request", "github-pr: بدمج طلب سحب"), lc("auto", "auto: automatic (sandbox only)", "auto: تلقائي (sandbox فقط)"),
+						lc("mandate", "mandate: within the mandate (lazy only)", "mandate: ضمن التفويض (lazy فقط)")).guards(),
 				f("approval.granularity", KindChoice, "One approval covers", "الموافقة الواحدة تشمل", "هل تغطي الموافقة الواحدة ميزة واحدة، أم مرحلة كاملة على فرع دمج").
 					choices(lc("feature", "one feature", "ميزة واحدة"), lc("phase", "a whole phase", "مرحلة كاملة")).guards(),
 				f("approval.expiry_hours", KindInt, "Hours a request stays open", "ساعات صلاحية الطلب", "عدد الساعات التي يبقى فيها طلب الموافقة صالحًا").min(1).guards(),
@@ -117,6 +119,25 @@ func Schema() []Section {
 					choices(lc("human", "needs a person", "يحتاج إلى شخص"), lc("auto", "automatic", "تلقائي")).guards(),
 				f("triggers", KindMulti, "When to call a person", "متى يُستدعى شخص", "الأحداث التي توقف الوكيل وتطلب تدخل شخص").
 					choices(ch("approval", "request", "escalation", "integrity", "stop", "environment")...).guards(),
+			}},
+		{ID: "lazy", Title: T{"Lazy mode", "الوضع الكسول"},
+			Intro: T{"What the engine may approve for you once you approved the plan, with profile lazy. Each change gets a risk tier from T0 (safe) to T3 (needs you).",
+				"ما يحق للمحرك الموافقة عليه نيابة عنك بعد موافقتك على الخطة، في وضع lazy. يأخذ كل تغيير درجة خطر من T0 (آمن) إلى T3 (يحتاج إليك)."},
+			Fields: []Field{
+				f("lazy.auto_tier", KindChoice, "Approved without a listing", "يُوافق عليه دون إدراج", "أعلى درجة خطر يوافق عليها المحرك دون أن يدرجها لك").
+					choices(lc("T0", "T0: only the safest changes", "T0: أكثر التغييرات أمانًا فقط"), lc("T1", "T1: ordinary changes", "T1: التغييرات العادية"),
+						lc("T2", "T2: also wider changes", "T2: والتغييرات الأوسع أيضًا")).guards(),
+				f("lazy.checkpoint_tier", KindChoice, "Approved and listed for a look", "يُوافق عليه ويُدرج لنظرة", "أعلى درجة خطر يوافق عليها المحرك ويدرجها في نقطة المراجعة التالية؛ وما فوقها تقرره أنت").
+					choices(lc("T1", "T1: ordinary changes", "T1: التغييرات العادية"), lc("T2", "T2: also wider changes", "T2: والتغييرات الأوسع أيضًا")).guards(),
+				f("lazy.independence", KindChoice, "How separate the reviewers are", "مدى استقلال المراجعين", "أقل فصل مقبول بين المراجع والمنفذ: عائلة نماذج أخرى، أو نموذج آخر من العائلة نفسها، أو النموذج نفسه في جلسات جديدة، أو تلقائي مع ضمانات إضافية").
+					choices(lc("auto", "auto: what is set up, with extra safeguards", "تلقائي: ما هو مُعدّ، مع ضمانات إضافية"),
+						lc("family", "family: another model family", "family: عائلة نماذج أخرى"), lc("model", "model: another model, same family", "model: نموذج آخر من العائلة نفسها"),
+						lc("session", "session: same model, fresh sessions", "session: النموذج نفسه في جلسات جديدة")).guards(),
+				f("lazy.reviewers_t2", KindInt, "Reviewers for a T2 change", "المراجعون لتغيير T2", "عدد جلسات المراجعة المستقلة التي يحتاجها تغيير من الدرجة T2").min(1).guards(),
+				f("lazy.mutation_min", KindInt, "Planted faults the tests must catch (%)", "الأخطاء المزروعة التي يجب أن تكشفها الاختبارات (%)", "نسبة الأخطاء المزروعة عمدًا التي يجب أن تكشفها الاختبارات، و0 يوقف هذا الفحص").min(0).max(100).guards(),
+				f("lazy.max_unseen_merges", KindInt, "Approvals before a checkpoint", "الموافقات قبل نقطة المراجعة", "عدد الموافقات ضمن التفويض التي يمكن أن تتراكم قبل أن ينتظر التشغيل نقطة مراجعة").min(1).guards(),
+				f("lazy.tripwires.denials_in_a_row", KindInt, "Denials in a row that stop the run", "الرفض المتتالي الذي يوقف التشغيل", "عدد مرات رفض الحارس المتتالية التي توقف التشغيل حتى يتدخل شخص").min(1).guards(),
+				f("lazy.tripwires.denials_total", KindInt, "Denials in one run that stop it", "مرات الرفض في تشغيل واحد التي توقفه", "إجمالي مرات رفض الحارس في تشغيل واحد التي توقفه حتى يتدخل شخص").min(1).guards(),
 			}},
 		{ID: "guard", Title: T{"Agent guard", "حارس الوكيل"},
 			Intro: T{"What the agent may run, and which files it may touch.", "ما يحق للوكيل تشغيله، والملفات التي يحق له لمسها."},

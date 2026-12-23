@@ -145,6 +145,15 @@ func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision 
 			Reason:      "the item is approved and no change request is open for plan " + it.Plan,
 			Alternative: "agentready pcr open --plan " + it.Plan + " --reason \"<why>\""}
 	}
+	if role == Tester {
+		if strings.HasPrefix(key, vault+"/") || !globFold(ctx.TestGlobs, key) {
+			d := roleDenial(role, "edit files other than tests")
+			d.Segment = p
+			d.Alternative = "write acceptance tests in test files only; report what the product needs"
+			return d
+		}
+		return allow
+	}
 	if role == Reviewer || role == Explorer {
 		d := roleDenial(role, "edit files")
 		d.Segment = p

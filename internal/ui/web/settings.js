@@ -39,7 +39,12 @@
       unsavedFirst: "Save or discard your changes first.", install: "Install", update: "Update", installed: "installed",
       options: "Options:", removeTool: "Remove", toolDone: "Done.", presetSet: "The profile also set {n} settings to its own values.",
       unknownErr: "Something went wrong. Reload the page and try again.", leave: "You have unsaved changes.",
-      conflictNote: "Reload the page to see the file as it is now.", gateKey: "check {id}", newGate: "new check"
+      conflictNote: "Reload the page to see the file as it is now.", gateKey: "check {id}", newGate: "new check",
+      lazyTitle: "Lazy mode", lazyIntro: "Lazy mode merges into each phase's branch for you within the mandate you approved, and asks you only when it should. Run the commands below in your terminal.",
+      mandate: "Mandate", mandateActive: "holds", mandateNone: "none yet", mandateRevoked: "revoked", mandateVoid: "no longer holds",
+      inboxTitle: "Waiting on you", inboxNone: "Nothing waits on you.", blocks: "the run waits for this",
+      mergedTitle: "Merged for you since your last look", mergedOf: "{n} of at most", lookFirst: "look at this first",
+      trustTitle: "Trust earned per area", why: "Why:"
     },
     ar: {
       title: "إعدادات AgentReady", file: "ملف الإعدادات:", overview: "نظرة عامة", discard: "تجاهل التغييرات",
@@ -78,7 +83,12 @@
       unsavedFirst: "احفظ تغييراتك أو تجاهلها أولًا.", install: "تثبيت", update: "تحديث", installed: "مثبّت",
       options: "خيارات:", removeTool: "إزالة", toolDone: "تم.", presetSet: "ضبط الوضع أيضًا {n} من الإعدادات على قيمه الخاصة.",
       unknownErr: "حدث خطأ. أعد تحميل الصفحة وحاول مرة أخرى.", leave: "لديك تغييرات غير محفوظة.",
-      conflictNote: "أعد تحميل الصفحة لترى الملف كما هو الآن.", gateKey: "الفحص {id}", newGate: "فحص جديد"
+      conflictNote: "أعد تحميل الصفحة لترى الملف كما هو الآن.", gateKey: "الفحص {id}", newGate: "فحص جديد",
+      lazyTitle: "الوضع الكسول", lazyIntro: "يدمج الوضع الكسول في فرع كل مرحلة نيابة عنك ضمن التفويض الذي وافقت عليه، ولا يسألك إلا حين يجب. شغّل الأوامر أدناه في الطرفية.",
+      mandate: "التفويض", mandateActive: "سارٍ", mandateNone: "لا يوجد بعد", mandateRevoked: "مسحوب", mandateVoid: "لم يعد ساريًا",
+      inboxTitle: "بانتظارك", inboxNone: "لا شيء بانتظارك.", blocks: "التشغيل ينتظر هذا",
+      mergedTitle: "ما دُمج نيابة عنك منذ آخر مراجعة", mergedOf: "{n} من أصل", lookFirst: "راجع هذا أولًا",
+      trustTitle: "الثقة المكتسبة في كل مجال", why: "السبب:"
     }
   };
   var storeKey = "agentready.lang";
@@ -494,6 +504,7 @@
         card.appendChild(el("div", { "class": "note" }, [el("p", {}, [el("b", { text: t("noTerminal") })]), el("p", { text: cn.why }), el("p", { text: cn["do"] })]));
       }
       main.appendChild(card);
+      if (state.lazy) { main.appendChild(lazyCard(state.lazy)); }
       var saves = el("ul", { "class": "list" });
       (state.saves || []).slice(0, 8).forEach(function (u) {
         saves.appendChild(el("li", {}, [el("span", { text: u.what + " · " }), el("time", { text: (u.at || "").replace("T", " ").slice(0, 16) }), " ",
@@ -508,6 +519,36 @@
       el("p", { "class": "intro", text: t("whereText") })]));
     main.appendChild(el("section", { "class": "card" }, [el("h2", { text: t("closeTitle") }), el("p", { "class": "intro", text: t("closeText") }),
       el("button", { type: "button", "class": "ghost", text: t("closeBtn"), onclick: closePage })]));
+  }
+  function lazyCard(lz) {
+    var word = { active: "mandateActive", revoked: "mandateRevoked", none: "mandateNone" }[lz.mandate] || "mandateVoid";
+    var card = el("section", { "class": "card" }, [el("h2", { text: t("lazyTitle") }), el("p", { "class": "intro", text: t("lazyIntro") }),
+      el("p", {}, [t("mandate") + ": ", el("b", { text: t(word) }), lz.reason && lz.mandate !== "active" ? " (" + lz.reason + ")" : ""])]);
+    card.appendChild(el("h3", { text: t("inboxTitle") }));
+    if (!(lz.inbox || []).length) { card.appendChild(el("p", { "class": "none", text: t("inboxNone") })); }
+    var inbox = el("ul", { "class": "list" });
+    (lz.inbox || []).forEach(function (it) {
+      inbox.appendChild(el("li", {}, [it.blocks ? el("span", { "class": "badge", text: t("blocks") }) : null, it.blocks ? " " : "", it.what, " ",
+        el("code", { text: it.command }), it.why ? el("div", { "class": "intro", text: t("why") + " " + it.why }) : null]));
+    });
+    if ((lz.inbox || []).length) { card.appendChild(inbox); }
+    if ((lz.merges || []).length) {
+      card.appendChild(el("h3", { text: t("mergedTitle") + " · " + t("mergedOf", lz.merges.length) + " " + lz.max_unseen_merges }));
+      var merged = el("ul", { "class": "list" });
+      lz.merges.forEach(function (m) {
+        merged.appendChild(el("li", {}, [el("code", { text: m.feature }), " " + (m.title || "") + " · " + m.tier + " ",
+          m.look_first ? el("span", { "class": "badge", text: t("lookFirst") }) : null]));
+      });
+      card.appendChild(merged);
+    }
+    var areas = Object.keys(lz.areas || {}).sort();
+    if (areas.length) {
+      card.appendChild(el("h3", { text: t("trustTitle") }));
+      card.appendChild(el("ul", { "class": "list" }, areas.map(function (a) {
+        return el("li", {}, [el("code", { text: a }), ": " + lz.areas[a].level + " (" + lz.areas[a].streak + ")"]);
+      })));
+    }
+    return card;
   }
   function sectionPage(main, s) {
     var card = el("section", { "class": "card" }, [el("h2", { text: tx(s.title) }), el("p", { "class": "intro", text: tx(s.intro) })]);

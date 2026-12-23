@@ -14,6 +14,7 @@ import (
 	"github.com/afterleads/agentready/internal/eventlog"
 	"github.com/afterleads/agentready/internal/gitx"
 	"github.com/afterleads/agentready/internal/items"
+	"github.com/afterleads/agentready/internal/lazy"
 	"github.com/afterleads/agentready/internal/plan"
 	"github.com/afterleads/agentready/internal/platform"
 	"github.com/afterleads/agentready/internal/request"
@@ -387,12 +388,16 @@ func (e *Engine) mergeRequest(s *items.Set, id string) (*approval.Record, error)
 		return nil, notFound(id, "feature", "run 'agentready plan show <plan>'")
 	}
 	pol := e.Policy()
-	if pol.Granularity == "phase" {
-		return nil, core.M("AR-E0922", "{granularity}", pol.Granularity)
-	}
 	st, err := e.FeatureStatus(f.ID)
 	if err != nil {
 		return nil, err
+	}
+	// Under Lazy mode a person approves the merge into the phase branch only when the mandate does not cover it.
+	if l := st.Lazy; pol.Granularity == "phase" && l != nil && (l.Decision == string(lazy.Auto) || l.Decision == string(lazy.Checkpoint)) {
+		return nil, core.M("AR-E0998", "{feature}", f.ID, "{mandate}", l.Mandate, "{tier}", l.Tier, "{decision}", l.Decision)
+	}
+	if pol.Granularity == "phase" && (st.Lazy == nil || st.Lazy.Decision == string(lazy.NotReady)) {
+		return nil, core.M("AR-E0922", "{granularity}", pol.Granularity)
 	}
 	var unmet []string
 	do := ""
@@ -545,6 +550,16 @@ func (e *Engine) planRequest(s *items.Set, id string) (*approval.Record, error) 
 			"a denial restores the content of revision "+strconv.Itoa(c.Base))
 	}
 	r.NoTest = "a plan revision is checked by its plan review; read the overview"
+	if e.mandateOn() {
+		r.Mandate = &approval.Mandate{Policy: config.PolicyOf(e.Cfg).Hash(), Lazy: e.Cfg.Lazy}
+		iv := e.interviewOf(s, p.ID)
+		r.Summary.Overview = append(r.Summary.Overview, "interview: "+core.Count(iv.Settled, "area")+" settled, "+
+			strconv.Itoa(iv.Answered)+" answered by you, "+core.Count(len(iv.Assumptions), "assumption")+" to check")
+		for _, a := range iv.Assumptions {
+			r.Summary.Overview = append(r.Summary.Overview, "assumed: "+a)
+		}
+		r.Summary.Overview = append(r.Summary.Overview, e.productionLines()[0]) // 'production bar' lists the items
+	}
 	return r, nil
 }
 
@@ -814,6 +829,9 @@ func (e *Engine) decidePlan(tx *Tx, s *items.Set, r *approval.Record) error {
 		from = ps.Status
 	}
 	data := map[string]any{"revision": sub.PlanRevision, "hash": sub.PlanHash, "approval": r.ID}
+	if r.Decision.Approved && r.Mandate != nil {
+		data["mandate"] = r.ID
+	}
 	if r.Decision.Approved {
 		m.Status = "approved"
 		if from == plan.StatusDraft || from == plan.StatusProposed {

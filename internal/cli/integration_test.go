@@ -63,6 +63,8 @@ func TestAR_AC_08092_AR_AC_09201_FeaturesMergeIntoTheIntegrationBranchAndOneAppr
 	if res := p.impl.Run("approval", "request", "--feature", p.feat, "--json"); res.Code == 0 || errCode(t, res) != "AR-E0922" {
 		t.Fatalf("a feature approval under phase granularity: %d %s", res.Code, errCode(t, res))
 	}
+	// The remote has main but not the integration branch, which was made here and never pushed: the merge still runs.
+	p.addRemote(t)
 	m := data(t, p.impl.Must(t, "merge", p.feat, "--json"))
 	if m["target"] != ib {
 		t.Fatalf("the feature merged into %v, want %s", m["target"], ib)

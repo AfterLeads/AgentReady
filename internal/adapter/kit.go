@@ -16,8 +16,8 @@ import (
 // SkillNames are the five canonical skills, in the order the root file and the index list them.
 var SkillNames = []string{"agentready-context", "agentready-plan", "agentready-start", "agentready-resume", "agentready-review"}
 
-// RoleNames are the three agent roles.
-var RoleNames = []string{"agentready-reviewer", "agentready-implementer", "agentready-explorer"}
+// RoleNames are the four agent roles.
+var RoleNames = []string{"agentready-reviewer", "agentready-implementer", "agentready-explorer", "agentready-tester"}
 
 // Limits of the skill format, from the Agent Skills format.
 const (
@@ -316,7 +316,13 @@ func Lint(fsys fs.FS, tree []Command) []Problem {
 		if r.Skill != "none" && !have[r.Skill] {
 			ps = append(ps, Problem{"KIT-ROLE", r.File, 1, "skill " + quote(r.Skill) + " does not exist"})
 		}
-		if r.Name != "agentready-implementer" && (strings.Contains(r.Tools, "edit") || strings.Contains(r.Tools, "all") || strings.Contains(r.Tools, "write")) {
+		switch {
+		case r.Name == "agentready-implementer":
+		case r.Name == "agentready-tester":
+			if strings.Contains(r.Tools, "edit") || strings.Contains(r.Tools, "all") || strings.Contains(strings.ReplaceAll(r.Tools, "write tests", ""), "write") {
+				ps = append(ps, Problem{"KIT-ROLE", r.File, 1, "the tester writes test files only"})
+			}
+		case strings.Contains(r.Tools, "edit") || strings.Contains(r.Tools, "all") || strings.Contains(r.Tools, "write"):
 			ps = append(ps, Problem{"KIT-ROLE", r.File, 1, "the reviewer and the explorer are read-only"})
 		}
 	}

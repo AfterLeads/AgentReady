@@ -70,7 +70,16 @@ Every line of `state/events/YYYY/MM/DD.jsonl` is one event:
 | Type | Meaning | Subject | Data |
 |---|---|---|---|
 | `integration.created` | a phase integration branch was created from the tip of the protected branch, for features of the phase to branch from and merge into (integration-branch mode) | phase, plan | branch, from, commit |
+| `interview.answered` | the person answered a question at their terminal | plan | n, answer, channel |
+| `interview.asked` | a question for the person was asked outside the interview's areas: by the question hunt, or by an agent during the build instead of guessing | plan, feature (optional) | topic (the interview area), text, asked_by (session or person) |
+| `interview.round` | a full round of the interview's question hunt ended, with the number of new questions it found | plan | found |
+| `interview.settled` | an area of the Lazy mode interview was settled: the person answered, saw an assumption, or it does not apply | plan, feature (for a feature's area) | area, by (answer, assumption, n/a), note |
 | `item.created` | an item was scaffolded by `new` or added to a register; its identifier is permanent | item | kind, file |
+| `lazy.decided` | Lazy mode approved a feature's merge into its phase's integration branch under the plan's mandate | feature, approval (the plan approval holding the mandate) | tier, decision (auto or checkpoint), reasons, why, head, target |
+| `lazy.mutation` | faults were planted in the lines a feature added, one at a time, and its feature profile ran on each | feature | head, planted, caught, missed (path:line from → to) |
+| `lazy.rescued` | a person gave a hint at their terminal for a Lazy mode step the agent could not get past | — | step (who, what and command), hint, channel |
+| `mandate.checkpoint` | a person looked at the merges Lazy mode approved since the last checkpoint, at their terminal | — | features, turned_down, note, areas (each area's earned trust: level, streak), channel |
+| `mandate.revoked` | the Lazy mode mandate of a plan was revoked; the plan's features ask a person again | plan, approval | reason |
 | `memory.added` | a memory entry was written with its provenance and confidence | memory | file, conf, src (the source kind) |
 | `memory.noted` | a quick note went to the memory inbox | note | tags |
 | `memory.superseded` | a memory entry was replaced and moved to the history with a link to its successor | memory | by, file |
@@ -82,9 +91,16 @@ Every line of `state/events/YYYY/MM/DD.jsonl` is one event:
 | `plan.elaborated` | the tasks of a feature-level phase were written and accepted automatically as a new baseline revision (adds tasks only) | plan, phase | revision, tasks |
 | `plan.proposed` | a plan revision was proposed with its manifest of item hashes | plan | revision, hash, reason, file, changed (count of differing files) |
 | `plan.stage.completed` | a planning stage ended (orient, understand, clarify, research, specify, decompose, propose, review, approval), so planning resumes at the next one | plan | stage, number, note |
-| `plan.status` | a plan moved in its lifecycle (approved, active, paused, completed, draft after a denial) | plan | status, revision, hash, from |
+| `plan.status` | a plan moved in its lifecycle (approved, active, paused, completed, draft after a denial) | plan | status, revision, hash, from, approval, mandate (the approval holding a Lazy mode mandate) |
+| `production.answers` | what the product handles, from the interview: it picks the items of the Lazy mode production bar | — | accounts, personal_data, payments, public, multi_tenant, uploads |
+| `production.cell` | one cell of the access matrix got its expected outcome and the test that tries it | — | cell (role:resource:action), expect (allow or deny), test, by |
+| `production.evidence` | evidence was recorded for an item of the production bar | — | item, note, by |
+| `production.matrix` | the access matrix of the production bar was set out: its roles (with logged-out), resources and actions; it starts with no cell decided | — | roles, resources, actions, by |
+| `production.waived` | a person decided at their terminal that an item of the production bar does not apply | — | item, reason, channel |
 | `register.updated` | a register entry changed: a question answered, an assumption validated, a risk updated | item | register, action, status |
 | `release.tagged` | an annotated release tag was created at the tip of a protected branch | — | tag, branch, commit |
+| `tests.sealed` | a reviewer session sealed acceptance tests of a feature: visible ones must stay unchanged at its head, hidden ones stay in the vault | feature | files, hidden, paths |
+| `tests.sealed.ran` | a feature's hidden sealed tests ran on a checkout of its head | feature | head, hidden, passed, failed |
 
 ## Merge
 
@@ -126,7 +142,7 @@ Every line of `state/events/YYYY/MM/DD.jsonl` is one event:
 |---|---|---|---|
 | `guard.decision` | the guard denied an agent's tool call or asked about it (allowed calls are not recorded) | session | tool, kind, decision, rule, category, segment, agent |
 | `stop.cleared` | a human cleared the emergency stop | — | channel |
-| `stop.set` | the emergency stop was set | — | reason |
+| `stop.set` | the emergency stop was set, by a person or by a Lazy mode tripwire | — | reason, by (lazy tripwire when Lazy mode set it) |
 
 ## Session
 

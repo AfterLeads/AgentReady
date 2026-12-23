@@ -12,6 +12,7 @@ const (
 	classHuman   = "human"   // the human channel: no agent
 	classWork    = "work"    // everything else: implementer only
 	classSession = "session" // session start/end, stop, help: every role
+	classSeal    = "seal"    // sealing acceptance tests: the reviewer and the tester
 )
 
 var readSubs = map[string]bool{"get": true, "validate": true, "explain": true, "score": true, "check": true, "list": true,
@@ -92,6 +93,49 @@ func engineClass(s Segment) string {
 		if sub == "answer" {
 			return classAny
 		}
+	// Lazy mode. The question hunt and sealed tests are the reviewer's fresh look; answers, waivers and the
+	// checkpoint are the person's.
+	case "interview":
+		switch sub {
+		case "ask":
+			return classFile
+		case "round":
+			return classReview
+		case "answer":
+			return classHuman
+		}
+	case "tests":
+		switch sub {
+		case "seal":
+			return classSeal
+		case "run-sealed":
+			return classCheck
+		}
+	case "mandate":
+		switch sub {
+		case "checkpoint":
+			return classHuman
+		case "revoke":
+			return classAny
+		}
+	case "production":
+		switch sub {
+		case "bar":
+			return classRead
+		case "waive":
+			return classHuman
+		}
+	case "lazy":
+		switch {
+		case sub == "rescue" && has("--hint"):
+			return classHuman
+		case sub == "next" || sub == "report" || sub == "inbox" || sub == "rescue":
+			return classRead
+		}
+	case "feature":
+		if sub == "mutate" {
+			return classCheck
+		}
 	case "adapter":
 		if sub == "remove" {
 			return classHuman
@@ -138,8 +182,9 @@ func engineRole(role string, s Segment) (Decision, bool) {
 	}
 	allowed := map[string][]string{
 		Implementer: {classRead, classAny, classCheck, classFile, classWork, classSession},
-		Reviewer:    {classRead, classAny, classCheck, classReview, classFile, classSession},
+		Reviewer:    {classRead, classAny, classCheck, classReview, classFile, classSession, classSeal},
 		Explorer:    {classRead, classSession},
+		Tester:      {classRead, classSession, classSeal, classCheck},
 	}[role]
 	if contains(allowed, class) {
 		return Decision{}, true
@@ -152,6 +197,8 @@ func engineRole(role string, s Segment) (Decision, bool) {
 		d.Alternative = "only the reviewer agent runs the review; start it as the reviewer role"
 	case classWork:
 		d.Alternative = "only the implementer changes the work; report what you found"
+	case classSeal:
+		d.Alternative = "a fresh reviewer or tester seals the acceptance tests"
 	}
 	return d, false
 }

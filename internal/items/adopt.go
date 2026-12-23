@@ -23,9 +23,14 @@ type SourceRow struct {
 
 // SourceDoc is what adoption read from one Markdown document.
 type SourceDoc struct {
-	File string      `json:"file"`
-	Rows []SourceRow `json:"rows"`
-	IDs  []SourceRef `json:"ids"` // every source identifier anywhere in the document, first occurrence
+	File   string      `json:"file"`
+	Format string      `json:"format,omitempty"` // tables, spec-kit or openspec
+	Rows   []SourceRow `json:"rows"`
+	// Clarifications are the questions the source left open ([NEEDS CLARIFICATION: …] in Spec Kit).
+	Clarifications []string `json:"clarifications,omitempty"`
+	// Removed are the requirements an OpenSpec change removes; adoption leaves them out.
+	Removed []string    `json:"removed,omitempty"`
+	IDs     []SourceRef `json:"ids"` // every source identifier anywhere in the document, first occurrence
 }
 
 // SourceRef is a source identifier and the line where it first appears.
@@ -51,7 +56,7 @@ func ParseSource(file string, data []byte, pattern *regexp.Regexp, own func(stri
 	if pattern == nil {
 		pattern = SourceIDPattern
 	}
-	doc := SourceDoc{File: file, Rows: []SourceRow{}, IDs: []SourceRef{}}
+	doc := SourceDoc{File: file, Format: FormatTables, Rows: []SourceRow{}, IDs: []SourceRef{}}
 	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
 	seen := map[string]bool{}
 	inFence := false

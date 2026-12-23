@@ -20,9 +20,10 @@ The left side of the page lists the sections; together they hold every key of th
 
 | Section | What it covers |
 |---|---|
-| Overview | Where the file is, whether the project is set up, checks found in the project, recent saves with Undo |
+| Overview | Where the file is, whether the project is set up, checks found in the project, recent saves with Undo, and under profile `lazy` the cockpit: whether the mandate holds, what waits on you, the merges approved since your last look and the trust each area earned |
 | Checks | The commands that prove the work is done (gates) and when each one runs (task, feature, merge, phase, stop, release) |
 | Approvals | What needs your approval and at which step |
+| Lazy mode | What the engine may approve for you under profile `lazy`: the risk tiers, how separate the reviewers are, and the counts that stop a run |
 | Agent guard | What an agent's commands may do: unknown commands, network use, protected paths, rule packs |
 | Limits | Budgets, scope and how strictly they are enforced |
 | Review | Independent review: lenses, rounds, model diversity |
@@ -32,7 +33,7 @@ The left side of the page lists the sections; together they hold every key of th
 | Agent tools | Install, update or remove the adapter of Claude Code, OpenCode, Cursor, Codex or the generic one |
 | Project | The project's name, its parts and the profile |
 
-Choosing a profile (sandbox, guarded, phase-gated) fills in the settings that profile changes; you can still change
+Choosing a profile (sandbox, lazy, guarded, phase-gated) fills in the settings that profile changes; you can still change
 each one after.
 
 ## Setting up your checks

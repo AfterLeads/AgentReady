@@ -1,6 +1,7 @@
 .cursor/agents/agentready-explorer.md (whole)
 .cursor/agents/agentready-implementer.md (whole)
 .cursor/agents/agentready-reviewer.md (whole)
+.cursor/agents/agentready-tester.md (whole)
 .cursor/commands/agentready-context.md (whole)
 .cursor/commands/agentready-plan.md (whole)
 .cursor/commands/agentready-resume.md (whole)

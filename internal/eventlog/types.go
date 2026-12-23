@@ -83,7 +83,23 @@ func init() {
 		"pcr.opened":           {Summary: "a plan change request was opened on the approved baseline", Subject: "pcr, plan", Data: "base_revision, reason, by, files (already differing when it was opened)"},
 		"pcr.proposed":         {Summary: "a change request proposed its revision with the diff, checks and impact", Subject: "pcr, plan", Data: "revision, hash, files, impact"},
 		"pcr.decided":          {Summary: "a change request ended: approved, rejected (base content restored) or cancelled", Subject: "pcr, plan", Data: "outcome, revision, approval, restored, retired (identifiers created under the request whose files the restore removed)"},
-		"plan.status":          {Summary: "a plan moved in its lifecycle (approved, active, paused, completed, draft after a denial)", Subject: "plan", Data: "status, revision, hash, from"},
+		"plan.status":          {Summary: "a plan moved in its lifecycle (approved, active, paused, completed, draft after a denial)", Subject: "plan", Data: "status, revision, hash, from, approval, mandate (the approval holding a Lazy mode mandate)"},
+		"lazy.decided":         {Summary: "Lazy mode approved a feature's merge into its phase's integration branch under the plan's mandate", Subject: "feature, approval (the plan approval holding the mandate)", Data: "tier, decision (auto or checkpoint), reasons, why, head, target"},
+		"lazy.mutation":        {Summary: "faults were planted in the lines a feature added, one at a time, and its feature profile ran on each", Subject: "feature", Data: "head, planted, caught, missed (path:line from → to)"},
+		"tests.sealed":         {Summary: "a reviewer session sealed acceptance tests of a feature: visible ones must stay unchanged at its head, hidden ones stay in the vault", Subject: "feature", Data: "files, hidden, paths"},
+		"tests.sealed.ran":     {Summary: "a feature's hidden sealed tests ran on a checkout of its head", Subject: "feature", Data: "head, hidden, passed, failed"},
+		"interview.settled":    {Summary: "an area of the Lazy mode interview was settled: the person answered, saw an assumption, or it does not apply", Subject: "plan, feature (for a feature's area)", Data: "area, by (answer, assumption, n/a), note"},
+		"interview.round":      {Summary: "a full round of the interview's question hunt ended, with the number of new questions it found", Subject: "plan", Data: "found"},
+		"production.answers":   {Summary: "what the product handles, from the interview: it picks the items of the Lazy mode production bar", Subject: "", Data: "accounts, personal_data, payments, public, multi_tenant, uploads"},
+		"production.evidence":  {Summary: "evidence was recorded for an item of the production bar", Subject: "", Data: "item, note, by"},
+		"interview.asked":      {Summary: "a question for the person was asked outside the interview's areas: by the question hunt, or by an agent during the build instead of guessing", Subject: "plan, feature (optional)", Data: "topic (the interview area), text, asked_by (session or person)"},
+		"interview.answered":   {Summary: "the person answered a question at their terminal", Subject: "plan", Data: "n, answer, channel"},
+		"lazy.rescued":         {Summary: "a person gave a hint at their terminal for a Lazy mode step the agent could not get past", Subject: "", Data: "step (who, what and command), hint, channel"},
+		"production.matrix":    {Summary: "the access matrix of the production bar was set out: its roles (with logged-out), resources and actions; it starts with no cell decided", Subject: "", Data: "roles, resources, actions, by"},
+		"production.cell":      {Summary: "one cell of the access matrix got its expected outcome and the test that tries it", Subject: "", Data: "cell (role:resource:action), expect (allow or deny), test, by"},
+		"production.waived":    {Summary: "a person decided at their terminal that an item of the production bar does not apply", Subject: "", Data: "item, reason, channel"},
+		"mandate.checkpoint":   {Summary: "a person looked at the merges Lazy mode approved since the last checkpoint, at their terminal", Subject: "", Data: "features, turned_down, note, areas (each area's earned trust: level, streak), channel"},
+		"mandate.revoked":      {Summary: "the Lazy mode mandate of a plan was revoked; the plan's features ask a person again", Subject: "plan, approval", Data: "reason"},
 		"phase.closed":         {Summary: "a phase passed its gate: every feature merged, the phase profile green at the head, every exit criterion with evidence", Subject: "phase, plan", Data: "tag, head, run, profile, approval, features, integration, merge_commit"},
 		"integration.created":  {Summary: "a phase integration branch was created from the tip of the protected branch, for features of the phase to branch from and merge into (integration-branch mode)", Subject: "phase, plan", Data: "branch, from, commit"},
 		"release.tagged":       {Summary: "an annotated release tag was created at the tip of a protected branch", Subject: "", Data: "tag, branch, commit"},
@@ -141,7 +157,7 @@ func init() {
 	})
 	Document("Safety", map[string]TypeDoc{
 		"guard.decision": {Summary: "the guard denied an agent's tool call or asked about it (allowed calls are not recorded)", Subject: "session", Data: "tool, kind, decision, rule, category, segment, agent"},
-		"stop.set":       {Summary: "the emergency stop was set", Data: "reason"},
+		"stop.set":       {Summary: "the emergency stop was set, by a person or by a Lazy mode tripwire", Data: "reason, by (lazy tripwire when Lazy mode set it)"},
 		"stop.cleared":   {Summary: "a human cleared the emergency stop", Data: "channel"},
 	})
 	Document("Recovery", map[string]TypeDoc{

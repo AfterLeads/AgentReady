@@ -41,6 +41,12 @@ Follow these steps in this order. The details of each are in `references/loop.md
 
 Stop at every human gate: an approval card, a question only the user can answer, an escalation. Relay it and wait.
 
+## Under profile lazy
+When `agentready status` shows profile `lazy`, take each step from `agentready lazy next` and do exactly that one
+step. A merge the mandate covers needs no approval request: `agentready merge <feature>` decides. When the step is the
+person's, or you are unsure of what they want, stop and say so; ask with `agentready interview ask --topic <area>
+"…"` instead of guessing. Never approve anything yourself.
+
 ## Rules
 The constitution, enforced by the engine:
 - C-01 Work only on tasks the engine reports ready; never on the protected branch.

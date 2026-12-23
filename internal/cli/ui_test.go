@@ -218,6 +218,9 @@ func TestUISavesSettingsAndAsksForACodeBeforeLooseningThem(t *testing.T) {
 	if st["exists"] != true || st["can_confirm"] != true || !strings.HasSuffix(filepath.ToSlash(st["config_path"].(string)), ".agentready/config.yaml") {
 		t.Fatalf("state: exists %v can_confirm %v path %v", st["exists"], st["can_confirm"], st["config_path"])
 	}
+	if st["lazy"] != nil {
+		t.Fatalf("the Lazy mode cockpit outside profile lazy: %v", st["lazy"])
+	}
 	if len(st["adapters"].([]any)) == 0 || len(st["presets"].(map[string]any)) == 0 {
 		t.Fatal("the state lacks the agent tools or the profile presets")
 	}

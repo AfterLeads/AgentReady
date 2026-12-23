@@ -41,6 +41,79 @@ type Snapshot struct {
 	Adapters      map[string]string      `json:"adapters"`            // tool → version
 	Items         map[string]string      `json:"items"`               // identifier → vault-relative file, for items AgentReady created
 	Policy        *Policy                `json:"policy"`              // the approved policy
+	// LazyUnseen lists the merges Lazy mode approved under a mandate since the person's last checkpoint, as
+	// "feature tier decision".
+	LazyUnseen []string `json:"lazy_unseen,omitempty"`
+	// LazyAreas is the trust Lazy mode earned per area of the plan (an epic): its level and the accepted merges in a row.
+	LazyAreas map[string]*LazyArea `json:"lazy_areas,omitempty"`
+	// Interview is what the Lazy mode interview settled for each plan.
+	Interview map[string]*Interview `json:"interview,omitempty"`
+	// Production is the production bar of Lazy mode: what the product handles, and the evidence for each item.
+	Production *Production `json:"production,omitempty"`
+	// LazyRescue is the person's hint for the step of a Lazy mode run that got stuck (lazy rescue --hint).
+	LazyRescue *LazyRescue `json:"lazy_rescue,omitempty"`
+}
+
+// Production is what the product handles (from the interview) and how each production bar item was met.
+type Production struct {
+	Answered bool                `json:"answered"`
+	Data     map[string]bool     `json:"data"`     // accounts, personal_data, payments, public, multi_tenant, uploads
+	Evidence map[string]*Settled `json:"evidence"` // item → the evidence note (By is the session or human)
+	Waived   map[string]*Settled `json:"waived"`   // item → why it does not apply, decided by a person
+	// Matrix is the access matrix: who may do what to which resource, one test per cell.
+	Matrix *AccessMatrix `json:"matrix,omitempty"`
+}
+
+// AccessMatrix lists the roles (and "logged-out"), the resources and the actions of the product. Each cell
+// role:resource:action carries whether it is allowed and the test that tries it.
+type AccessMatrix struct {
+	Roles     []string               `json:"roles"`
+	Resources []string               `json:"resources"`
+	Actions   []string               `json:"actions"`
+	Cells     map[string]*AccessCell `json:"cells"`
+}
+
+// AccessCell is one cell of the access matrix.
+type AccessCell struct {
+	Expect string `json:"expect"` // allow or deny
+	Test   string `json:"test"`   // the name of the test that tries it
+	By     string `json:"by"`
+}
+
+// Interview is the coverage map of one plan's interview: each area settled, and the new questions found per round.
+type Interview struct {
+	Project  map[string]*Settled            `json:"project,omitempty"`
+	Features map[string]map[string]*Settled `json:"features,omitempty"`
+	Rounds   []int                          `json:"rounds,omitempty"`
+	// Questions are the questions asked outside the areas: by the question hunt, or by an agent during the build
+	// instead of guessing. Each open one waits for the person.
+	Questions []*Question `json:"questions,omitempty"`
+}
+
+// Question is one question for the person, tagged with the interview area (the topic) it belongs to.
+type Question struct {
+	N          int    `json:"n"`
+	Feature    string `json:"feature,omitempty"`
+	Topic      string `json:"topic"`
+	Text       string `json:"text"`
+	AskedBy    string `json:"asked_by"` // the session, or "person"
+	At         string `json:"at"`
+	Answer     string `json:"answer,omitempty"`
+	AnsweredAt string `json:"answered_at,omitempty"`
+}
+
+// Settled is how an interview area was settled: answer (the person answered), assumption (the person saw it), or
+// n/a (it does not apply).
+type Settled struct {
+	By   string `json:"by"`
+	Note string `json:"note"`
+	At   string `json:"at"`
+}
+
+// LazyArea is the track record of one area under Lazy mode.
+type LazyArea struct {
+	Level  string `json:"level"` // watched, standard, trusted
+	Streak int    `json:"streak"`
 }
 
 // Policy is the approved policy: its hash and how it was approved. Its content is state/policy.json.
@@ -89,6 +162,10 @@ type Plan struct {
 	Stages []string `json:"stages,omitempty"`
 	// Elaborated maps a phase to the revision that elaborated its tasks.
 	Elaborated map[string]int `json:"elaborated,omitempty"`
+	// Mandate is the approval whose sealed record holds the Lazy mode mandate of the baseline, until a new baseline or a
+	// revocation ends it; Revoked is the last one revoked.
+	Mandate string `json:"mandate,omitempty"`
+	Revoked string `json:"mandate_revoked,omitempty"`
 }
 
 // Change is a plan change request.
@@ -130,6 +207,26 @@ type Feature struct {
 	PRURL   string `json:"pr_url,omitempty"`
 	PRHead  string `json:"pr_head,omitempty"`
 	PRState string `json:"pr_state,omitempty"` // open, closed, merged
+	// Mutation is the latest planted fault check of the feature (Lazy mode).
+	Mutation *Mutation `json:"mutation,omitempty"`
+	// SealedRun is the latest run of the feature's hidden sealed tests (Lazy mode).
+	SealedRun *SealedRun `json:"sealed_run,omitempty"`
+}
+
+// SealedRun is one run of a feature's hidden sealed tests on a checkout of its head.
+type SealedRun struct {
+	Head   string `json:"head"`
+	Passed bool   `json:"passed"`
+	Failed string `json:"failed,omitempty"`
+}
+
+// Mutation is the result of planting faults in the lines a feature added and running its feature profile on each.
+type Mutation struct {
+	Head    string   `json:"head"`
+	Planted int      `json:"planted"`
+	Caught  int      `json:"caught"`
+	Missed  []string `json:"missed,omitempty"` // path:line from → to, for the faults the tests did not catch
+	At      string   `json:"at"`
 }
 
 // Task is a task's engine state with its four facets.
@@ -351,7 +448,7 @@ func New() *Snapshot {
 	return &Snapshot{V: Version, LastHash: eventlog.Genesis, Protected: map[string]string{}, InitSteps: []string{},
 		Sessions: map[string]*Session{}, Plans: map[string]*Plan{}, Features: map[string]*Feature{}, Tasks: map[string]*Task{},
 		Reviews: map[string]*Review{}, Findings: map[string]*Finding{}, Approvals: map[string]*Approval{},
-		Escalations: map[string]*Escalation{}, Phases: map[string]*Phase{}, Changes: map[string]*Change{}, LastKnownGood: map[string]string{}, LKGRun: map[string]string{}, Verified: map[string]string{}, Notes: []Note{}, Adapters: map[string]string{},
+		Escalations: map[string]*Escalation{}, Phases: map[string]*Phase{}, Changes: map[string]*Change{}, LastKnownGood: map[string]string{}, LKGRun: map[string]string{}, Verified: map[string]string{}, Notes: []Note{}, Adapters: map[string]string{}, LazyAreas: map[string]*LazyArea{}, Interview: map[string]*Interview{},
 		Items: map[string]string{}}
 }
 
@@ -411,6 +508,12 @@ func (s *Snapshot) Normalise() {
 	}
 	if s.Adapters == nil {
 		s.Adapters = n.Adapters
+	}
+	if s.LazyAreas == nil {
+		s.LazyAreas = n.LazyAreas
+	}
+	if s.Interview == nil {
+		s.Interview = n.Interview
 	}
 }
 
@@ -510,4 +613,11 @@ func (s *Snapshot) LiveSessions() []*Session {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+// LazyRescue is a person's hint for one step of a Lazy mode run that the agent could not get past.
+type LazyRescue struct {
+	Step string `json:"step"` // the step's key: who, what and command
+	Hint string `json:"hint"`
+	At   string `json:"at"`
 }

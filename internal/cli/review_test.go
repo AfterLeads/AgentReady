@@ -20,7 +20,12 @@ type reviewProject struct {
 
 func newReviewProject(t *testing.T, limits string, setup ...func(dir string)) *reviewProject {
 	t.Helper()
-	p := newDoneProject(t, limits, setup...)
+	return reviewProjectFrom(t, newDoneProject(t, limits, setup...))
+}
+
+// reviewProjectFrom finishes the feature's task of a done project and starts the reviewer session.
+func reviewProjectFrom(t *testing.T, p *doneProject) *reviewProject {
+	t.Helper()
 	r, dir := p.r, p.dir
 	tap(t, dir, "ok 1 - "+testName(p.ac))
 	testkit.WriteFile(t, dir, "internal/auth/session.go", "package auth\n\n// Start starts a session.\nfunc Start() {}\n")

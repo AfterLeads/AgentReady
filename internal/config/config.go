@@ -20,7 +20,7 @@ import (
 const SchemaVersion = 1
 
 // Profiles are the presets of `profile`.
-var Profiles = []string{"guarded", "phase-gated", "sandbox"}
+var Profiles = []string{"guarded", "phase-gated", "sandbox", "lazy"}
 
 // Config mirrors config.yaml.
 type Config struct {
@@ -49,6 +49,7 @@ type Config struct {
 	Privacy       Privacy      `yaml:"privacy" json:"privacy"`
 	Adapters      Adapters     `yaml:"adapters" json:"adapters"`
 	Triggers      []string     `yaml:"triggers" json:"triggers"`
+	Lazy          Lazy         `yaml:"lazy" json:"lazy"`
 }
 
 // Project names the project and its packages.
@@ -294,6 +295,41 @@ type Planning struct {
 	AmbiguousTerms []string `yaml:"ambiguous_terms" json:"ambiguous_terms"`
 }
 
+// Lazy is the mandate Lazy mode works under: what the engine may approve on the person's behalf once they approved
+// the plan. It applies only with profile: lazy; under another profile it is kept and ignored.
+type Lazy struct {
+	// AutoTier is the highest risk tier the engine approves without listing it (T0, T1 or T2).
+	AutoTier string `yaml:"auto_tier" json:"auto_tier"`
+	// CheckpointTier is the highest risk tier the engine approves and lists at the next checkpoint (T1 or T2). A
+	// change above it, and every T3 change, waits for the person.
+	CheckpointTier string `yaml:"checkpoint_tier" json:"checkpoint_tier"`
+	// Independence is the least separated review setup accepted: family (another model family), model (another
+	// model of the same family), session (the same model in fresh sessions), or auto (whatever is set up, with the
+	// one-model safeguards when it is less than family).
+	Independence string `yaml:"independence" json:"independence"`
+	// ReviewersT2 is how many independent reviewer sessions a T2 change needs.
+	ReviewersT2 int `yaml:"reviewers_t2" json:"reviewers_t2"`
+	// MutationMin is the share of planted faults, in percent, the tests must catch; 0 turns the check off.
+	MutationMin int `yaml:"mutation_min" json:"mutation_min"`
+	// MaxUnseenMerges is how many approvals under the mandate may pile up before the run waits for a checkpoint.
+	MaxUnseenMerges int `yaml:"max_unseen_merges" json:"max_unseen_merges"`
+	// Tripwires stop the run outright, for a person to clear.
+	Tripwires LazyTripwires `yaml:"tripwires" json:"tripwires"`
+}
+
+// LazyTripwires are the counts of guard denials that stop a Lazy mode run.
+type LazyTripwires struct {
+	DenialsInARow int `yaml:"denials_in_a_row" json:"denials_in_a_row"`
+	DenialsTotal  int `yaml:"denials_total" json:"denials_total"`
+}
+
+// Tiers are the risk tiers of Lazy mode, lowest first.
+var Tiers = []string{"T0", "T1", "T2", "T3"}
+
+// Independences are the values of lazy.independence, least separated first; auto counts as session when policies
+// are compared, because it accepts a single model.
+var Independences = []string{"session", "model", "family"}
+
 // Scope is the scope policy.
 type Scope struct {
 	Enforcement string `yaml:"enforcement" json:"enforcement"`
@@ -442,6 +478,8 @@ func Defaults() Config {
 		Privacy:  Privacy{AgentsMD: "auto"},
 		Adapters: Adapters{Installed: []string{}},
 		Triggers: []string{"approval", "request", "escalation", "integrity", "stop", "environment"},
+		Lazy: Lazy{AutoTier: "T1", CheckpointTier: "T2", Independence: "auto", ReviewersT2: 2, MutationMin: 80, MaxUnseenMerges: 8,
+			Tripwires: LazyTripwires{DenialsInARow: 3, DenialsTotal: 15}},
 	}
 }
 
@@ -456,6 +494,14 @@ func applyProfile(c *Config, profile string) {
 		c.Approval.PhaseGate = "auto"
 		c.Scope.Enforcement = "warn"
 		c.Guard.Network = "allow"
+	case "lazy":
+		// One approval covers a phase on its integration branch; inside it the mandate decides by risk tier, and the
+		// person keeps the terminal for everything above it. What the agent may change is held tighter instead.
+		c.Approval.Granularity = "phase"
+		c.Approval.Channels = []string{"tty", "mandate"}
+		c.Scope.Enforcement = "block"
+		c.Budgets.Mode = "block"
+		c.Planning.MinCompleteness = 95
 	}
 }
 
@@ -596,6 +642,13 @@ func (c Config) Validate() error {
 		positive("limits.stop_rounds", c.Limits.StopRounds),
 		positive("approval.expiry_hours", c.Approval.ExpiryHours),
 		positive("memory.context_budget_lines", c.Memory.ContextBudgetLines),
+		oneOf("lazy.auto_tier", c.Lazy.AutoTier, "T0", "T1", "T2"),
+		oneOf("lazy.checkpoint_tier", c.Lazy.CheckpointTier, "T1", "T2"),
+		oneOf("lazy.independence", c.Lazy.Independence, "auto", "family", "model", "session"),
+		positive("lazy.reviewers_t2", c.Lazy.ReviewersT2),
+		positive("lazy.max_unseen_merges", c.Lazy.MaxUnseenMerges),
+		positive("lazy.tripwires.denials_in_a_row", c.Lazy.Tripwires.DenialsInARow),
+		positive("lazy.tripwires.denials_total", c.Lazy.Tripwires.DenialsTotal),
 	}
 	for _, e := range checks {
 		if e != nil {
@@ -603,11 +656,14 @@ func (c Config) Validate() error {
 		}
 	}
 	for _, ch := range c.Approval.Channels {
-		if err := oneOf("approval.channels", ch, "tty", "prompt-hook", "github-pr", "auto"); err != nil {
+		if err := oneOf("approval.channels", ch, "tty", "prompt-hook", "github-pr", "auto", "mandate"); err != nil {
 			return err
 		}
 		if ch == "auto" && c.Profile != "sandbox" {
 			return core.M("AR-E0201", "{problem}", "approval.channels contains auto", "{where}", "automatic approval is allowed only with profile: sandbox")
+		}
+		if ch == "mandate" && c.Profile != "lazy" {
+			return core.M("AR-E0201", "{problem}", "approval.channels contains mandate", "{where}", "approval under a mandate is allowed only with profile: lazy")
 		}
 	}
 	for _, p := range c.Guard.Packs {
@@ -624,6 +680,16 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(env) == "" {
 			return core.M("AR-E0201", "{problem}", "evidence.phase.environments has an empty name", "{where}", "name each environment as the gates and imports label it, for example linux")
 		}
+	}
+	if tierRank(c.Lazy.AutoTier) > tierRank(c.Lazy.CheckpointTier) {
+		return core.M("AR-E0201", "{problem}", "lazy.auto_tier is above lazy.checkpoint_tier", "{where}",
+			"every tier approved without a listing is also approved at a checkpoint: set auto_tier at or below checkpoint_tier")
+	}
+	if c.Lazy.MutationMin < 0 || c.Lazy.MutationMin > 100 {
+		return core.M("AR-E0201", "{problem}", "lazy.mutation_min is out of range", "{where}", "the value must be between 0 and 100, or 0 to turn the check off")
+	}
+	if c.Lazy.Tripwires.DenialsInARow > c.Lazy.Tripwires.DenialsTotal {
+		return core.M("AR-E0201", "{problem}", "lazy.tripwires.denials_in_a_row is above denials_total", "{where}", "the total would stop the run before the run in a row could; raise denials_total")
 	}
 	if c.Planning.MinCompleteness < 0 || c.Planning.MinCompleteness > 100 {
 		return core.M("AR-E0201", "{problem}", "planning.min_completeness is out of range", "{where}", "the value must be between 0 and 100")
@@ -748,6 +814,16 @@ func (c Config) Validate() error {
 		}
 	}
 	return nil
+}
+
+// tierRank is the place of a risk tier in Tiers, or -1.
+func tierRank(t string) int {
+	for i, x := range Tiers {
+		if x == t {
+			return i
+		}
+	}
+	return -1
 }
 
 func nonEmpty(s, def string) string {

@@ -17,7 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/afterleads/agentready/internal/approval"
 	"github.com/afterleads/agentready/internal/cli"
+	"github.com/afterleads/agentready/internal/config"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/engine"
 	"github.com/afterleads/agentready/internal/platform"
@@ -285,6 +287,48 @@ func ApprovePlan(t *testing.T, dir string, clock core.Clock, planID string) {
 	if err := e.Mutate("test approve", func(tx *engine.Tx) error { return e.TransitionPlan(tx, planID, "approved", nil) }); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// ApprovePlanWithMandate is ApprovePlan under profile lazy: it also writes the sealed plan approval that a person's
+// decision at the terminal would leave, with the mandate of the current config.yaml. Tests of Lazy mode merges use
+// it; the human flow that grants a mandate has its own tests.
+func ApprovePlanWithMandate(t *testing.T, dir string, clock core.Clock, planID string) string {
+	t.Helper()
+	if clock == nil {
+		clock = core.SystemClock{}
+	}
+	e, err := engine.Open(engine.Env{Cwd: dir, Getenv: func(string) string { return "" }, Clock: clock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := e.State.Plans[planID]
+	if ps == nil || ps.Proposed == 0 {
+		t.Fatalf("%s has no proposed revision", planID)
+	}
+	id, err := e.V.Allocate(core.KindAPR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := e.Stamp()
+	r := &approval.Record{V: 1, ID: id, Kind: approval.KindPlanRevision, Status: approval.Consumed, CreatedAt: now, ExpiresAt: now,
+		Subject:  approval.Subject{Plan: planID, PlanRevision: ps.Proposed, PlanHash: ps.ProposedHash, Tasks: []string{}, Reviews: []string{}, Runs: []string{}},
+		Mandate:  &approval.Mandate{Policy: config.PolicyOf(e.Cfg).Hash(), Lazy: e.Cfg.Lazy},
+		Decision: &approval.Decision{By: "human", Channel: "tty", At: now, Approved: true}, HumanTest: []approval.Step{}, ConsumedAt: &now}
+	key, _, err := approval.LoadKey([]string{e.V.Root, e.Work.Dir}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := approval.Sign(key, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.V.WriteJSON("records/approvals/"+id+".json", r); err != nil {
+		t.Fatal(err)
+	}
+	data := map[string]any{"revision": ps.Proposed, "hash": ps.ProposedHash, "approval": id, "mandate": id}
+	if err := e.Mutate("test approve with a mandate", func(tx *engine.Tx) error { return e.TransitionPlan(tx, planID, "approved", data) }); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 // AcceptPolicy has the human approve config.yaml as the policy after a test edited it: it files `request policy`

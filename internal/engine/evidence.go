@@ -546,8 +546,9 @@ type FeatureStatusView struct {
 	Eligible      bool           `json:"eligible"`
 	MergedInto    string         `json:"merged_into,omitempty"` // an integrated feature: the target
 	MergeCommit   string         `json:"merge_commit,omitempty"`
-	Conflicts     []Conflict     `json:"conflicts"` // files a merge would conflict in, with the target and with other features in flight
-	Overlaps      []Overlap      `json:"overlaps"`  // other features in flight that change some of the same files
+	Conflicts     []Conflict     `json:"conflicts"`      // files a merge would conflict in, with the target and with other features in flight
+	Overlaps      []Overlap      `json:"overlaps"`       // other features in flight that change some of the same files
+	Lazy          *LazyVerdict   `json:"lazy,omitempty"` // profile lazy: what the mandate decides about the merge into the phase branch
 }
 
 // Conflict lists the files where merging a feature with another line of work would conflict.
@@ -628,8 +629,11 @@ func (e *Engine) FeatureStatus(id string) (*FeatureStatusView, error) {
 	v.Prerequisites = append(v.Prerequisites, f2)
 	// F3: the latest review round is PASS at head with no open blocker or major finding.
 	v.Prerequisites = append(v.Prerequisites, e.reviewPrerequisite(f.ID, head))
-	// F4: a valid approval covers the head and the plan revision.
-	if fs != nil && IsIntegration(e.targetOf(fs)) {
+	// F4: a valid approval covers the head and the plan revision. Under Lazy mode it is decided last, from the others.
+	lazyF4 := fs != nil && IsIntegration(e.targetOf(fs)) && e.lazyOn()
+	if lazyF4 {
+		v.Prerequisites = append(v.Prerequisites, Prerequisite{ID: "F4"})
+	} else if fs != nil && IsIntegration(e.targetOf(fs)) {
 		t := e.targetOf(fs)
 		v.Prerequisites = append(v.Prerequisites, Prerequisite{ID: "F4", Text: "a valid approval covers the head and the plan revision", Pass: true,
 			Detail: []string{"not required towards the integration branch " + t + ": one approval at the phase gate covers it (approval.granularity: phase)"}})
@@ -664,6 +668,20 @@ func (e *Engine) FeatureStatus(id string) (*FeatureStatusView, error) {
 	v.Overlaps = e.featureOverlaps(fs, head)
 	// F7: the evidence that the feature's risk tags require exists.
 	v.Prerequisites = append(v.Prerequisites, e.riskPrerequisite(f, tasks))
+	if lazyF4 {
+		var unmet []string
+		at := 0
+		for i, p := range v.Prerequisites {
+			switch {
+			case p.ID == "F4":
+				at = i
+			case !p.Pass && p.ID != "F6": // F6 is decided at merge time, as mergeEligible does
+				unmet = append(unmet, p.ID+" "+p.Text+": "+strings.Join(p.Detail, "; "))
+			}
+		}
+		v.Lazy = e.lazyVerdict(s, f, fs, head, unmet)
+		v.Prerequisites[at] = e.lazyPrerequisite(s, f.ID, v.Lazy)
+	}
 	v.Eligible = true
 	for _, p := range v.Prerequisites {
 		v.Eligible = v.Eligible && p.Pass

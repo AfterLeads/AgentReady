@@ -17,11 +17,13 @@ Codex) render them into each tool's own format; a tool without skill support rea
 Every skill opens with the same two checks: `agentready version` (is the engine installed?) and `agentready status`
 (is there a vault?). Skills name engine commands only; they never tell an agent to edit state files.
 
-## The three roles
+## The four roles
 
-`agents/agentready-implementer.md`, `agentready-reviewer.md` and `agentready-explorer.md` define the roles an agent
-tool can start as subagents. The reviewer and the explorer are read-only. The implementer is the only role with write
-tools.
+`agents/agentready-implementer.md`, `agentready-reviewer.md`, `agentready-explorer.md` and `agentready-tester.md`
+define the roles an agent tool can start as subagents. The reviewer and the explorer are read-only. The tester writes
+test files only: it writes acceptance tests from the specification and seals them (Lazy mode, docs/lazy.md); the
+guard refuses any other write, a commit or a review from it, and OpenCode's own permissions allow it to edit only the
+files `tests.globs` names (or the built-in test patterns). The implementer is the only role that changes the product.
 
 ### Roles per tool
 

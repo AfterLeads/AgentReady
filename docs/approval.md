@@ -141,13 +141,14 @@ with `budgets.mode: block`) takes `accept`, `replan`, `takeover` or `cancel`. Ea
 
 ## Profiles and policy
 
-`profile` picks one of three presets; it sets defaults, and any key written explicitly in `config.yaml` wins over it.
+`profile` picks one of four presets; it sets defaults, and any key written explicitly in `config.yaml` wins over it.
 
 | Profile | Effective policy |
 |---|---|
 | `guarded` (default) | every feature needs a human approval at the terminal (`approval.channels: [tty]`, `approval.granularity: feature`, `approval.phase_gate` decided by a human); `git.push: auto` |
 | `phase-gated` | as `guarded`, but one approval covers a whole phase (`approval.granularity: phase`): features merge into the phase's integration branch after review, and the phase gate asked for by `phase close` admits the phase |
 | `sandbox` | for a throwaway environment only: requests and the phase gate are approved automatically (`approval.channels: [auto]`, `approval.phase_gate: auto`) and every card carries a `SANDBOX` banner; `git.push: never`, so nothing leaves the machine; network commands are allowed (`guard.network: allow`) |
+| `lazy` | for people who want far fewer approvals on a large plan: one approval covers a phase, as with `phase-gated`, and inside it the engine approves under the mandate the person sealed with the plan, by risk tier (`approval.channels: [tty, mandate]`, the `lazy` keys); changes outside a task's scope and over budget are blocked (`scope.enforcement: block`, `budgets.mode: block`) and plans need a completeness of 95. Built in stages on a work branch; see [Lazy mode](lazy.md) for what works today |
 
 `status` shows the active profile. Moving to a weaker profile, or weakening any key, is refused at the next changing
 command (`AR-E0930`) until a human approves a `policy` request (docs/requests.md); the refusal lists what changes, such
@@ -169,13 +170,13 @@ weakens the policy.
 
 Open questions that block planned work are always listed. `agentready report audit [--since N|DATE] [--type …]`
 lists the audit trail: guard denials and asks, approvals requested, decided and used, requests carried out, hook
-blocks, escalations, integrity findings, policy changes and the stop, followed by the result of the same integrity
+blocks, escalations, integrity findings, policy changes, the stop and revoked Lazy mode mandates, followed by the result of the same integrity
 check as `log verify`.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `approval.granularity` | `feature` (`phase` with profile `phase-gated`) | what one approval covers |
-| `approval.channels` | `[tty]` (`[auto]` with profile `sandbox`) | how a decision may be made: `tty`, `prompt-hook`, `auto`; with `git.merge.mode: pr` the merge of a pull request (`github-pr`) decides, whatever this lists |
+| `approval.granularity` | `feature` (`phase` with profiles `phase-gated` and `lazy`) | what one approval covers |
+| `approval.channels` | `[tty]` (`[auto]` with profile `sandbox`, `[tty, mandate]` with profile `lazy`) | how a decision may be made: `tty`, `prompt-hook`, `auto`, `mandate`; with `git.merge.mode: pr` the merge of a pull request (`github-pr`) decides, whatever this lists |
 | `approval.expiry_hours` | `72` | how long a request stays valid |
 | `approval.require_human_test` | `true` | the feature needs test steps or a reason for none |
 

@@ -54,6 +54,21 @@ templates are in `references/stages.md`; what the self-check and the review reje
 9. **Approval request.** `agentready approval request --plan <plan>`; show the user the card exactly as printed and
    stop. Only a human approves.
 
+## Under profile lazy
+`agentready status` names the profile. Under `lazy` the engine later approves routine work for the person, so the
+plan carries more of what they want:
+- **Clarify** is the interview: `agentready interview status` lists every area of the product and of each feature.
+  Ask about every open area; there is no cap on questions. Record each with `agentready interview settle <area>
+  [--feature <feature>] --by answer|assumption|n/a --note "…"`: `assumption` only after the person saw it.
+- Ask the six production questions (sign-in, personal data, payments, public, several customers, uploads) and record
+  them with `agentready production answers …`.
+- Anything you are unsure of goes to the person with `agentready interview ask --topic <area> "…"`, never a guess.
+- Before proposing, hand the question hunt to the Reviewer agent: it reads the plan and every settled area afresh,
+  asks each new question with `interview ask`, and records `agentready interview round --found <n>`. Repeat until a
+  round finds none; `agentready plan propose` refuses until then (AR-E0713).
+- After the person approves the plan, `agentready lazy next` names every next step and `agentready lazy run` drives
+  them.
+
 ## Rules
 - Never implement: no product code, no tests, no branches. The plan skill ends at the approval request.
 - Ask in batches of at most five questions; record what stays open.

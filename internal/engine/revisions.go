@@ -194,6 +194,9 @@ func (e *Engine) proposalChecks(planID string) (*items.Set, *items.Plan, *Propos
 	if err := e.specGate(s, p, res); err != nil {
 		return s, p, res, err
 	}
+	if err := e.interviewGate(s, p); err != nil {
+		return s, p, res, err
+	}
 	return s, p, res, nil
 }
 

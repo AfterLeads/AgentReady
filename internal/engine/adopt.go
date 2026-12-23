@@ -63,6 +63,12 @@ type AdoptReport struct {
 	Counts   AdoptCounts       `json:"counts"`
 	Report   string            `json:"report,omitempty"`
 	DryRun   bool              `json:"dry_run,omitempty"`
+	// Formats names how each source was read: tables, spec-kit or openspec.
+	Formats map[string]string `json:"formats,omitempty"`
+	// Clarifications are questions the sources left open; under profile lazy each one is asked with 'interview ask'.
+	Clarifications []string `json:"clarifications,omitempty"`
+	// Removed are requirements an OpenSpec change removes, left out.
+	Removed []string `json:"removed,omitempty"`
 }
 
 func (e *Engine) adoptPattern(pattern string) (*regexp.Regexp, error) {
@@ -95,7 +101,14 @@ func (e *Engine) readSources(files []string, re *regexp.Regexp) ([]items.SourceD
 			rel = filepath.ToSlash(r)
 		}
 		rels = append(rels, rel)
-		docs = append(docs, items.ParseSource(rel, b, re, ownID))
+		switch items.DetectFormat(b) { // Spec Kit and OpenSpec write lists, not tables
+		case items.FormatSpecKit:
+			docs = append(docs, items.ParseSpecKit(rel, b))
+		case items.FormatOpen:
+			docs = append(docs, items.ParseOpenSpec(rel, b))
+		default:
+			docs = append(docs, items.ParseSource(rel, b, re, ownID))
+		}
 	}
 	return docs, rels, nil
 }
@@ -267,7 +280,19 @@ func (e *Engine) adoptCheck(docs []items.SourceDoc, rels []string, write bool) (
 	if err != nil {
 		return nil, err
 	}
-	rep := &AdoptReport{Sources: rels, Created: []AdoptedItem{}, Mapped: []AdoptedItem{}, Unmapped: []Lost{}, Dropped: map[string]string{}}
+	rep := &AdoptReport{Sources: rels, Created: []AdoptedItem{}, Mapped: []AdoptedItem{}, Unmapped: []Lost{}, Dropped: map[string]string{},
+		Formats: map[string]string{}}
+	for _, d := range docs {
+		if d.Format != "" {
+			rep.Formats[d.File] = d.Format
+		}
+		for _, c := range d.Clarifications {
+			rep.Clarifications = append(rep.Clarifications, d.File+": "+c)
+		}
+		for _, r := range d.Removed {
+			rep.Removed = append(rep.Removed, d.File+": "+r)
+		}
+	}
 	parentOf := map[string]string{}
 	rowOf := map[string]items.SourceRow{}
 	for _, d := range docs {

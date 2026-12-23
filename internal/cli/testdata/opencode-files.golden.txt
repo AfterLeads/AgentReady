@@ -1,6 +1,7 @@
 .opencode/agents/agentready-explorer.md (whole)
 .opencode/agents/agentready-implementer.md (whole)
 .opencode/agents/agentready-reviewer.md (whole)
+.opencode/agents/agentready-tester.md (whole)
 .opencode/commands/agentready-context.md (whole)
 .opencode/commands/agentready-plan.md (whole)
 .opencode/commands/agentready-resume.md (whole)

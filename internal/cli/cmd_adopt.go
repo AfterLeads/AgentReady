@@ -17,9 +17,15 @@ func init() {
 				"conversations that use the old identifiers still resolve. Rows already adopted are skipped, so the command can be " +
 				"repeated. Then the loss check runs: every identifier in the documents must be carried by an item or dropped with a " +
 				"reason; the report is written to analysis/adoption.md. Identifiers that start with AR- are this tool's own and are " +
-				"never imported.",
+				"never imported. Plans written with GitHub Spec Kit (specs/<NNN-feature>/spec.md) and OpenSpec " +
+				"(openspec/specs/<capability>/spec.md, and change deltas) are read as their lists: a Spec Kit user story becomes a " +
+				"requirement with its acceptance scenarios as criteria, each FR- and SC- item a requirement, with identifiers that " +
+				"carry the feature's number (SK003-FR-001); an OpenSpec requirement becomes a requirement with its scenarios as " +
+				"criteria (OS-<CAPABILITY>-<n>), and those a change removes are left out. Each [NEEDS CLARIFICATION] is listed, " +
+				"to ask the person.",
 			Examples: []string{"agentready adopt import docs/requirements.md docs/acceptance.md",
-				"agentready adopt import docs/prd.md --ids \"PRD-[0-9]+\" --dry-run --json"},
+				"agentready adopt import docs/prd.md --ids \"PRD-[0-9]+\" --dry-run --json",
+				"agentready adopt import specs/001-sign-in/spec.md openspec/specs/billing/spec.md"},
 			Who: WhoImplementer, Mutates: true,
 			Flags: func(fs *flag.FlagSet, c *Ctx) {
 				c.StrFlag(fs, "ids", "", "the pattern of source identifiers (RE2; default: PREFIX-123 style)")
@@ -114,6 +120,17 @@ func printAdoption(c *Ctx, r *engine.AdoptReport) {
 		k.Requirements, k.Criteria, k.Mapped, k.Dropped, len(r.Unmapped))
 	for _, x := range r.Unmapped {
 		c.Printf("  unmapped %s (%s:%s): %s\n", x.ID, x.File, strconv.Itoa(x.Line), x.Why)
+	}
+	for _, f := range r.Sources {
+		if fm := r.Formats[f]; fm != "" && fm != "tables" {
+			c.Printf("  %s read as %s\n", f, fm)
+		}
+	}
+	for _, q := range r.Clarifications {
+		c.Printf("  open question: %s (ask it with 'agentready interview ask')\n", q)
+	}
+	for _, x := range r.Removed {
+		c.Printf("  removed by the change, left out: %s\n", x)
 	}
 	if r.Report != "" {
 		c.Printf("Report: %s\n", r.Report)

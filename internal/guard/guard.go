@@ -32,6 +32,9 @@ const (
 	Implementer = "implementer"
 	Reviewer    = "reviewer"
 	Explorer    = "explorer"
+	// Tester writes acceptance tests from the specification and seals them: it may write test files only, never
+	// the product, and never commits.
+	Tester = "tester"
 )
 
 // Call is one normalised tool call.
@@ -82,6 +85,7 @@ type Context struct {
 	Stopped           bool                    // the stop sentinel exists
 	StopReason        string                  //
 	Role              string                  // the session's role when the tool does not attest the agent
+	TestGlobs         []string                // the test files the tester role may write (tests.globs or the built-in patterns)
 	Branch            string                  // the current branch
 	ProtectedBranches []string                // resolved protected and integration branches
 	UnknownCommand    string                  // guard.unknown_command: allow | ask | deny
@@ -199,6 +203,8 @@ func RoleOf(agentType string) string {
 		return Reviewer
 	case strings.HasSuffix(t, "explorer") || t == "explore":
 		return Explorer
+	case strings.HasSuffix(t, "tester"):
+		return Tester
 	}
 	return Implementer
 }
@@ -419,7 +425,7 @@ func (g *Guard) segment(ctx *Context, call Call, role string, s Segment, v *verd
 			v.add(d)
 		}
 	}
-	if (role == Reviewer || role == Explorer) && s.Program == "git" && !read {
+	if (role == Reviewer || role == Explorer || role == Tester) && s.Program == "git" && !read {
 		v.add(roleDenial(role, "run git commands that change the repository"))
 	}
 	for _, p := range s.Writes {

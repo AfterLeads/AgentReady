@@ -19,6 +19,7 @@ var AuditTypes = []string{
 	"escalation.opened", "escalation.resolved", "escalation.settled", "integrity.violation",
 	"policy.adopted", "policy.approved", "policy.tightened",
 	"stop.set", "stop.cleared",
+	"mandate.revoked",
 }
 
 // auditDetail names the data keys shown for each audit event, in order.
@@ -41,6 +42,7 @@ var auditDetail = map[string][]string{
 	"policy.tightened":     {"from", "hash"},
 	"stop.set":             {"reason"},
 	"stop.cleared":         {"channel"},
+	"mandate.revoked":      {"reason"},
 }
 
 // AuditEntry is one line of the audit report.

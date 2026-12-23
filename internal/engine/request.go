@@ -112,6 +112,10 @@ func (e *Engine) FileRequest(o RequestOptions) (*ApprovalView, error) {
 		r.Subject.Tasks = []string{q.Task}
 	}
 	auto := pol.Auto && kind == approval.KindRequest // a weaker policy is always a human's decision
+	mandate, why := "", ""
+	if !auto && kind == approval.KindRequest {
+		mandate, why = e.lazyRequest(q)
+	}
 	err = e.Mutate("request "+o.Kind, func(tx *Tx) error {
 		key, err := e.approvalKey(true)
 		if err != nil {
@@ -132,6 +136,12 @@ func (e *Engine) FileRequest(o RequestOptions) (*ApprovalView, error) {
 		}
 		if auto {
 			r.Decision = &approval.Decision{By: "auto", Channel: "auto", OSUser: a.OSUser, At: e.Stamp(), Approved: true, Note: "profile sandbox"}
+			r.Status = approval.Approved
+			if err := e.applyDecision(tx, s, r); err != nil {
+				return err
+			}
+		} else if mandate != "" { // Lazy mode: housekeeping a person can always undo, under the plan's mandate
+			r.Decision = &approval.Decision{By: "mandate " + mandate, Channel: "mandate", OSUser: a.OSUser, At: e.Stamp(), Approved: true, Note: why}
 			r.Status = approval.Approved
 			if err := e.applyDecision(tx, s, r); err != nil {
 				return err

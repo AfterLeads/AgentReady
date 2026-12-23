@@ -245,6 +245,18 @@ rules:
     decision: deny
     reason: only the human can replace another tool's hooks
     alternative: relay the card to the human and stop
+  - id: GR-SELF-05
+    category: self-protection
+    match: {program: [agentready], sub: ['interview answer', 'production waive', 'mandate checkpoint', 'lazy run']}
+    decision: deny
+    reason: in Lazy mode the person answers, waives, checks what was merged for them and starts the run
+    alternative: relay the question or the step to the human and stop
+  - id: GR-SELF-06
+    category: self-protection
+    match: {program: [agentready], sub: ['lazy rescue'], any: [--hint]}
+    decision: deny
+    reason: only the human gives a stuck step its hint
+    alternative: report what you tried and stop
   - id: GR-SELF-04
     category: self-protection
     match: {env: ['AGENTREADY_*']}

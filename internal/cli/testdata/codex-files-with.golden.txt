@@ -13,5 +13,6 @@
 .codex/agents/agentready-explorer.toml (whole)
 .codex/agents/agentready-implementer.toml (whole)
 .codex/agents/agentready-reviewer.toml (whole)
+.codex/agents/agentready-tester.toml (whole)
 .codex/hooks.json (json)
 AGENTS.md (block)

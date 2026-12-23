@@ -72,6 +72,9 @@ func Card(r *Record) string {
 	if r.Summary.Sandbox {
 		b.WriteString("SANDBOX: no human approval — this project approves automatically after a PASS review\n")
 	}
+	if d := r.Decision; d != nil && d.Channel == "mandate" {
+		b.WriteString("LAZY MODE: approved without a person under the mandate of " + strings.TrimPrefix(d.By, "mandate ") + ": " + d.Note + "\n")
+	}
 	s := r.Subject
 	switch {
 	case r.Request != nil:
@@ -97,6 +100,15 @@ func Card(r *Record) string {
 		line("What", what+" · "+shortHash(s.PlanHash))
 		if len(r.Summary.Overview) > 0 {
 			line("Overview", strings.Join(r.Summary.Overview, " · "))
+		}
+		if r.Mandate != nil {
+			for i, l := range MandateLines(r.Mandate.Lazy) {
+				label := "Mandate"
+				if i > 0 {
+					label = ""
+				}
+				line(label, l)
+			}
 		}
 	case r.Kind == KindPhaseGate:
 		what := "phase " + s.Phase
@@ -173,6 +185,42 @@ func Card(r *Record) string {
 		line("Expires", expires+" — any new commit on the branch cancels this request")
 	}
 	return b.String()
+}
+
+// MandateLines says in plain words what approving a plan under profile lazy lets the engine do.
+func MandateLines(l config.Lazy) []string {
+	upTo := func(t string) string {
+		if t == "T0" {
+			return "T0"
+		}
+		return "T0 to " + t
+	}
+	out := []string{"approving this plan also lets the engine approve its features for you, by risk tier:",
+		"· " + upTo(l.AutoTier) + ": approved for you once every check passes"}
+	if l.CheckpointTier != l.AutoTier {
+		out = append(out, "· "+l.CheckpointTier+": approved for you and listed for a look at your next checkpoint")
+	}
+	out = append(out, "· anything higher, and every T3 change, still asks you",
+		fmt.Sprintf("· it stops for you after %d approvals you have not looked at, or %d guard denials in a row (%d in all)",
+			l.MaxUnseenMerges, l.Tripwires.DenialsInARow, l.Tripwires.DenialsTotal),
+		"· reviewers: "+independenceWords(l.Independence)+fmt.Sprintf("; a T2 change needs %d", l.ReviewersT2))
+	if l.MutationMin > 0 {
+		out = append(out, fmt.Sprintf("· the tests must catch %d%% of faults planted on purpose", l.MutationMin))
+	}
+	out = append(out, "it ends when a new revision is approved or you run 'agentready mandate revoke'; config.yaml can narrow it, never widen it")
+	return out
+}
+
+func independenceWords(v string) string {
+	switch v {
+	case "family":
+		return "a model of another family"
+	case "model":
+		return "another model of the same family or better"
+	case "session":
+		return "fresh sessions, the same model allowed, with extra checks"
+	}
+	return "the most separated setup available, with extra checks when it is one model"
 }
 
 func expiry(at string) string {

@@ -44,6 +44,7 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `evidence list` | List evidence notes and runs | A |  |
 | `evidence verify [<rev>]` | Check the evidence notes of merge commits, with or without a vault | A |  |
 | `explain <code>` | Show what a message means, why it appears and how to fix it | A |  |
+| `feature mutate <feature>` | Plant faults in a feature's new code and see whether its tests catch them | A | yes |
 | `feature start <feature>` | Create the feature branch from the tip of its base | I | yes |
 | `feature status <feature>` | List a feature's merge prerequisites | A |  |
 | `feature update <feature>` | Merge the target into the feature branch (never a rebase) | I | yes |
@@ -57,12 +58,25 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `impact <ID…>` | List what changing items would affect | A |  |
 | `import repowill [folder]` | Bring a RepoWill project's rules over to config.yaml | A |  |
 | `init` | Create the vault, the configuration, the hooks and the adapters | A | yes |
+| `interview answer <n> <answer>` | Answer a question, in your own terminal | H | yes |
+| `interview ask <question>` | Ask the person a question instead of guessing | A | yes |
+| `interview round` | Record the end of a full round of the question hunt | A | yes |
+| `interview settle <area>` | Record how an area of the interview was settled | A | yes |
+| `interview status` | Show the coverage map of the Lazy mode interview | A |  |
 | `key rotate` | Replace the approval key in your own terminal (human only) | H | yes |
 | `kit export` | Write the engine's skills and roles to the vault's kit/ | A | yes |
 | `kit lint` | Check the skills and agent roles | A |  |
+| `lazy inbox` | List everything that waits on you, what blocks the run first | A |  |
+| `lazy next` | Show the one next step of the Lazy mode run, and who takes it | A |  |
+| `lazy report` | Show what Lazy mode merged for you since your last look | A |  |
+| `lazy rescue` | See why the agent is stuck on a step, and give it a hint | A |  |
+| `lazy run` | Run the Lazy mode steps with your agent tool until one needs you | A |  |
 | `lint [paths…]` | Check items: schema, references and file format | A |  |
 | `log show` | Show worklog events | A |  |
 | `log verify` | Verify the worklog's hash chain | A |  |
+| `mandate checkpoint` | Look at what Lazy mode approved for you since your last look (human only) | H | yes |
+| `mandate revoke` | End the Lazy mode mandate of a plan | A | yes |
+| `mandate show` | Show the Lazy mode mandate of a plan and whether it holds | A |  |
 | `mcp list` | List the MCP servers the project's agent tools start, and whether each is pinned | A |  |
 | `mcp pin [<server>…]` | Record MCP servers as checked (human channel) | H | yes |
 | `mcp serve` | Serve AgentReady to an agent tool over MCP (standard input and output) | A |  |
@@ -105,6 +119,12 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `plan status [plan]` | Show a plan's lifecycle status, revisions and drift | A |  |
 | `pr create <feature>` | Push a feature branch and open its pull request (pull-request mode) | I | yes |
 | `pr sync [feature]` | Record the pull requests a human merged on GitHub | I | yes |
+| `production answers` | Record what the product handles, from the interview | A | yes |
+| `production bar` | List what a real product of this kind needs, and how each item stands | A |  |
+| `production cell <role:resource:action>` | Give a cell of the access matrix its outcome and its test | A | yes |
+| `production evidence <item>` | Record what shows that an item of the production bar is met | A | yes |
+| `production matrix` | Set out or show the access matrix: who may do what to which resource | A | yes |
+| `production waive <item>` | Decide that an item of the production bar does not apply (human only) | H | yes |
 | `push [branch]` | Push a branch to git.remote, never with force | I | yes |
 | `question add` | Record an open question | I | yes |
 | `question answer <question>` | Answer a question | A | yes |
@@ -166,6 +186,8 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `task show <task>` | Show a task's facets, steps, lease and history | A |  |
 | `task start <task>` | Start a task: Definition of Ready, lease, reading list | I | yes |
 | `task unblock <task>` | Restore a blocked task | I | yes |
+| `tests run-sealed <feature>` | Run a feature's hidden sealed tests on a fresh checkout of its head | A | yes |
+| `tests seal <path>…` | Seal acceptance tests of a feature so the implementer cannot change them (reviewer or tester) | A | yes |
 | `trace` | Show traceability gaps and regenerate the matrix view | A |  |
 | `ui` | Open the settings page in your browser | H | yes |
 | `undo [entry]` | Reverse the engine's last change that can be undone | A | yes |
@@ -262,11 +284,12 @@ agentready adopt drop US-4 --reason "out of scope since 2026" --json
 
 Import the requirement and criteria tables of existing plan documents
 
-Reads Markdown tables from documents a project already has (a PRD, a requirements list, a test plan). A table with an identifier column becomes requirements; a table that also has a parent column (requirement, parent, story) becomes criteria of those requirements. Each row becomes a draft item whose aliases keep the source identifier, so links and conversations that use the old identifiers still resolve. Rows already adopted are skipped, so the command can be repeated. Then the loss check runs: every identifier in the documents must be carried by an item or dropped with a reason; the report is written to analysis/adoption.md. Identifiers that start with AR- are this tool's own and are never imported.
+Reads Markdown tables from documents a project already has (a PRD, a requirements list, a test plan). A table with an identifier column becomes requirements; a table that also has a parent column (requirement, parent, story) becomes criteria of those requirements. Each row becomes a draft item whose aliases keep the source identifier, so links and conversations that use the old identifiers still resolve. Rows already adopted are skipped, so the command can be repeated. Then the loss check runs: every identifier in the documents must be carried by an item or dropped with a reason; the report is written to analysis/adoption.md. Identifiers that start with AR- are this tool's own and are never imported. Plans written with GitHub Spec Kit (specs/<NNN-feature>/spec.md) and OpenSpec (openspec/specs/<capability>/spec.md, and change deltas) are read as their lists: a Spec Kit user story becomes a requirement with its acceptance scenarios as criteria, each FR- and SC- item a requirement, with identifiers that carry the feature's number (SK003-FR-001); an OpenSpec requirement becomes a requirement with its scenarios as criteria (OS-<CAPABILITY>-<n>), and those a change removes are left out. Each [NEEDS CLARIFICATION] is listed, to ask the person.
 
 ```sh
 agentready adopt import docs/requirements.md docs/acceptance.md
 agentready adopt import docs/prd.md --ids "PRD-[0-9]+" --dry-run --json
+agentready adopt import specs/001-sign-in/spec.md openspec/specs/billing/spec.md
 ```
 
 ## `approval list`
@@ -605,6 +628,17 @@ agentready explain AR-E0950
 agentready explain 0954 --json
 ```
 
+## `feature mutate <feature>`
+
+Plant faults in a feature's new code and see whether its tests catch them
+
+Swaps one operator at a time (== and !=, < and >=, && and ||, + and -, true and false) in up to 12 source lines the feature added since it left its target, and runs the command gates of the feature profile on a fresh checkout of its head for each. A fault the tests do not catch marks a line whose behaviour nothing checks. The repository is not changed. Lazy mode needs the share caught, at the feature's head, to reach lazy.mutation_min before the mandate approves the merge.
+
+```sh
+agentready feature mutate AR-FEAT-0001
+agentready feature mutate AR-FEAT-0001 --json
+```
+
 ## `feature start <feature>`
 
 Create the feature branch from the tip of its base
@@ -749,6 +783,61 @@ agentready init --dry-run
 agentready init --mode existing --adapters claude-code
 ```
 
+## `interview answer <n> <answer>`
+
+Answer a question, in your own terminal
+
+Records your answer to question <n> from 'interview status'. An area of the interview that was still open is settled by the answer. Only a person answers, at their terminal.
+
+```sh
+agentready interview answer 3 "No refunds after 30 days; show the policy link"
+agentready interview answer 4 "Yes, dates follow the user's locale" --plan AR-PLAN-0001
+```
+
+## `interview ask <question>`
+
+Ask the person a question instead of guessing
+
+Records a question for the person, tagged with the interview area it belongs to (--topic, and --feature for a feature's area). The question hunt asks each new question it finds this way, and an agent that meets something unclear during the build asks here instead of guessing. Under profile lazy the run waits for the answer; 'interview status' lists the questions.
+
+```sh
+agentready interview ask --topic money "Are refunds allowed after 30 days?"
+agentready interview ask --topic errors --feature AR-FEAT-0002 "What does the user see when the code expired?"
+```
+
+## `interview round`
+
+Record the end of a full round of the question hunt
+
+After going over the whole plan again for anything unclear, record how many new questions the round found. The interview is done only after a round that found none.
+
+```sh
+agentready interview round --found 4
+agentready interview round --found 0
+```
+
+## `interview settle <area>`
+
+Record how an area of the interview was settled
+
+--by answer when the person answered, assumption when the person was shown the assumption and did not object, n/a when the area does not apply; --note says what. Every assumption is listed on the plan's approval card, so the person sees it before granting the mandate.
+
+```sh
+agentready interview settle money --by n/a --note "no payments in version 1"
+agentready interview settle errors --feature AR-FEAT-0002 --by answer --note "a wrong password shows a message and keeps the email"
+```
+
+## `interview status`
+
+Show the coverage map of the Lazy mode interview
+
+Lists every area of the product (users and roles, data kept, personal data, money, integrations, scale, where it runs, laws and regions, languages, look and feel, budget, what it must never do) and, for each feature, its happy path, errors, limits, permissions, empty and first use, and examples, with how each was settled. There is no cap on questions: the interview is done when no area is open and the last full round of the question hunt found nothing new. Under profile lazy a plan cannot be proposed before that.
+
+```sh
+agentready interview status
+agentready interview status --plan AR-PLAN-0001 --json
+```
+
 ## `key rotate`
 
 Replace the approval key in your own terminal (human only)
@@ -782,6 +871,61 @@ agentready kit lint
 agentready kit lint --embedded --json
 ```
 
+## `lazy inbox`
+
+List everything that waits on you, what blocks the run first
+
+One list of what Lazy mode needs from you: the step the run waits for, the agent's requests to decide, and the merges to look at, each with the command that answers it. It changes nothing.
+
+```sh
+agentready lazy inbox
+agentready lazy inbox --json
+```
+
+## `lazy next`
+
+Show the one next step of the Lazy mode run, and who takes it
+
+Reads the plan, the state and the evidence and names the next step: the agent's (an implementer session), a fresh reviewer session's, or yours. It covers the interview, the plan's proposal, review and approval, the production answers, each feature's tasks, verify, review and the mandate's checks, merges into the phase branch, your checkpoints and the phase gate. Run the step, then ask again. It reads only.
+
+```sh
+agentready lazy next
+agentready lazy next --plan AR-PLAN-0001 --json
+```
+
+## `lazy report`
+
+Show what Lazy mode merged for you since your last look
+
+The checkpoint report: every merge the mandate approved without you since your last 'mandate checkpoint', the ones to look at first on top (the riskier tiers, the ones that waited for a checkpoint, and any with an open question), with why each got its tier, what the decision rested on, the files it changed and how to try it from the feature's human test. --markdown prints the same as Markdown, to keep or share. It changes nothing; 'mandate checkpoint' records that you looked.
+
+```sh
+agentready lazy report
+agentready lazy report --markdown > checkpoint.md
+```
+
+## `lazy rescue`
+
+See why the agent is stuck on a step, and give it a hint
+
+When 3 runs of one step changed nothing, the run stops and asks you. This shows the step, how its last run ended and the end of what the tool printed, and what the evidence says is still missing. --hint, in your own terminal, gives the agent fresh tries with your hint in its prompt; you can also do the step yourself and run 'agentready lazy run' again.
+
+```sh
+agentready lazy rescue
+agentready lazy rescue --hint "the test needs the TZ variable set to UTC"
+```
+
+## `lazy run`
+
+Run the Lazy mode steps with your agent tool until one needs you
+
+Repeats 'lazy next': each agent or reviewer step runs in a fresh session of the tool, started with its fixed headless command (claude -p, opencode run, codex exec) and never with the tool's own safety switched off; the guard checks the command first, and an agent cannot start the driver. The run stops at the first step that needs you, when the plan is done, after --max-steps, or when a step makes no progress twice in a row. --tool generic runs --command through the shell with the step's prompt on standard input. --dry-run prints the next command without running it.
+
+```sh
+agentready lazy run --tool claude-code
+agentready lazy run --tool opencode --max-steps 5 --dry-run
+```
+
 ## `lint [paths…]`
 
 Check items: schema, references and file format
@@ -813,6 +957,39 @@ Checks every line: valid JSON, consecutive sequence numbers, the chain of hashes
 ```sh
 agentready log verify
 agentready log verify --json
+```
+
+## `mandate checkpoint`
+
+Look at what Lazy mode approved for you since your last look (human only)
+
+Lists the merges into phase branches that the mandate approved since the last checkpoint, with their risk tier and whether they were listed for you. Confirming in your own terminal records that you looked, so the mandate may approve up to lazy.max_unseen_merges more before it waits for you again. Every merge you accept adds to the trust its area earned: after 8 in a row (12 when the reviewers may share the builder's model family) the area merges wider changes without a listing, never past lazy.checkpoint_tier. --turn-down drops an area a level; the merge stays on the phase branch, so tell the agent what to change, and the phase gate still asks you before anything reaches the protected branch.
+
+```sh
+agentready mandate checkpoint
+agentready mandate checkpoint --turn-down AR-FEAT-0007 --note "the list is not sorted"
+```
+
+## `mandate revoke`
+
+End the Lazy mode mandate of a plan
+
+From then on every feature of the plan asks a person, as with profile phase-gated. Revoking only takes autonomy away, so anyone may run it, an agent too. Approving a new plan revision under profile lazy grants a new mandate.
+
+```sh
+agentready mandate revoke --reason "I want to see each feature"
+agentready mandate revoke --plan AR-PLAN-0001 --reason "pausing"
+```
+
+## `mandate show`
+
+Show the Lazy mode mandate of a plan and whether it holds
+
+With profile lazy, approving a plan revision at your terminal also grants a mandate: the engine may approve the plan's features for you within its risk tiers and limits. The mandate is part of the sealed approval, so it holds only as you saw it; config.yaml can narrow it, never widen it. This shows what was granted, what holds now and, when it does not hold, why. It reads only.
+
+```sh
+agentready mandate show
+agentready mandate show --plan AR-PLAN-0001 --json
 ```
 
 ## `mcp list`
@@ -1276,6 +1453,72 @@ Reads each open pull request of the project with gh. One merged at the head it w
 ```sh
 agentready pr sync
 agentready pr sync AR-FEAT-0001 --json
+```
+
+## `production answers`
+
+Record what the product handles, from the interview
+
+Six plain questions pick the production bar: will people sign in, does it keep personal data, does money move through it, is it reachable from the internet, do several customers share it, can people upload files. Every answer is required, yes or no.
+
+```sh
+agentready production answers --accounts yes --personal-data yes --payments no --public yes --multi-tenant no --uploads no
+agentready production answers --accounts no --personal-data no --payments no --public no --multi-tenant no --uploads no --json
+```
+
+## `production bar`
+
+List what a real product of this kind needs, and how each item stands
+
+Lazy mode adds production requirements whether or not the person asked: no secrets in the code, pinned and checked libraries, tests before every merge, and, depending on the project's types and what it handles, safe sign-in, access only to what each person may see, privacy, payments that never charge twice, backups with a restore tried, and more. Each item is met by evidence or waived by a person. Under profile lazy the plan's last phase cannot close while one is open.
+
+```sh
+agentready production bar
+agentready production bar --json
+```
+
+## `production cell <role:resource:action>`
+
+Give a cell of the access matrix its outcome and its test
+
+--expect allow or deny, and --test the name of the test that tries it; the name must appear in the code for the cell to count.
+
+```sh
+agentready production cell member:invoice:change --expect deny --test TestMemberCannotChangeAnInvoice
+agentready production cell logged-out:profile:read --expect deny --test test_profile_needs_sign_in
+```
+
+## `production evidence <item>`
+
+Record what shows that an item of the production bar is met
+
+The note is shown to the person at the phase gate beside the item: name the test, the run or the check behind it.
+
+```sh
+agentready production evidence PB-AUTH --note "auth suite in internal/auth: lockout after 5 tries, session expiry"
+agentready production evidence PB-DOCS --note "README steps run in CI" --json
+```
+
+## `production matrix`
+
+Set out or show the access matrix: who may do what to which resource
+
+With --roles, --resources and --actions (comma lists) it sets out the matrix; logged-out is always a role, and other-tenant too once the interview recorded that several customers share the product. Every cell role:resource:action then needs its outcome and a named test ('production cell'). Under profile lazy the access and tenant items of the production bar are met only by a complete matrix whose tests appear in the code, and another customer's user must be denied every cell. Without flags it shows the matrix. Setting it out again starts every cell anew.
+
+```sh
+agentready production matrix --roles admin,member --resources invoice,profile --actions read,change
+agentready production matrix --json
+```
+
+## `production waive <item>`
+
+Decide that an item of the production bar does not apply (human only)
+
+Only a person decides that a production requirement does not apply to the product, in their own terminal.
+
+```sh
+agentready production waive PB-PERF --reason "an internal tool for three people"
+agentready production waive PB-A11Y --reason "…"
 ```
 
 ## `push [branch]`
@@ -1953,6 +2196,28 @@ Restores the work status the task had before the block. A task blocked by an esc
 ```sh
 agentready task unblock AR-TASK-0002
 agentready task unblock AR-TASK-0002 --reason "AR-Q-0003 answered"
+```
+
+## `tests run-sealed <feature>`
+
+Run a feature's hidden sealed tests on a fresh checkout of its head
+
+Copies the hidden sealed tests from the vault into a temporary checkout of the feature's head and runs the command gates of the feature profile there. The working tree never holds them. Lazy mode needs a passing run at the head before the mandate approves the merge.
+
+```sh
+agentready tests run-sealed AR-FEAT-0001
+agentready tests run-sealed AR-FEAT-0001 --json
+```
+
+## `tests seal <path>…`
+
+Seal acceptance tests of a feature so the implementer cannot change them (reviewer or tester)
+
+A tester session, the examiner, writes acceptance tests from the specification and seals them; a reviewer may seal tests it has read. A visible sealed file must be at its path, unchanged, at the feature's head: in Lazy mode, changing or removing one stops the run. --hidden keeps the files in the vault and takes them out of the working tree when git does not track them, so the implementer never sees them; 'tests run-sealed' runs them on a fresh checkout. Sealing a path again replaces it. An implementer session cannot seal.
+
+```sh
+agentready tests seal --feature AR-FEAT-0001 internal/auth/accept_test.go
+agentready tests seal --feature AR-FEAT-0001 --hidden internal/auth/hidden_test.go
 ```
 
 ## `trace`

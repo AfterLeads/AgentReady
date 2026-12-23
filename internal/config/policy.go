@@ -31,6 +31,7 @@ type Policy struct {
 	Checks            *Checks         `json:"checks,omitempty"`
 	Commits           *PolicyCommits  `json:"commits,omitempty"`
 	Docs              *PolicyDocs     `json:"docs,omitempty"`
+	Lazy              *Lazy           `json:"lazy,omitempty"`
 }
 
 // PolicyDocs are the documentation rules builtin:docs applies, in the policy once a gate in a profile runs it.
@@ -121,6 +122,10 @@ func PolicyOf(c Config) Policy {
 		d.Coupling, d.Changelog = sorted(d.Coupling), sorted(d.Changelog)
 		p.Docs = d
 	}
+	if c.Profile == "lazy" { // the mandate guards the work only under Lazy mode, so other policies keep their hash
+		l := c.Lazy
+		p.Lazy = &l
+	}
 	if checks || len(c.Checks.PreCommit) > 0 { // the check settings decide a result only when a gate or the hook runs a check
 		p.Checks = &Checks{Files: CheckFiles{MaxKB: c.Checks.Files.MaxKB, Forbidden: sorted(c.Checks.Files.Forbidden)},
 			Text: CheckText{Rules: sorted(c.Checks.Text.Rules)}, Workflows: c.Checks.Workflows, Ignore: sorted(c.Checks.Ignore),
@@ -189,7 +194,7 @@ func Weakenings(approved, next Policy) []string {
 		}
 	}
 
-	weaker("profile", []string{"sandbox", "guarded", "phase-gated"}, approved.Profile, next.Profile)
+	weaker("profile", []string{"sandbox", "lazy", "guarded", "phase-gated"}, approved.Profile, next.Profile)
 	removed("git.protected_branches", approved.ProtectedBranches, next.ProtectedBranches)
 	for _, gp := range []struct {
 		name     string
@@ -312,6 +317,28 @@ func Weakenings(approved, next Policy) []string {
 			added("git.commit.atomic.ignore", a.Atomic.Ignore, n.Atomic.Ignore)
 		}
 		flagOff("git.commit.atomic.match_types", a.Atomic.MatchTypes, n.Atomic.MatchTypes)
+	}
+	if a, n := approved.Lazy, next.Lazy; a != nil && n != nil { // leaving Lazy mode is reported as the profile change
+		if tierRank(n.AutoTier) > tierRank(a.AutoTier) {
+			add("lazy.auto_tier changes from %s to %s", a.AutoTier, n.AutoTier)
+		}
+		if tierRank(n.CheckpointTier) > tierRank(a.CheckpointTier) {
+			add("lazy.checkpoint_tier changes from %s to %s", a.CheckpointTier, n.CheckpointTier)
+		}
+		indep := func(v string) string {
+			if v == "auto" {
+				return "session"
+			}
+			return v
+		}
+		if rank(Independences, indep(n.Independence)) < rank(Independences, indep(a.Independence)) {
+			add("lazy.independence changes from %s to %s", a.Independence, n.Independence)
+		}
+		lowered("lazy.reviewers_t2", a.ReviewersT2, n.ReviewersT2)
+		lowered("lazy.mutation_min", a.MutationMin, n.MutationMin)
+		raised("lazy.max_unseen_merges", a.MaxUnseenMerges, n.MaxUnseenMerges)
+		raised("lazy.tripwires.denials_in_a_row", a.Tripwires.DenialsInARow, n.Tripwires.DenialsInARow)
+		raised("lazy.tripwires.denials_total", a.Tripwires.DenialsTotal, n.Tripwires.DenialsTotal)
 	}
 	if len(approved.Triggers) > 0 { // a policy approved before triggers were part of it has none to remove
 		removed("triggers", approved.Triggers, next.Triggers)

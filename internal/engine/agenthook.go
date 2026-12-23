@@ -17,6 +17,7 @@ import (
 	"github.com/afterleads/agentready/internal/eventlog"
 	"github.com/afterleads/agentready/internal/guard"
 	"github.com/afterleads/agentready/internal/items"
+	"github.com/afterleads/agentready/internal/lazy"
 	"github.com/afterleads/agentready/internal/memory/secrets"
 	"github.com/afterleads/agentready/internal/plan"
 	"github.com/afterleads/agentready/internal/platform"
@@ -84,6 +85,7 @@ func (e *Engine) GuardContext() guard.Context {
 	if s := e.State.Sessions[e.SessionID()]; s != nil {
 		ctx.Role = s.Role
 	}
+	ctx.TestGlobs = lazy.Rules{TestGlobs: e.Cfg.Tests.Globs}.TestPatterns()
 	ctx.Branch, _ = e.Work.Branch()
 	set, err := e.LoadItems()
 	if err == nil {
@@ -193,6 +195,9 @@ func (e *Engine) AgentHook(ev *agenthook.Event, orient func() string) (agenthook
 		out.Decision = &d
 		if d.Decision != guard.Allow && !e.DryRun {
 			e.recordDecision(ev, &call, d)
+		}
+		if !e.DryRun {
+			e.lazyTripwire(d.Decision == guard.Deny)
 		}
 	case agenthook.UserPrompt:
 		e.resetStopRounds(ev)

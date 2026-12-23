@@ -1,6 +1,10 @@
 package state
 
-import "github.com/afterleads/agentready/internal/eventlog"
+import (
+	"encoding/json"
+
+	"github.com/afterleads/agentready/internal/eventlog"
+)
 
 // task returns the task's state, creating it on first use.
 func (s *Snapshot) task(id, feature string) *Task {
@@ -52,6 +56,9 @@ func init() {
 				p.Hash = p.ProposedHash
 			}
 			p.Proposed, p.ProposedHash = 0, ""
+			if e.Str("approval") != "" { // a person's approval sets the mandate or ends it; an automatic elaboration keeps it
+				p.Mandate = e.Str("mandate")
+			}
 			if p.Status == "active" || p.Status == "paused" {
 				return // a later revision replaces the baseline; the plan stays where it was
 			}
@@ -63,6 +70,151 @@ func init() {
 			to = "draft"
 		}
 		p.Status = to
+	})
+	On("lazy.decided", func(s *Snapshot, e eventlog.Event) {
+		if d := e.Str("decision"); d == "auto" || d == "checkpoint" {
+			s.LazyUnseen = append(s.LazyUnseen, e.Subject["feature"]+" "+e.Str("tier")+" "+d)
+		}
+	})
+	On("lazy.mutation", func(s *Snapshot, e eventlog.Event) {
+		f := s.Features[e.Subject["feature"]]
+		if f == nil {
+			return
+		}
+		f.Mutation = &Mutation{Head: e.Str("head"), Planted: e.Int("planted"), Caught: e.Int("caught"), Missed: e.Strs("missed"), At: e.TS}
+	})
+	On("tests.sealed.ran", func(s *Snapshot, e eventlog.Event) {
+		if f := s.Features[e.Subject["feature"]]; f != nil {
+			passed, _ := e.Data["passed"].(bool)
+			f.SealedRun = &SealedRun{Head: e.Str("head"), Passed: passed, Failed: e.Str("failed")}
+		}
+	})
+	interview := func(s *Snapshot, plan string) *Interview {
+		if s.Interview == nil {
+			s.Interview = map[string]*Interview{}
+		}
+		iv := s.Interview[plan]
+		if iv == nil {
+			iv = &Interview{}
+			s.Interview[plan] = iv
+		}
+		if iv.Project == nil { // a snapshot leaves out empty maps
+			iv.Project = map[string]*Settled{}
+		}
+		if iv.Features == nil {
+			iv.Features = map[string]map[string]*Settled{}
+		}
+		return iv
+	}
+	On("interview.settled", func(s *Snapshot, e eventlog.Event) {
+		iv := interview(s, e.Subject["plan"])
+		st := &Settled{By: e.Str("by"), Note: e.Str("note"), At: e.TS}
+		if f := e.Subject["feature"]; f != "" {
+			if iv.Features[f] == nil {
+				iv.Features[f] = map[string]*Settled{}
+			}
+			iv.Features[f][e.Str("area")] = st
+			return
+		}
+		iv.Project[e.Str("area")] = st
+	})
+	On("interview.asked", func(s *Snapshot, e eventlog.Event) {
+		iv := interview(s, e.Subject["plan"])
+		iv.Questions = append(iv.Questions, &Question{N: len(iv.Questions) + 1, Feature: e.Subject["feature"], Topic: e.Str("topic"),
+			Text: e.Str("text"), AskedBy: e.Str("asked_by"), At: e.TS})
+	})
+	On("interview.answered", func(s *Snapshot, e eventlog.Event) {
+		iv := interview(s, e.Subject["plan"])
+		n := e.Int("n")
+		if n < 1 || n > len(iv.Questions) {
+			return
+		}
+		q := iv.Questions[n-1]
+		q.Answer, q.AnsweredAt = e.Str("answer"), e.TS
+	})
+	On("interview.round", func(s *Snapshot, e eventlog.Event) {
+		iv := interview(s, e.Subject["plan"])
+		iv.Rounds = append(iv.Rounds, e.Int("found"))
+	})
+	production := func(s *Snapshot) *Production {
+		if s.Production == nil {
+			s.Production = &Production{}
+		}
+		p := s.Production
+		if p.Data == nil {
+			p.Data = map[string]bool{}
+		}
+		if p.Evidence == nil {
+			p.Evidence = map[string]*Settled{}
+		}
+		if p.Waived == nil {
+			p.Waived = map[string]*Settled{}
+		}
+		return p
+	}
+	On("production.answers", func(s *Snapshot, e eventlog.Event) {
+		p := production(s)
+		p.Answered = true
+		for k, v := range e.Data {
+			if b, ok := v.(bool); ok {
+				p.Data[k] = b
+			}
+		}
+	})
+	On("production.evidence", func(s *Snapshot, e eventlog.Event) {
+		production(s).Evidence[e.Str("item")] = &Settled{By: e.Str("by"), Note: e.Str("note"), At: e.TS}
+	})
+	On("lazy.rescued", func(s *Snapshot, e eventlog.Event) {
+		s.LazyRescue = &LazyRescue{Step: e.Str("step"), Hint: e.Str("hint"), At: e.TS}
+	})
+	On("production.matrix", func(s *Snapshot, e eventlog.Event) {
+		production(s).Matrix = &AccessMatrix{Roles: e.Strs("roles"), Resources: e.Strs("resources"), Actions: e.Strs("actions"), Cells: map[string]*AccessCell{}}
+	})
+	On("production.cell", func(s *Snapshot, e eventlog.Event) {
+		p := production(s)
+		if p.Matrix == nil {
+			return
+		}
+		if p.Matrix.Cells == nil {
+			p.Matrix.Cells = map[string]*AccessCell{}
+		}
+		p.Matrix.Cells[e.Str("cell")] = &AccessCell{Expect: e.Str("expect"), Test: e.Str("test"), By: e.Str("by")}
+	})
+	On("production.waived", func(s *Snapshot, e eventlog.Event) {
+		production(s).Waived[e.Str("item")] = &Settled{By: "human", Note: e.Str("reason"), At: e.TS}
+	})
+	On("mandate.checkpoint", func(s *Snapshot, e eventlog.Event) {
+		s.LazyUnseen = nil
+		areas, _ := e.Data["areas"].(map[string]any)
+		for id, v := range areas {
+			m, _ := v.(map[string]any)
+			if m == nil {
+				continue
+			}
+			if s.LazyAreas == nil {
+				s.LazyAreas = map[string]*LazyArea{}
+			}
+			a := &LazyArea{}
+			a.Level, _ = m["level"].(string)
+			switch n := m["streak"].(type) {
+			case float64:
+				a.Streak = int(n)
+			case int:
+				a.Streak = n
+			case int64:
+				a.Streak = int(n)
+			case json.Number:
+				x, _ := n.Int64()
+				a.Streak = int(x)
+			}
+			s.LazyAreas[id] = a
+		}
+	})
+	On("mandate.revoked", func(s *Snapshot, e eventlog.Event) {
+		p := s.plan(e.Subject["plan"])
+		if a := e.Subject["approval"]; a != "" && p.Mandate == a {
+			p.Mandate, p.Revoked = "", a
+		}
 	})
 	On("plan.stage.completed", func(s *Snapshot, e eventlog.Event) {
 		p := s.plan(e.Subject["plan"])

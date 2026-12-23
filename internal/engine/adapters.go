@@ -18,6 +18,7 @@ import (
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/eventlog"
 	"github.com/afterleads/agentready/internal/guard"
+	"github.com/afterleads/agentready/internal/lazy"
 	"github.com/afterleads/agentready/internal/platform"
 )
 
@@ -86,7 +87,7 @@ func (e *Engine) adapterInput() (adapter.Input, []string, error) {
 		return adapter.Input{}, nil, err
 	}
 	in := adapter.Input{Kit: assets.Kit, Tree: commandTree(), VaultDir: ".agentready", Engine: eng, Rules: guardRules,
-		Roles: adapter.RoleOptions{ReviewModel: e.Cfg.Review.Model}}
+		Roles: adapter.RoleOptions{ReviewModel: e.Cfg.Review.Model, TestGlobs: lazy.Rules{TestGlobs: e.Cfg.Tests.Globs}.TestPatterns()}}
 	for _, r := range Constitution {
 		in.Constitution = append(in.Constitution, "- **"+r.ID+"** "+r.Rule)
 	}

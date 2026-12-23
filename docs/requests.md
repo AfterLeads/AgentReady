@@ -124,8 +124,8 @@ At every changing command AgentReady compares the policy of `config.yaml` with t
 Weaker means: removing a gate from a profile, changing a gate's command, parser or report, lowering or switching off
 its coverage floor, raising a limit or a budget (or removing it), loosening the budget mode, the approval settings,
 the review lenses or model diversity, the plan completeness, scope, deps or guard settings, removing a protected
-branch, a placeholder pattern or the new-skip check, or selecting a weaker profile (`sandbox` < `guarded` <
-`phase-gated`).
+branch, a placeholder pattern or the new-skip check, or selecting a weaker profile (`sandbox` < `lazy` <
+`guarded` < `phase-gated`).
 
 The approved policy is kept in `state/policy.json`, and its SHA-256 hash in the worklog. A record that no longer
 matches its hash is refused; `agentready doctor` reports it with the way back (`git -C <vault> log --

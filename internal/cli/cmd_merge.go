@@ -61,7 +61,14 @@ func runMerge(c *Ctx) (any, error) {
 	c.Printf("Merged %s (%s @ %s) into %s: %s\n", res.Feature, res.Branch, short(res.Head), res.Target, short(res.Commit))
 	c.Printf("  parents  : %s\n", strings.Join(shortAll(res.Parents), " "))
 	c.Printf("  gates    : %s profile on the merged tree, %s\n", res.Profile, res.Run)
-	c.Printf("  approval : %s consumed · review %s\n", res.Approval, orDash(res.Review))
+	switch {
+	case res.Approval != "":
+		c.Printf("  approval : %s consumed · review %s\n", res.Approval, orDash(res.Review))
+	case res.Lazy != nil:
+		c.Printf("  approval : the mandate of %s (%s, %s) · review %s\n", res.Lazy.Mandate, res.Lazy.Tier, res.Lazy.Decision, orDash(res.Review))
+	default: // into a phase branch: the phase gate approves the whole phase
+		c.Printf("  approval : at the phase gate · review %s\n", orDash(res.Review))
+	}
 	if len(res.Pushed) > 0 {
 		c.Printf("  pushed   : %s\n", strings.Join(res.Pushed, ", "))
 	}

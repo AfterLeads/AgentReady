@@ -6,6 +6,7 @@ func init() {
 		"AR-E0403": {CatHuman, "the confirmation code did not match", "the code typed back differs from the one shown, so nothing was recorded", "run the command again in your own terminal and type the code it shows"},
 		"AR-E0920": {CatEnv, "the approval key cannot be used: {reason}", "the key at {path} seals every human decision; it must lie outside every repository and be readable by its owner only", "{do}"},
 		"AR-E0921": {CatBlocked, "{subject} is not ready for approval", "{conditions}", "{do}"},
+		"AR-E0998": {CatBlocked, "{feature} needs no approval of its own: the mandate of {mandate} covers it ({tier}, {decision})", "with profile lazy, a person approves a merge into the phase branch only when the mandate does not cover it", "run 'agentready merge {feature}'"},
 		"AR-E0922": {CatBlocked, "this project approves per {granularity}, not per feature", "approval.granularity is {granularity}: one approval covers the whole phase at its gate", "carry on with the next feature; the phase gate asks for the approval ('agentready phase close <phase>')"},
 		"AR-E0923": {CatConflict, "{approval} is {status}", "{why}", "{do}"},
 		"AR-E0924": {CatBlocked, "{plan} has no PASS plan review of revision {revision}", "{why}", "run 'agentready review request --plan {plan}' and let a separate reviewer session finish it"},

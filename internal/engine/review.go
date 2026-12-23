@@ -13,6 +13,7 @@ import (
 	"github.com/afterleads/agentready/internal/eventlog"
 	"github.com/afterleads/agentready/internal/gitx"
 	"github.com/afterleads/agentready/internal/items"
+	"github.com/afterleads/agentready/internal/lazy"
 	"github.com/afterleads/agentready/internal/review"
 	"github.com/afterleads/agentready/internal/speccheck"
 	"github.com/afterleads/agentready/internal/state"
@@ -214,6 +215,9 @@ func (e *Engine) ReviewRequest(id string) (*ReviewView, error) {
 			case !stale && last.Verdict == review.RequestChanges:
 				return core.M("AR-E0910", "{review}", last.ID, "{status}", "REQUEST_CHANGES at the current head", "{why}", "nothing changed on "+fs.Branch+" since the findings",
 					"{do}", "fix the findings with new commits, resolve each with 'agentready finding resolve <finding> --commit <commit>', then request the next round")
+			case !stale && last.Verdict == review.Pass && st.Lazy != nil && lazy.WantsReviewer(st.Lazy.Why):
+				// Lazy mode: the change needs another independent reviewer, so a further round at the same head is
+				// a second opinion, not a repeat; the passing reviews before it still count.
 			case !stale && last.Verdict == review.Pass:
 				return core.M("AR-E0910", "{review}", last.ID, "{status}", "PASS at the current head", "{why}", "nothing changed on "+fs.Branch+" since the review",
 					"{do}", "continue with 'agentready approval request --feature "+f.ID+"'")
@@ -1164,6 +1168,8 @@ func (e *Engine) ReviewSubmit(id, verdict, token, summary string) (*ReviewView, 
 	case review.Pass:
 		if r.Kind == review.KindPlan {
 			v.Next = "agentready approval request --plan " + r.Plan
+		} else if e.lazyOn() {
+			v.Next = "agentready lazy next (the mandate decides the merge, or names what it still needs)"
 		} else {
 			v.Next = "agentready approval request --feature " + r.Feature
 		}

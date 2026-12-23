@@ -103,3 +103,27 @@ func TestAR_AC_11061_ImplementerAndExplorerMatchTheGoldenFiles(t *testing.T) {
 		t.Fatal("an unknown tool has no rendering")
 	}
 }
+
+// The tester writes acceptance tests and nothing else: OpenCode may edit only test files (the last matching rule
+// wins), Claude Code keeps Write and Edit under the guard's hooks, and every tool gets the tester's allowlist.
+func TestTesterWritesTestFilesOnly(t *testing.T) {
+	rs := roles(t)
+	r := rs["agentready-tester"]
+	if r == nil || r.ReadOnly() || !r.TestsOnly() || !r.Limited() {
+		t.Fatalf("the tester role: %+v", r)
+	}
+	for _, tool := range adapter.RoleTools {
+		golden(t, "roles/"+tool+"/agentready-tester.md", []byte(render(t, r, tool, adapter.RoleOptions{})))
+	}
+	oc := render(t, r, adapter.ToolOpenCode, adapter.RoleOptions{TestGlobs: []string{"**/*_test.go"}})
+	deny := strings.Index(oc, "resource: \"*\"\n    effect: deny")
+	allow := strings.Index(oc, "resource: \"**/*_test.go\"\n    effect: allow")
+	if deny < 0 || allow < deny || !strings.Contains(oc, "resource: \"*_test.go\"\n    effect: allow") ||
+		!strings.Contains(oc, "agentready tests seal *") || strings.Contains(oc, "agentready review *") {
+		t.Fatalf("the OpenCode tester:\n%s", oc)
+	}
+	cc := render(t, r, adapter.ToolClaude, adapter.RoleOptions{})
+	if !strings.Contains(cc, "tools: Read, Grep, Glob, Bash, Write, Edit") || !strings.Contains(cc, "You may create and edit test files only") {
+		t.Fatalf("the Claude Code tester:\n%s", cc)
+	}
+}

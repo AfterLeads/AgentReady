@@ -220,6 +220,28 @@ func (e *Engine) phaseDoD(s *items.Set, id string) (*PhaseDoD, error) {
 	if !p3.Pass {
 		p3.Command = "agentready evidence add --exit " + strings.Fields(p3.Detail[0])[0] + " --note \"<what shows it>\""
 	}
+	// Under Lazy mode the plan's last phase also needs every item of the production bar met or waived by a person.
+	if e.lazyOn() && n == len(p.Roadmap) && d.Status != "closed" {
+		bar := e.Production()
+		switch {
+		case !bar.Answered:
+			p3.Pass = false
+			p3.Detail = append(p3.Detail, "production bar: what the product handles is not recorded")
+			if p3.Command == "" {
+				p3.Command = "agentready production answers --accounts yes|no --personal-data yes|no --payments yes|no --public yes|no --multi-tenant yes|no --uploads yes|no"
+			}
+		case bar.Open > 0:
+			p3.Pass = false
+			for _, r := range bar.Items {
+				if r.Status == "open" {
+					p3.Detail = append(p3.Detail, "production bar "+r.ID+": "+r.Plain)
+				}
+			}
+			if p3.Command == "" {
+				p3.Command = "agentready production bar"
+			}
+		}
+	}
 
 	// P4: no open blocker finding and no open escalation on the phase, its features or their tasks.
 	p4 := PhaseCondition{ID: "P4", Text: "no open blocker finding and no open escalation", Pass: true, Detail: []string{}}
@@ -333,7 +355,24 @@ func (e *Engine) phaseRequest(s *items.Set, id string) (*approval.Record, error)
 	r.Summary.Title = d.Title
 	r.Summary.Verify = e.verifySummary(d.Run)
 	r.Summary.Overview = phaseOverview(d)
-	r.NoTest = "each feature of the phase passed its own review and approval; read the summary"
+	if e.lazyOn() {
+		for _, entry := range e.State.LazyUnseen {
+			r.Summary.Overview = append(r.Summary.Overview, "approved under the mandate, not looked at yet: "+entry)
+		}
+		r.Summary.Overview = append(r.Summary.Overview, e.productionLines()...)
+		// The person has not looked at what the mandate approved: this card is their one look, so it carries the
+		// hands-on checks of those features.
+		for _, entry := range e.State.LazyUnseen {
+			if f := s.Features[s.Resolve(strings.SplitN(entry, " ", 2)[0])]; f != nil && f.HumanTest != nil {
+				for _, st := range f.HumanTest.Steps {
+					r.HumanTest = append(r.HumanTest, approval.Step{Do: f.ID + ": " + st.Do, Expect: st.Expect})
+				}
+			}
+		}
+	}
+	if len(r.HumanTest) == 0 {
+		r.NoTest = "each feature of the phase passed its own review and approval; read the summary"
+	}
 	return r, nil
 }
 
@@ -369,6 +408,7 @@ type PhaseCloseResult struct {
 	Into        string    `json:"into,omitempty"`
 	MergeCommit string    `json:"merge_commit,omitempty"`
 	Pushed      []string  `json:"pushed,omitempty"`
+	Looked      []string  `json:"looked,omitempty"` // merges approved under the mandate that the approved phase card showed the person
 	Summary     []string  `json:"summary"`
 	DoD         *PhaseDoD `json:"dod"`
 	Next        string    `json:"next"`
@@ -496,6 +536,13 @@ func (e *Engine) PhaseClose(id string) (*PhaseCloseResult, error) {
 	}
 	if err := e.V.Tag(res.VaultTag, "phase "+d.Phase+" closed: tag "+d.Tag+" at "+d.Head); err != nil {
 		return nil, err
+	}
+	// The person approved a phase card that listed the merges the mandate approved and their hands-on checks: that is
+	// their look at them, so it counts as a checkpoint and they are not asked again.
+	if e.lazyOn() && d.Approval != "" && len(e.State.LazyUnseen) > 0 {
+		if look, err := e.MandateCheckpoint("phase gate "+d.Approval, nil, "approved the phase card that listed these merges"); err == nil {
+			res.Looked = look.Seen
+		}
 	}
 	if res.MergeCommit != "" && e.Cfg.Git.Push == "auto" && e.Repo.HasRemote(e.Cfg.Git.Remote) {
 		if err := e.pushBranch(d.Into, d.Phase, "phase close"); err == nil {
