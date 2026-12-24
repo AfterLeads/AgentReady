@@ -179,21 +179,23 @@ func (e *Engine) restoreFile(commit, rel string) (bool, error) {
 	if mode == "160000" || mode == "120000" { // submodules and links are left to the user
 		return false, nil
 	}
-	data, err := e.Work.RunBytes(nil, "cat-file", "blob", commit+":"+rel)
-	if err != nil {
-		return false, gitx.Wrap(err)
-	}
-	if cur, err := os.ReadFile(dst); err == nil && string(cur) == string(data) {
-		return false, nil
+	// The snapshot holds what 'git add' made of the file (with core.autocrlf off): its clean filter and end-of-line
+	// attributes applied, so a Git LFS file is its pointer. The file is compared and written back through the same
+	// conversions, the other way for the write, as a checkout does, so it comes back as it was, not as the repository
+	// stores it. Only the working file changes: the index is left alone.
+	want := strings.Fields(strings.TrimSpace(line))
+	if platform.Exists(dst) && !platform.IsDir(dst) && len(want) >= 3 {
+		if have, err := e.Work.Run("-c", "core.autocrlf=false", "hash-object", "--path="+rel, "--", dst); err == nil && strings.TrimSpace(have) == want[2] {
+			return false, nil
+		}
 	}
 	if err := platform.MkdirAll(filepath.Dir(dst)); err != nil {
 		return false, err
 	}
-	perm := os.FileMode(0o644)
-	if mode == "100755" {
-		perm = 0o755
+	if _, err := e.Work.Run("-c", "core.autocrlf=false", "restore", "--source="+commit, "--worktree", "--", ":(literal)"+rel); err != nil {
+		return false, gitx.Wrap(err)
 	}
-	return true, platform.WriteFile(dst, data, perm)
+	return true, nil
 }
 
 func orDetachedHead(b string) string {

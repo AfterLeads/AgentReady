@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -280,6 +282,12 @@ func TestLazyMandateAsksAPersonWhenEvidenceIsMissing(t *testing.T) {
 	if f4 := prereq(t, p.r, p.feat, "F4"); !passes(f4) {
 		t.Fatalf("F4 after the person approved: %v", f4)
 	}
+	// The person's approval settles what the mandate left to them: the next step is the merge, not the missing check.
+	p.impl.Must(t, "production", "answers", "--accounts", "no", "--personal-data", "no", "--payments", "no", "--public", "no",
+		"--multi-tenant", "no", "--uploads", "no")
+	if n := data(t, p.r.Must(t, "lazy", "next", "--json")); n["who"] != "agent" || n["command"] != "agentready merge "+p.feat {
+		t.Fatalf("the step after the person's approval: %v", n)
+	}
 	m := data(t, p.impl.Must(t, "merge", p.feat, "--json"))
 	if m["lazy"] != nil || m["approval"] != apr {
 		t.Fatalf("a person's approval, not the mandate, covers the merge: %s", toJSON(m))
@@ -307,6 +315,21 @@ func TestLazyMandateApprovesWithoutAListing(t *testing.T) {
 	p.impl.Must(t, "merge", p.feat)
 }
 
+// TestLazyTierReadsEveryPathAsItIs: a workflow file whose name git would quote (a quote in it) is still CI, so the
+// mandate leaves it to the person.
+func TestLazyTierReadsEveryPathAsItIs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows file names cannot hold a quote")
+	}
+	p := lazyReviewProject(t, map[string]string{"auto_tier": "T2", "reviewers_t2": "1", "mutation_min": "0"}, true)
+	testkit.WriteFile(t, p.dir, ".github/workflows/a\"b.yml", "on: push\n")
+	commit(t, p.dir, "ci: a workflow", "")
+	lz := data(t, p.r.Run("feature", "status", p.feat, "--json"))["lazy"].(map[string]any)
+	if lz["tier"] != "T3" || !strings.Contains(toJSON(lz["tier_reasons"]), `.github/workflows/a\"b.yml`) {
+		t.Fatalf("the tier of a quoted workflow name: %s", toJSON(lz))
+	}
+}
+
 // TestLazyHousekeepingAndTripwires: the mandate approves only housekeeping a person can undo (deleting the feature's
 // own files and the branch of a merged feature); the guard denying the agent again and again stops the run.
 func TestLazyHousekeepingAndTripwires(t *testing.T) {
@@ -321,13 +344,17 @@ func TestLazyHousekeepingAndTripwires(t *testing.T) {
 			t.Fatalf("%s, the feature's own file: %v %v", own, d["effective"], d["decision"])
 		}
 	}
-	for _, theirs := range []string{"main.go", "internal/auth/session.go"} {
+	// An untracked secrets file would move into the vault's backups: a person decides where it goes.
+	testkit.WriteFile(t, p.dir, ".env.local", "TOKEN=x\n")
+	for _, theirs := range []string{"main.go", "internal/auth/session.go", ".env.local"} {
 		if d := file(theirs); d["effective"] != "pending" {
 			t.Fatalf("%s needs a person: %v", theirs, d["effective"])
 		}
 	}
-	if err := os.Remove(filepath.Join(p.dir, "docs", "tmp-notes.md")); err != nil {
-		t.Fatal(err)
+	for _, f := range []string{"docs/tmp-notes.md", ".env.local"} {
+		if err := os.Remove(filepath.Join(p.dir, filepath.FromSlash(f))); err != nil {
+			t.Fatal(err)
+		}
 	}
 	p.passReview(t)
 	p.impl.Must(t, "merge", p.feat)
@@ -359,6 +386,49 @@ func TestLazyHousekeepingAndTripwires(t *testing.T) {
 	}
 	if res := p.impl.Run("mandate", "revoke", "--reason", "x"); res.Code == 0 {
 		t.Fatal("changing commands refuse during the stop")
+	}
+}
+
+// TestLazyTripwiresHoldTheSealedMandate: config.yaml widened by an approved policy request does not loosen the
+// tripwires the person sealed with the plan: the mandate is the ceiling.
+func TestLazyTripwiresHoldTheSealedMandate(t *testing.T) {
+	p := lazyReviewProject(t, map[string]string{"reviewers_t2": "1", "mutation_min": "0", "denials_in_a_row": "2", "denials_total": "5"}, true)
+	cfg := vaultFile(t, p.dir, "config.yaml")
+	cfg = regexp.MustCompile(`(?m)^(\s+)denials_in_a_row: .*$`).ReplaceAllString(cfg, "${1}denials_in_a_row: 9")
+	cfg = regexp.MustCompile(`(?m)^(\s+)denials_total: .*$`).ReplaceAllString(cfg, "${1}denials_total: 20")
+	writeVault(t, p.dir, "config.yaml", cfg)
+	testkit.AcceptPolicy(t, p.dir, p.clock)
+	if v := data(t, p.r.Must(t, "mandate", "show", "--json")); v["status"] != "active" || toJSON(v["effective"].(map[string]any)["tripwires"]) != `{"denials_in_a_row":2,"denials_total":5}` {
+		t.Fatalf("the mandate after the wider policy: %s", toJSON(v))
+	}
+	hook := func(cmd string) string {
+		p.impl.Input = `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"` + cmd + `"}}`
+		defer func() { p.impl.Input = "" }()
+		return p.impl.Run("hook", "agent", "--tool", "claude-code", "--event", "pre-tool").Stdout
+	}
+	hook("git push --force origin main")
+	// The agent the tripwire watches cannot reset its count: the file is one only the engine writes.
+	var counts []string
+	_ = filepath.WalkDir(filepath.Join(p.dir, ".agentready"), func(path string, d os.DirEntry, err error) error {
+		if err == nil && (d.Name() == "lazy-denials.json" || d.Name() == "lazy-attempts.json") {
+			counts = append(counts, path)
+		}
+		return nil
+	})
+	if len(counts) == 0 {
+		t.Fatal("no denial count was written")
+	}
+	for _, f := range counts {
+		p.impl.Input = `{"hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":` + strconv.Quote(f) + `,"content":"{}"}}`
+		out := p.impl.Run("hook", "agent", "--tool", "claude-code", "--event", "pre-tool").Stdout
+		p.impl.Input = ""
+		if !strings.Contains(out, `"permissionDecision":"deny"`) {
+			t.Fatalf("the agent may write %s: %s", f, out)
+		}
+	}
+	hook("git push --force origin main")
+	if st := data(t, p.r.Must(t, "status", "--json"))["stop"]; st == nil || !strings.Contains(toJSON(st), "Lazy mode tripwire") {
+		t.Fatalf("two denials in a row under a sealed limit of 2: %v", st)
 	}
 }
 
@@ -496,6 +566,23 @@ func TestProductionBar(t *testing.T) {
 	if !strings.Contains(toJSON(conds["P3"]), "production bar PB-PRIVACY") || strings.Contains(toJSON(conds["P3"]), "production bar PB-AUTH") {
 		t.Fatalf("P3 lists the open items only: %v", conds["P3"])
 	}
+	// An earlier yes turned into no takes items off the bar: only the person does that. A yes added is anyone's.
+	narrow := []string{"production", "answers", "--accounts", "no", "--personal-data", "yes", "--payments", "no", "--public", "no",
+		"--multi-tenant", "no", "--uploads", "no"}
+	if res := p.impl.Run(narrow...); res.Code != 5 {
+		t.Fatalf("an agent answered no to sign-in after the person's yes: %d %s", res.Code, res.Stdout)
+	}
+	if ids := toJSON(data(t, p.r.Must(t, "production", "bar", "--json"))["items"]); !strings.Contains(ids, "PB-AUTH") {
+		t.Fatalf("the refused change took PB-AUTH off: %s", ids)
+	}
+	p.impl.Must(t, "production", "answers", "--accounts", "yes", "--personal-data", "yes", "--payments", "no", "--public", "no",
+		"--multi-tenant", "no", "--uploads", "yes")
+	if res := p.human().RunHuman(narrow...); res.Code != 0 {
+		t.Fatalf("the person's change: %d %s", res.Code, res.Stderr)
+	}
+	if ids := toJSON(data(t, p.r.Must(t, "production", "bar", "--json"))["items"]); strings.Contains(ids, "PB-AUTH") {
+		t.Fatalf("after the person's no: %s", ids)
+	}
 }
 
 // TestLazyNextWalksTheRun: lazy next names each step and who takes it, from the interview to the merge.
@@ -509,13 +596,18 @@ func TestLazyNextWalksTheRun(t *testing.T) {
 		t.Fatalf("the inbox puts the run's step first:\n%s", in.Stdout)
 	}
 	lazyConfig(t, nil)(p.dir)
-	// lazyConfig settled the interview; the plan is next.
-	if n := next(p.r); n["who"] != "agent" || !strings.Contains(n["command"].(string), "plan propose") {
+	// lazyConfig settled the interview; the six production questions are the person's, then the plan is next.
+	if n := next(p.r); n["who"] != "person" || !strings.Contains(n["command"].(string), "production answers") {
 		t.Fatalf("after the interview: %v", n)
+	}
+	p.r.Must(t, "production", "answers", "--accounts", "no", "--personal-data", "no", "--payments", "no", "--public", "no",
+		"--multi-tenant", "no", "--uploads", "no")
+	if n := next(p.r); n["who"] != "agent" || !strings.Contains(n["command"].(string), "plan propose") {
+		t.Fatalf("after the answers: %v", n)
 	}
 
 	q := lazyReviewProject(t, map[string]string{"reviewers_t2": "1", "mutation_min": "0"}, true)
-	if n := next(q.r); n["who"] != "agent" || !strings.Contains(n["command"].(string), "production answers") {
+	if n := next(q.r); n["who"] != "person" || !strings.Contains(n["command"].(string), "production answers") {
 		t.Fatalf("production answers first: %v", n)
 	}
 	q.impl.Must(t, "production", "answers", "--accounts", "no", "--personal-data", "no", "--payments", "no", "--public", "no",
@@ -544,6 +636,24 @@ func TestLazyNextWalksTheRun(t *testing.T) {
 	q.impl.Must(t, "merge", q.feat)
 	if n := next(q.r); n["command"] == "agentready merge "+q.feat {
 		t.Fatalf("after the merge: %v", n)
+	}
+}
+
+// TestLazyNextGoesOnWithoutAMandate: once the mandate is revoked the run is not stuck on it: every merge asks the
+// person, and lazy next names that approval.
+func TestLazyNextGoesOnWithoutAMandate(t *testing.T) {
+	q := lazyReviewProject(t, map[string]string{"reviewers_t2": "1", "mutation_min": "0"}, true)
+	q.impl.Must(t, "production", "answers", "--accounts", "no", "--personal-data", "no", "--payments", "no", "--public", "no",
+		"--multi-tenant", "no", "--uploads", "no")
+	q.passReview(t)
+	q.impl.Must(t, "mandate", "revoke", "--reason", "I want to see each feature")
+	n := data(t, q.r.Must(t, "lazy", "next", "--json"))
+	if n["who"] != "agent" || n["command"] != "agentready approval request --feature "+q.feat || !strings.Contains(toJSON(n["why"]), "no mandate holds") {
+		t.Fatalf("the step after the revoke: %v", n)
+	}
+	apr := data(t, q.impl.Must(t, "approval", "request", "--feature", q.feat, "--json"))["id"].(string)
+	if n := data(t, q.r.Must(t, "lazy", "next", "--json")); n["who"] != "person" || n["command"] != "agentready approve "+apr {
+		t.Fatalf("the person's approval: %v", n)
 	}
 }
 
@@ -704,6 +814,8 @@ func TestLazyQuestionHuntAndBuildQuestions(t *testing.T) {
 		t.Fatalf("another hunt: %v", n)
 	}
 	rev.Must(t, "interview", "round", "--found", "0")
+	person.Must(t, "production", "answers", "--accounts", "no", "--personal-data", "no", "--payments", "no", "--public", "no",
+		"--multi-tenant", "no", "--uploads", "no")
 	if n := next(p.r); n["who"] != "agent" || !strings.Contains(n["command"].(string), "plan propose") {
 		t.Fatalf("after the hunt: %v", n)
 	}
@@ -714,6 +826,35 @@ func TestLazyQuestionHuntAndBuildQuestions(t *testing.T) {
 	}
 	if res := impl.Run("plan", "propose", "--reason", "first complete plan", "--json"); errCode(t, res) != "AR-E0713" {
 		t.Fatalf("proposed with an open question: %s", res.Stdout)
+	}
+}
+
+// TestTheHuntReadsEverySettledArea: a round of the question hunt counts only for the areas settled before it; an
+// area settled after the last round, which that round never read, asks for another round before the proposal.
+func TestTheHuntReadsEverySettledArea(t *testing.T) {
+	p := newProject(t, false)
+	lazyConfig(t, nil)(p.dir) // every area settled, then a round that found nothing
+	p.r.Must(t, "production", "answers", "--accounts", "no", "--personal-data", "no", "--payments", "no", "--public", "no",
+		"--multi-tenant", "no", "--uploads", "no")
+	if v := data(t, p.r.Must(t, "interview", "status", "--json")); v["done"] != true {
+		t.Fatalf("after the round: %v", v)
+	}
+	p.r.Must(t, "interview", "settle", "money", "--by", "answer", "--note", "a one-off price, paid by card")
+	v := data(t, p.r.Must(t, "interview", "status", "--json"))
+	if v["done"] != false || !strings.Contains(v["why"].(string), "after the last round") {
+		t.Fatalf("an area settled after the round: %v", v)
+	}
+	if n := data(t, p.r.Must(t, "lazy", "next", "--json")); n["who"] != "reviewer" || !strings.Contains(n["command"].(string), "interview round") {
+		t.Fatalf("the next step: %v", n)
+	}
+	impl := &testkit.Runner{Dir: p.dir, Clock: p.clock, Env: map[string]string{"AGENTREADY_SESSION": p.session(t)}}
+	if res := impl.Run("plan", "propose", "--reason", "first complete plan", "--json"); errCode(t, res) != "AR-E0713" {
+		t.Fatalf("proposed before the hunt read the new area: %s", res.Stdout)
+	}
+	rp := &reviewProject{doneProject: &doneProject{project: p}}
+	rp.runner(rp.reviewer(t)).Must(t, "interview", "round", "--found", "0")
+	if v := data(t, p.r.Must(t, "interview", "status", "--json")); v["done"] != true {
+		t.Fatalf("after another round: %v", v)
 	}
 }
 
@@ -861,5 +1002,64 @@ func TestOneModelGetsATester(t *testing.T) {
 	if n["who"] != "agent" || n["command"] != "agentready tests run-sealed "+p.feat || !strings.Contains(n["what"].(string), "never a test") ||
 		!strings.Contains(toJSON(n["if_stuck"]), "seal it again") {
 		t.Fatalf("after the hidden test failed: %v", n)
+	}
+}
+
+// TestLazyRunHandsTheInstructionsOnStandardInput: every tool the driver runs gets only fixed words on its command
+// line and the whole multi-line instructions on standard input. On Windows an npm-installed tool is a .cmd file that
+// cmd.exe runs; it would cut an argument at the first line break and read & and | in it, so the instructions never go
+// on the command line.
+func TestLazyRunHandsTheInstructionsOnStandardInput(t *testing.T) {
+	q := lazyReviewProject(t, map[string]string{"reviewers_t2": "1", "mutation_min": "0"}, true)
+	q.impl.Must(t, "production", "answers", "--accounts", "no", "--personal-data", "no", "--payments", "no", "--public", "no",
+		"--multi-tenant", "no", "--uploads", "no")
+	q.passReview(t)
+	r := q.r
+	bin, out := t.TempDir(), t.TempDir()
+	for _, name := range []string{"claude", "opencode", "codex"} {
+		args, stdin := filepath.Join(out, name+".args"), filepath.Join(out, name+".stdin")
+		if runtime.GOOS == "windows" {
+			// The shape of an npm shim: cmd.exe runs it, as it would run opencode.cmd.
+			script := "@echo off\r\n(for %%a in (%*) do @echo %%~a)> \"" + args + "\"\r\nmore > \"" + stdin + "\"\r\n"
+			if err := os.WriteFile(filepath.Join(bin, name+".cmd"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		script := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '" + args + "'\ncat > '" + stdin + "'\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	dry := r.Must(t, "lazy", "run", "--tool", "codex", "--dry-run").Stdout
+	if !strings.Contains(dry, "codex exec -\n") || !strings.Contains(dry, "standard input") || !strings.Contains(dry, "    Step: ") {
+		t.Fatalf("the dry run shows the command line and the instructions apart:\n%s", dry)
+	}
+	want := map[string]string{"claude-code": "claude", "opencode": "opencode", "codex": "codex"}
+	fixed := map[string][]string{"claude": {"-p"}, "opencode": {"run"}, "codex": {"exec", "-"}}
+	for tool, name := range want {
+		res := data(t, r.Must(t, "lazy", "run", "--tool", tool, "--max-steps", "1", "--json"))
+		steps, _ := res["steps"].([]any)
+		if len(steps) != 1 {
+			t.Fatalf("%s: one step runs: %s", tool, toJSON(res))
+		}
+		what := steps[0].(map[string]any)["what"].(string)
+		b, err := os.ReadFile(filepath.Join(out, name+".args"))
+		if err != nil {
+			t.Fatalf("%s did not run: %v", name, err)
+		}
+		if got := strings.Fields(strings.ReplaceAll(string(b), "\r", "")); strings.Join(got, " ") != strings.Join(fixed[name], " ") {
+			t.Fatalf("%s's command line holds only its fixed words: %q", name, got)
+		}
+		b, err = os.ReadFile(filepath.Join(out, name+".stdin"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := strings.ReplaceAll(string(b), "\r", "")
+		if !strings.HasPrefix(in, "You work on this project with AgentReady in Lazy mode.") || !strings.Contains(in, "\nStep: "+what+"\n") ||
+			!strings.Contains(in, "never try to approve anything yourself.") {
+			t.Fatalf("%s got the whole instructions on standard input:\n%s", name, in)
+		}
 	}
 }

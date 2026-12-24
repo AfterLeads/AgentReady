@@ -204,3 +204,23 @@ func TestAR_AC_01347_ImportRepoWillRules(t *testing.T) {
 		t.Fatalf("a broken file: %d %s", res.Code, res.Stderr)
 	}
 }
+
+// TestImportRightAfterInitAdoptsTheImportedRules: init adopts no policy, so the import a person confirms right after
+// it is the first change and adopts the rules it writes; work then goes on instead of stopping at a policy that the
+// import itself adopted from the file it replaced.
+func TestImportRightAfterInitAdoptsTheImportedRules(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	r := &testkit.Runner{Dir: dir}
+	r.Must(t, "init")
+	testkit.WriteFile(t, dir, ".repowill/policy.toml", "schema_version = 1\n[dependencies.licenses]\nallowed = [\"GPL-3.0\"]\n")
+	if res := r.RunHuman("import", "repowill", "--write"); res.Code != 0 {
+		t.Fatalf("write: %d %s %s", res.Code, res.Stdout, res.Stderr)
+	}
+	if res := r.Run("session", "start", "--tool", "t", "--model", "m", "--role", "implementer"); res.Code != 0 {
+		t.Fatalf("the next changing command after the import: %d %s", res.Code, res.Stderr)
+	}
+	if res := r.Run("doctor"); !strings.Contains(res.Stdout, "policy") || strings.Contains(res.Stdout, "weakens") {
+		t.Fatalf("doctor: %s", res.Stdout)
+	}
+}

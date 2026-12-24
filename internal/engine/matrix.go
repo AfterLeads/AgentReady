@@ -2,7 +2,9 @@ package engine
 
 import (
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/eventlog"
@@ -107,6 +109,10 @@ func (e *Engine) ProductionCell(cell, expect, test string) (*MatrixView, error) 
 	}
 	if strings.TrimSpace(test) == "" {
 		return nil, core.M("AR-E0002", "{arg}", "--test", "{cmd}", "production cell")
+	}
+	// The name is searched for as one fixed string: a line break would make it several patterns, any of which counts.
+	if strings.IndexFunc(test, unicode.IsControl) >= 0 {
+		return nil, core.M("AR-E0005", "{value}", strconv.Quote(test), "{name}", "--test", "{reason}", "the name of one test, on one line", "{allowed}", "a test name without line breaks or control characters")
 	}
 	err := e.Mutate("production cell", func(t *Tx) error {
 		if err := t.Emit(eventlog.Event{Type: "production.cell", Data: map[string]any{"cell": cell, "expect": expect, "test": strings.TrimSpace(test),

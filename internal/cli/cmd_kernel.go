@@ -76,14 +76,15 @@ func init() {
 			Examples: []string{"agentready config explain", "agentready config explain gates"},
 			Who:      WhoAny, Run: runConfigExplain},
 		&Command{Path: "session start", Summary: "Start a session and print the orientation",
-			Help: "Every agent session names its tool, model and role (implementer, reviewer or explorer). One live session per worktree; " +
-				"a session whose lease expired is taken over.",
+			Help: "Every agent session names its tool, model and role (implementer, reviewer, explorer or tester). One live implementer " +
+				"session per worktree, beside which sessions of the other roles name themselves with --session; an implementer whose lease " +
+				"expired is taken over.",
 			Examples: []string{"agentready session start --tool claude-code --model opus --role implementer", "agentready session start --tool opencode --model gpt --role reviewer --json"},
 			Who:      WhoAny, Mutates: true,
 			Flags: func(fs *flag.FlagSet, c *Ctx) {
 				c.StrFlag(fs, "tool", "", "the agent tool, e.g. claude-code")
 				c.StrFlag(fs, "model", "", "the model name")
-				c.StrFlag(fs, "role", "", "implementer, reviewer or explorer")
+				c.StrFlag(fs, "role", "", "implementer, reviewer, explorer or tester")
 			},
 			Run: runSessionStart},
 		&Command{Path: "session end", Summary: "End the session in use",
@@ -144,7 +145,8 @@ func init() {
 			Examples: []string{"agentready migrate", "agentready migrate --json"},
 			Who:      WhoAny, Mutates: true, Run: runMigrate},
 		&Command{Path: "state rebuild", Summary: "Rebuild the snapshot from the worklog",
-			Help:     "The snapshot is a cache of the worklog; rebuilding it is always safe.",
+			Help: "The snapshot is a cache of the worklog, so rebuilding it loses nothing. A worklog whose hash chain is " +
+				"broken is refused (exit 3) and the snapshot is kept: a human restores the worklog first.",
 			Examples: []string{"agentready state rebuild", "agentready state rebuild --json"},
 			Who:      WhoAny, Mutates: true, Run: runStateRebuild},
 	)
@@ -498,6 +500,9 @@ func runConfigExplain(c *Ctx) (any, error) {
 	eff := config.Defaults()
 	if e, err := c.Engine(); err == nil {
 		eff = e.Cfg
+	} else if ce := core.As(err); ce.Code == "AR-E0201" || ce.Code == "AR-E0202" {
+		// The keys are still listed, since the refusal points here, but no value of the broken file is shown as set.
+		c.Warn("AR-W0201", "config.yaml does not validate, so every value shown is the default, not the file's: "+ce.What)
 	}
 	def := config.Defaults()
 	var out []keyInfo
@@ -923,16 +928,7 @@ func runStateRebuild(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var s *state.Snapshot
-	err = e.MutateDuringStop("state rebuild", func(t *engine.Tx) error {
-		var rerr error
-		s, rerr = state.Rebuild(e.Log)
-		if rerr != nil {
-			return rerr
-		}
-		e.State = s
-		return e.SaveState()
-	})
+	s, err := e.RebuildState()
 	if err != nil {
 		return nil, err
 	}

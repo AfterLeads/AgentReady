@@ -388,9 +388,21 @@ func itoa(n int) string {
 // set, leaves out whole files by their path in the diff.
 func ScanDiff(diff []byte, skip func(path string) bool) []Finding {
 	var out []Finding
-	file, line, skipping := "", 0, false
+	// left counts the lines the current hunk still adds or keeps: within a hunk an added line whose text starts with
+	// "++ " reads "+++ …" and is content, not the next file's header.
+	file, line, left, skipping := "", 0, 0, false
 	for _, l := range strings.Split(string(diff), "\n") {
 		switch {
+		case left > 0 && strings.HasPrefix(l, "+"):
+			if !skipping {
+				out = append(out, ScanLine(file, line, l[1:])...)
+			}
+			line++
+			left--
+		case left > 0 && strings.HasPrefix(l, " "):
+			line++
+			left--
+		case left > 0 && (strings.HasPrefix(l, "-") || strings.HasPrefix(l, "\\")):
 		case strings.HasPrefix(l, "+++ "):
 			file = strings.TrimPrefix(l, "+++ ")
 			if unq, err := strconv.Unquote(file); err == nil {
@@ -400,18 +412,20 @@ func ScanDiff(diff []byte, skip func(path string) bool) []Finding {
 			skipping = file == "/dev/null" || (skip != nil && skip(file))
 		case strings.HasPrefix(l, "@@ "):
 			// @@ -a,b +c,d @@
+			line, left = 0, 1
 			if i := strings.Index(l, " +"); i >= 0 {
 				num := l[i+2:]
-				if j := strings.IndexAny(num, ", "); j >= 0 {
+				if j := strings.IndexByte(num, ' '); j >= 0 {
 					num = num[:j]
 				}
-				line, _ = strconv.Atoi(num)
+				start, count, hasCount := strings.Cut(num, ",")
+				line, _ = strconv.Atoi(start)
+				if hasCount {
+					left, _ = strconv.Atoi(count)
+				}
 			}
-		case strings.HasPrefix(l, "+"):
-			if !skipping {
-				out = append(out, ScanLine(file, line, l[1:])...)
-			}
-			line++
+		default:
+			left = 0
 		}
 	}
 	return out

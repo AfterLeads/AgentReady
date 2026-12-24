@@ -112,6 +112,8 @@ func TestAR_AC_01350_UndoOfAWeakeningImport(t *testing.T) {
 	r, dir := verifyProject(t)
 	cfgPath := filepath.Join(dir, ".agentready", "config.yaml")
 	testkit.AcceptPolicy(t, dir, r.Clock)
+	// init adopts no policy: the first changing command does, so there is an approved policy to weaken.
+	r.Must(t, "adapter", "install", "generic")
 	before, _ := os.ReadFile(cfgPath)
 	testkit.WriteFile(t, dir, ".repowill/policy.toml", "[dependencies.licenses]\nallowed = [\"MIT\", \"Zlib\"]\n")
 	if res := r.Run("import", "repowill"); !strings.Contains(res.Stdout, "weakens the approved policy (deps.licences now contains Zlib)") {

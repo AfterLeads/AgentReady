@@ -4,6 +4,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/afterleads/agentready/internal/adapter"
@@ -31,7 +33,7 @@ func init() {
 			Who: WhoAny, Mutates: true,
 			Flags: func(fs *flag.FlagSet, c *Ctx) {
 				c.StrFlag(fs, "with", "", "optional parts to turn on, comma-separated (codex: agents, hooks); none turns them off; "+
-					"without it, installing again keeps the parts chosen before")
+					"without it, installing again keeps the parts chosen before; turning off a part an installed adapter has is a human decision")
 			},
 			Run: runAdapterInstall},
 		&Command{Path: "adapter status", Args: "[tool]…", Summary: "Show the installed adapters, their drift and protections",
@@ -111,7 +113,20 @@ func runAdapterInstall(c *Ctx) (any, error) {
 	if w := strings.TrimSpace(c.String("with")); w != "" {
 		with = splitTools([]string{w})
 	}
-	chs, err := e.AdapterInstall(splitTools(c.Args), with)
+	tools := splitTools(c.Args)
+	// Turning off an optional part of an installed adapter (Codex's hooks, OpenCode's plugin) takes a protection
+	// away, as removing the adapter does: the human channel decides it.
+	if dropped, err := e.AdapterOptionsDropped(tools, with); err != nil {
+		return nil, err
+	} else if len(dropped) > 0 {
+		if e, err = human(c, func(*engine.Engine) (string, error) {
+			return "Turn off " + strings.Join(dropped, ", ") + ": the adapter's files for it leave the project, and the tool " +
+				"stops getting the protections they gave it.", nil
+		}); err != nil {
+			return nil, err
+		}
+	}
+	chs, err := e.AdapterInstall(tools, with)
 	if err != nil {
 		return nil, err
 	}
@@ -290,6 +305,15 @@ func runAdapterSandbox(c *Ctx) (any, error) {
 		names = adapter.SandboxTools()
 	}
 	in := adapter.SandboxInput{Profile: e.Cfg.Profile, Network: e.Cfg.Guard.Network, VaultDir: brand.VaultDir}
+	if key, _ := e.KeyStatus(); key != "" {
+		// The folder that holds the approval key, written from the home folder as the tool's settings take it.
+		in.KeyDir = filepath.ToSlash(filepath.Dir(key))
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			if rel, err := filepath.Rel(home, filepath.Dir(key)); err == nil && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
+				in.KeyDir = "~/" + filepath.ToSlash(rel)
+			}
+		}
+	}
 	out := make([]SandboxView, 0, len(names))
 	for i, n := range names {
 		g, ok := adapter.SandboxGuidance(n, in)

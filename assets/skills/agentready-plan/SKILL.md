@@ -95,7 +95,8 @@ plan carries more of what they want:
 - Anything you are unsure of goes to the person with `agentready interview ask --topic <area> "…"`, never a guess.
 - Before proposing, hand the question hunt to the Reviewer agent: it reads the plan and every settled area afresh,
   asks each new question with `interview ask`, and records `agentready interview round --found <n>`. Repeat until a
-  round finds none; `agentready plan propose` refuses until then (AR-E0713).
+  round finds none; an area settled after a round needs another. `agentready plan propose` refuses until then
+  (AR-E0713).
 - After the person approves the plan, `agentready lazy next` names every next step and `agentready lazy run` drives
   them.
 

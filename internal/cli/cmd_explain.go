@@ -48,9 +48,9 @@ func runExplain(c *Ctx) (any, error) {
 	code, m, ok := lookupCode(arg)
 	if !ok {
 		if rule, cmd, ok := checkRule(arg); ok {
-			c.Printf("%s · a rule of the plan checks, reported by '%s'\n", rule, cmd)
+			c.Printf("%s · a rule of the checks, reported by '%s'\n", rule, cmd)
 			c.Printf("what: a finding of a check, not a refusal; the report line that carries it says what is wrong, where, and what to change\n")
-			c.Printf("do:   run '%s' again to see the line with its file and line number; fix every error before a plan is proposed\n", cmd)
+			c.Printf("do:   run '%s' again to see the line with its file and line number; %s\n", cmd, checkRuleDo[cmd])
 			return map[string]string{"code": rule, "kind": "check rule", "reported_by": cmd}, nil
 		}
 		return nil, core.M("AR-E0005", "{value}", arg, "{name}", "<code>", "{reason}", "no message has this code",
@@ -79,6 +79,19 @@ var checkRules = map[string]string{
 	"TSK": "agentready lint", "PLN": "agentready lint", "CNS": "agentready spec check", "SYN": "agentready spec check",
 	"CMP": "agentready spec score", "PLC": "agentready plan check", "GRF": "agentready plan check",
 	"TRC": "agentready trace", "DRF": "agentready trace",
+	"MEM": "agentready memory lint", "KIT": "agentready kit lint", "SEC": "agentready secrets scan",
+}
+
+// checkRuleDo says what to do about the findings of each command that reports check rules.
+var checkRuleDo = map[string]string{
+	"agentready lint":         "fix every error before a plan is proposed",
+	"agentready spec check":   "fix every error before a plan is proposed",
+	"agentready spec score":   "each rule costs points; the plan needs planning.min_completeness to be proposed",
+	"agentready plan check":   "fix every error before a plan is proposed",
+	"agentready trace":        "close every gap before a plan is proposed; drift is reported, never a failure",
+	"agentready memory lint":  "fix each entry, or replace it with 'agentready memory supersede'",
+	"agentready kit lint":     "run 'agentready kit export' to restore the engine's kit",
+	"agentready secrets scan": "remove the credential, rotate it, and keep it out of the vault and the commits",
 }
 
 // checkRule recognises the code of a check rule, which the message catalog does not hold.

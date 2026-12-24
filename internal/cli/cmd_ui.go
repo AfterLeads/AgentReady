@@ -391,7 +391,22 @@ func (b *uiBackend) Check(a ui.Action) (*ui.Check, error) {
 	case ui.ActInit:
 		return &ui.Check{Changes: []any{}, Weakens: []string{}, Summary: "set AgentReady up in this project"}, nil
 	case ui.ActInstall:
-		return &ui.Check{Changes: []any{}, Weakens: []string{}, Summary: "install the adapter of " + a.Tool}, knownTool(a.Tool)
+		if err := knownTool(a.Tool); err != nil {
+			return nil, err
+		}
+		c := &ui.Check{Changes: []any{}, Weakens: []string{}, Summary: "install the adapter of " + a.Tool}
+		if e, found, err := b.open(); err != nil {
+			return nil, err
+		} else if found {
+			dropped, err := e.AdapterOptionsDropped([]string{a.Tool}, uiWith(a.With))
+			if err != nil {
+				return nil, err
+			}
+			for _, d := range dropped {
+				c.Weakens = append(c.Weakens, "the optional part "+d+" of the adapter is turned off: its files leave the project, and the tool stops getting the protections they gave it")
+			}
+		}
+		return c, nil
 	case ui.ActRemove:
 		return &ui.Check{Changes: []any{}, Summary: "remove the adapter of " + a.Tool,
 				Weakens: []string{"the adapter of " + a.Tool + " is removed: its files and marker blocks leave the project, and the tool stops getting the protections the adapter gave it"}},
@@ -463,11 +478,8 @@ func (b *uiBackend) Apply(a ui.Action, person bool) (any, error) {
 		if err := knownTool(a.Tool); err != nil {
 			return nil, err
 		}
-		with := a.With
-		if with == nil {
-			with = []string{}
-		}
-		chs, err := e.AdapterInstall([]string{a.Tool}, with)
+		e.Human = person // turning off an optional part needs the code typed in the terminal (Check lists it)
+		chs, err := e.AdapterInstall([]string{a.Tool}, uiWith(a.With))
 		if err != nil {
 			return nil, err
 		}
@@ -489,6 +501,14 @@ func (b *uiBackend) Apply(a ui.Action, person bool) (any, error) {
 		return adapterResult(chs), nil
 	}
 	return nil, core.M("AR-E1205", "{what}", a.Kind, "{why}", "the page asks for save, undo, init, install or remove")
+}
+
+// uiWith is the page's choice of optional parts: the page always sends the whole list, so none is an empty list.
+func uiWith(with []string) []string {
+	if with == nil {
+		return []string{}
+	}
+	return with
 }
 
 func (b *uiBackend) done(format string, a ...any) {

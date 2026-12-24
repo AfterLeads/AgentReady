@@ -31,7 +31,7 @@ with the moves that are allowed. The first `task start` makes an approved plan a
 ### Drift
 
 When a file of the approved baseline changes without a new revision, that is drift. `plan status` lists the
-drifted files and exits 1. Drift blocks only the work that rests on a drifted file: the affected features and
+drifted files and exits 1 until a newer revision is proposed. Drift blocks only the work that rests on a drifted file: the affected features and
 tasks report `R1 <file> changed since the approved revision (drift)`, while unrelated work continues. Restore the
 file, or open a change request.
 
@@ -178,7 +178,7 @@ agentready run -- go test ./...
 `run` executes the command given after `--` directly, without a shell, and passes its output through. It records
 the command, the working directory, the exit code, the duration and the output as a run under
 `state/runs/<run>/`; for each stream the first and last 32 KiB are kept. The exit code is the command's own (124
-when it timed out), so `run` can be used in scripts. The project's checks themselves run through `agentready
+when it timed out, 1 when a signal ended it), so `run` can be used in scripts. The project's checks themselves run through `agentready
 verify`, described in [verification.md](verification.md).
 
 ## Exit codes

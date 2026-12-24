@@ -19,7 +19,7 @@ func M(code string, kv ...string) *Error {
 	m, ok := catalog[code]
 	if !ok {
 		return &Error{Code: "AR-E9998", Category: CatInternal, What: "unknown message code " + code,
-			Why: "the message catalog has no entry for this code", Do: "report this as a bug"}
+			Why: "the message catalog has no entry for this code", Do: "report this as a bug", Details: map[string]any{"code": code}}
 	}
 	r := strings.NewReplacer(kv...)
 	e := &Error{Code: code, Category: m.Category, What: r.Replace(m.What), Why: r.Replace(m.Why), Do: r.Replace(m.Do)}

@@ -15,8 +15,9 @@ type TestFile struct {
 	Head string
 }
 
-// Integrity is what a change did to the tests that existed before it. Any entry is a tripwire in Lazy mode: the
-// run stops until a person looks, because these are the ways an agent makes red tests green without fixing code.
+// Integrity is what a change did to the tests that existed before it. Any entry but Renamed sends the feature to a
+// person in Lazy mode (Assure decides Human), because these are the ways an agent makes red tests green without
+// fixing code; honest refactors do them too, so the rest of the run goes on.
 type Integrity struct {
 	DeletedFiles []string // test files removed
 	RemovedTests []string // named tests that existed at the base and are gone at head

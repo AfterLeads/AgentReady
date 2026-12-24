@@ -10,6 +10,9 @@ func init() {
 		"AR-E0005": {CatUsage, "invalid value {value} for {name}", "{reason}", "use one of: {allowed}"},
 		"AR-E0006": {CatNotFound, "{id} was not found", "no item or record with this identifier exists in the vault", "run 'agentready status' or 'agentready plan show' to see the identifiers in use"},
 
+		"AR-E9998": {CatInternal, "unknown message code {code}", "the message catalog has no entry for this code", "report this as a bug"},
+		"AR-E9999": {CatInternal, "an unexpected internal error occurred", "{reason}", "run the command again with -v and report the output as an issue of the project"},
+
 		"AR-E0101": {CatInvalid, "no vault found", "no {vault} directory was found for {path}", "run 'agentready init' in the project folder, or pass --vault <path>"},
 		"AR-E0102": {CatInvalid, "the vault is incomplete: {missing} is missing", "the vault layout is damaged or was created by an interrupted command", "run 'agentready init' again (it continues where it stopped) or 'agentready doctor'"},
 		"AR-E0103": {CatInvalid, "vault version {found} is newer than this engine supports ({supported})", "a newer AgentReady wrote this vault", "install the newer AgentReady version"},
@@ -26,7 +29,7 @@ func init() {
 		"AR-E0303": {CatEnv, "this folder is not inside a git repository", "the command needs a git repository", "run it inside your project, or run 'agentready init' to create one"},
 		"AR-E0304": {CatEnv, "git failed: {cmd}", "{reason}", "fix the git problem named above and run the command again"},
 		"AR-E0305": {CatEnv, "git has no identity for the first commit", "the root commit of a new project uses your git identity", "run: git config --global user.name \"Your Name\" and git config --global user.email you@example.com"},
-		"AR-E0306": {CatHuman, "the folder has files but no commit yet", "AgentReady never commits your own files", "make the first commit yourself (git add -A && git commit -m \"initial commit\"), then run 'agentready init' again"},
+		"AR-E0306": {CatHuman, "the folder has files but no commit yet", "AgentReady never commits your own files", "make the first commit yourself (git init first if the folder is not a repository yet, then git add -A && git commit -m \"initial commit\"), then run 'agentready init' again"},
 		"AR-E0307": {CatUsage, "the project looks {detected}, not {asked}", "--mode asserts the expected mode and detection disagrees", "run 'agentready init' without --mode, or with --mode {detected}"},
 		"AR-E0308": {CatUsage, "no branch to protect could be determined", "the head is detached and none of the usual branches exists", "check out the branch to protect (for example: git switch main), then run the command again"},
 		"AR-E0309": {CatConflict, "the working tree has uncommitted changes", "{reason}", "commit or stash them first (git status shows them)"},

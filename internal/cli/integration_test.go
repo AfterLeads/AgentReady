@@ -99,6 +99,19 @@ func TestAR_AC_08092_AR_AC_09201_FeaturesMergeIntoTheIntegrationBranchAndOneAppr
 	if now := p.git(t, "rev-parse", "main"); now != main0 {
 		t.Fatal("main moved before the human approved the phase")
 	}
+	// approval.phase_gate: auto in config.yaml is a weakening: phase close refuses before it merges into main.
+	cfg := vaultFile(t, p.dir, "config.yaml")
+	if !strings.Contains(cfg, "phase_gate: human") {
+		t.Fatalf("the config has no human phase gate:\n%s", cfg)
+	}
+	writeVault(t, p.dir, "config.yaml", strings.Replace(cfg, "phase_gate: human", "phase_gate: auto", 1))
+	if res := p.impl.Run("phase", "close", phase, "--json"); res.Code != 1 || errCode(t, res) != "AR-E0930" {
+		t.Fatalf("phase close with a weaker phase gate: exit %d %s", res.Code, errCode(t, res))
+	}
+	if now := p.git(t, "rev-parse", "main"); now != main0 {
+		t.Fatal("main moved under a weaker policy that no human approved")
+	}
+	writeVault(t, p.dir, "config.yaml", cfg)
 	apr := lastEvent(t, p.r, "approval.requested")["subject"].(map[string]any)["approval"].(string)
 	if v := data(t, p.r.Must(t, "approval", "show", apr, "--json")); !strings.Contains(toJSON(v), `"branch":"`+ib+`"`) ||
 		!strings.Contains(toJSON(v), `"target":"main"`) {

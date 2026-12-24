@@ -1,4 +1,4 @@
-// Package assets holds the embedded kit: the five canonical skills and the three agent roles that every vault
+// Package assets holds the embedded kit: the five canonical skills and the four agent roles that every vault
 // receives under kit/ and that the adapters render for each tool.
 package assets
 

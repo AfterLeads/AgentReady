@@ -34,3 +34,16 @@ func TestAR_AC_10121_SandboxGuidanceMatchesTheGoldenFiles(t *testing.T) {
 		t.Fatal("guard.network decides the tool's network setting")
 	}
 }
+
+// TestSandboxGuidanceDeniesTheRealKeyFolder: the Claude Code sandbox guidance keeps reads out of the folder that holds
+// the approval key, the one this machine uses, not a folder AgentReady never writes.
+func TestSandboxGuidanceDeniesTheRealKeyFolder(t *testing.T) {
+	g, _ := adapter.SandboxGuidance(adapter.ToolClaude, adapter.SandboxInput{KeyDir: "~/Library/Application Support/agentready"})
+	if !strings.Contains(g, `"~/Library/Application Support/agentready"`) || strings.Contains(g, ".config/agentready/keys") {
+		t.Fatalf("guidance:\n%s", g)
+	}
+	g, _ = adapter.SandboxGuidance(adapter.ToolClaude, adapter.SandboxInput{})
+	if !strings.Contains(g, `"~/.local/share/agentready"`) {
+		t.Fatalf("default guidance:\n%s", g)
+	}
+}

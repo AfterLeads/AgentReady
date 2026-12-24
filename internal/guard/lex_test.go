@@ -37,9 +37,13 @@ func TestTheLexerUnquotesAndFindsSubstitutions(t *testing.T) {
 		{POSIX, `echo "$(echo ")" 'q')"`, `echo $(){echo ")" 'q'}`},
 		{POSIX, `echo $(a $(b) "c)" \))`, `echo $(){a $(b) "c)" \)}`},
 		{POSIX, `printf 'it''s'`, `printf its`},
+		{POSIX, `$'\x72m' $'r\155' $'a\'b\tc' $'\u0072\q'`, "rm rm a'b\tc r\\q"},
+		{POSIX, `tee >(rm x) <(cat y) a>(b)`, `tee $(){rm x} $(){cat y} a$(){b}`},
 		{PowerShell, `Write-Host "say ""hi"""`, `Write-Host say "hi"`},
 		{PowerShell, "Write-Host \"a`\"b\"", `Write-Host a"b`},
 		{PowerShell, `Write-Host "$(Remove-Item x)"`, `Write-Host $(){Remove-Item x}`},
+		{PowerShell, "<# a\nb #> Remove-Item x", `Remove-Item x`},
+		{PowerShell, `$a="x" $env:B+=1 $c = d`, `$a= x $env:B+= 1 $c = d`},
 		{PowerShell, "Write-Host \"$(Get-Item 'a)' \"b)\" `))\"", "Write-Host $(){Get-Item 'a)' \"b)\" `)}"},
 		{Cmd, `echo "a $(b)"`, `echo a $(b)`},
 		{Cmd, `echo 'not quoted'`, `echo 'not quoted'`},
@@ -64,6 +68,8 @@ func TestTheLexerRefusesWhatItCannotReadWithConfidence(t *testing.T) {
 		{POSIX, `echo $(a "b)`},
 		{PowerShell, `Write-Host "open`},
 		{PowerShell, `Write-Host "$(a "b)"`},
+		{PowerShell, `<# open Remove-Item x`},
+		{PowerShell, `Get-Item a<#b#>`},
 	} {
 		if _, err := lex(c.text, c.d); !errors.Is(err, errUnparsable) {
 			t.Errorf("%s %q: want unparsable, got %v", c.d, c.text, err)

@@ -237,6 +237,10 @@ func Init(env Env, opt InitOptions) (*InitReport, error) {
 	if err != nil {
 		return nil, err
 	}
+	// init never adopts the policy: the person adjusts the gates detection proposed, and may choose a profile, before
+	// the first changing command adopts config.yaml as it then is (docs/requests.md). Running init again on a vault
+	// whose config.yaml is weaker than the approved policy continues the setup and leaves the policy alone.
+	e.PolicyExempt = true
 	err = e.MutateDuringStop("init", func(t *Tx) error {
 		s := e.State
 		if s.Mode == "" {
@@ -327,7 +331,18 @@ func Init(env Env, opt InitOptions) (*InitReport, error) {
 		return nil, err
 	}
 	rep.NoChanges = rep.Resumed && len(rep.Done) == 0
-	rep.Next = []string{"review " + brand.VaultDir + "/config.yaml and confirm the proposed gates", "agentready status"}
+	rep.Next = []string{}
+	unconfirmed := false
+	for _, g := range e.Cfg.Gates {
+		unconfirmed = unconfirmed || g.Confirm
+	}
+	switch {
+	case len(e.Cfg.Gates) == 0:
+		rep.Next = append(rep.Next, "add your project's checks (build, tests) under gates: in "+brand.VaultDir+"/config.yaml, or with 'agentready ui'")
+	case unconfirmed:
+		rep.Next = append(rep.Next, "review "+brand.VaultDir+"/config.yaml and confirm the proposed gates, or use 'agentready ui'")
+	}
+	rep.Next = append(rep.Next, "agentready status")
 	if opt.NoHooks || HookInstaller == nil {
 		rep.Next = append(rep.Next, "agentready hooks install")
 	}

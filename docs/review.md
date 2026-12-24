@@ -102,7 +102,7 @@ an architecture violation; **minor** is maintainability; **nit** is cosmetic.
 | open | `review finding add` |
 | resolved | the implementer's `finding resolve --commit` (a commit on the feature branch after its base) |
 | confirmed, reopened | the reviewer of the next round, `review finding update --status` |
-| withdrawn | a reviewer, for a finding that was wrong |
+| withdrawn | a reviewer, for a finding that was wrong; never a finding of the `human` lens, which a reviewer can neither withdraw nor lower in severity |
 
 A blocker or major finding that is open, reopened or resolved but not yet confirmed stops a PASS. Findings keep their
 identifiers across rounds and keep their history.

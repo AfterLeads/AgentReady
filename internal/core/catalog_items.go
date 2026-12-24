@@ -29,6 +29,7 @@ func init() {
 		"AR-E0849": {CatBlocked, "{plan} has nothing to elaborate", "its files match the baseline revision {rev}", "write the tasks of the phase's features under plans/, then run 'agentready plan elaborate {phase}' again"},
 		"AR-E0850": {CatUsage, "{stage} is not a planning stage", "the stages are {stages}", "run 'agentready plan stage <stage> --plan <plan>' with one of them"},
 		"AR-E0851": {CatBlocked, "{n} source identifiers are not adopted", "the loss check found identifiers that no item carries as an alias and that were not dropped; the list is in {report}", "import them ('agentready adopt import'), add them as aliases, or drop each with 'agentready adopt drop <ID> --reason …'"},
+		"AR-E0863": {CatInvalid, "the record of revision {rev} of {plan} is not the one AgentReady wrote", "{file} does not match the hash the worklog recorded for that revision; drift, change requests and approvals are measured against it", "restore the file from the vault tag {tag} ('agentready vault log' shows its history); a person investigates who changed it"},
 		"AR-E0848": {CatInternal, "{file} cannot be restored from {tag}", "the vault tag of the base revision does not hold the file", "run 'agentready doctor' and restore the file by hand from the vault history ('agentready vault log')"},
 		"AR-E0709": {CatUsage, "{what} needs {need}", "{why}", "{do}"},
 	})

@@ -141,6 +141,9 @@ func Round2(v float64) float64 { return math.Round(v*100) / 100 }
 // or nil when there is none (the ratchet then passes). It returns "" when the value is acceptable, otherwise why not.
 func CheckCoverage(value float64, minPct int, ratchet bool, baseline *float64) string {
 	v := Round2(value)
+	if math.IsNaN(v) {
+		return "coverage is not a number"
+	}
 	if minPct > 0 && v < float64(minPct) {
 		return "coverage " + Pct(v) + " is below the minimum " + strconv.Itoa(minPct) + "%"
 	}

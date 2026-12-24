@@ -151,7 +151,14 @@ func TestAR_AC_11111_CodexAdapter(t *testing.T) {
 		t.Fatalf("go test: %d %q", res.Code, res.Stdout)
 	}
 
-	r.Must(t, "adapter", "install", "codex", "--with", "none")
+	// Turning the hooks off takes the guard away from Codex: an agent or a script cannot, a human at the terminal can.
+	if res := r.Run("adapter", "install", "codex", "--with", "none"); res.Code != 5 || !strings.Contains(res.Stderr, "AR-E0401") ||
+		!strings.Contains(res.Stderr, "agentready adapter install codex --with none") || !exists(filepath.Join(dir, ".codex", "hooks.json")) {
+		t.Fatalf("--with none without a human: %d %s", res.Code, res.Stderr)
+	}
+	if res := r.RunHuman("adapter", "install", "codex", "--with", "none"); res.Code != 0 {
+		t.Fatalf("--with none by a human: %d %s", res.Code, res.Stderr)
+	}
 	if exists(filepath.Join(dir, ".codex")) || !exists(filepath.Join(dir, "AGENTS.md")) {
 		t.Fatal("--with none takes the optional parts out and keeps the rest")
 	}

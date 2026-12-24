@@ -4,15 +4,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/afterleads/agentready/internal/approval"
 	"github.com/afterleads/agentready/internal/config"
+	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/deps"
 	"github.com/afterleads/agentready/internal/eventlog"
 	"github.com/afterleads/agentready/internal/gitx"
+	"github.com/afterleads/agentready/internal/guard"
 	"github.com/afterleads/agentready/internal/items"
 	"github.com/afterleads/agentready/internal/lazy"
 	"github.com/afterleads/agentready/internal/platform"
@@ -84,7 +87,7 @@ func (e *Engine) lazyVerdict(s *items.Set, f *items.Feature, fs *state.Feature, 
 	if fs == nil || head == "" || !IsIntegration(v.Target) {
 		return human("the feature does not target its phase's integration branch")
 	}
-	base, err := e.Repo.MergeBase(v.Target, head)
+	base, err := e.Repo.MergeBase("refs/heads/"+v.Target, head)
 	if err != nil || base == "" {
 		return human("the merge base with " + v.Target + " could not be read")
 	}
@@ -136,31 +139,34 @@ func (e *Engine) lazyVerdict(s *items.Set, f *items.Feature, fs *state.Feature, 
 // lazyChange lists what a feature changed from the merge base to its head, and the test files before and after.
 func (e *Engine) lazyChange(f *items.Feature, base, head string) (lazy.Change, []lazy.TestFile, error) {
 	c := lazy.Change{Risk: strings.ToLower(f.Risk), Tags: f.Tags}
+	// -z gives every path as it is: without it git quotes a name holding a quote, a backslash or a tab, and a
+	// quoted .github/workflows/a"b.yml would no longer match the patterns of its tier.
 	num := map[string][2]int{}
-	out, err := e.Repo.Run("-c", "core.quotePath=false", "diff", "--numstat", "--no-renames", base, head, "--")
+	out, err := e.Repo.Run("diff", "--numstat", "-z", "--no-renames", base, head, "--")
 	if err != nil {
 		return c, nil, gitx.Wrap(err)
 	}
-	for _, l := range strings.Split(out, "\n") {
+	for _, l := range strings.Split(out, "\x00") {
 		x := strings.SplitN(l, "\t", 3)
 		if len(x) == 3 {
-			a, _ := strconv.Atoi(x[0]) // a binary file counts as 0 lines
+			a, _ := strconv.Atoi(strings.TrimSpace(x[0])) // a binary file counts as 0 lines
 			d, _ := strconv.Atoi(x[1])
 			num[x[2]] = [2]int{a, d}
 		}
 	}
-	out, err = e.Repo.Run("-c", "core.quotePath=false", "diff", "--name-status", "--no-renames", base, head, "--")
+	out, err = e.Repo.Run("diff", "--name-status", "-z", "--no-renames", base, head, "--")
 	if err != nil {
 		return c, nil, gitx.Wrap(err)
 	}
 	rules := lazy.Rules{TestGlobs: e.Cfg.Tests.Globs}
 	var tests []lazy.TestFile
-	for _, l := range strings.Split(out, "\n") {
-		x := strings.Split(l, "\t")
-		if len(x) < 2 || x[0] == "" {
+	fields := strings.Split(out, "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		status := strings.TrimSpace(fields[i])
+		if status == "" {
 			continue
 		}
-		p, st := x[len(x)-1], x[0][0]
+		p, st := fields[i+1], status[0]
 		c.Files = append(c.Files, lazy.File{Path: p, Status: st, Added: num[p][0], Removed: num[p][1], Existed: st != 'A'})
 		if deps.Classify(p) != deps.None {
 			c.DepsChanged = true
@@ -366,12 +372,18 @@ func (e *Engine) lazyRequest(q *approval.Request) (mandate, why string) {
 		if fs == nil || fs.Branch == "" || fs.Status == "integrated" {
 			return "", ""
 		}
-		base, err := e.Repo.MergeBase(e.targetOf(fs), "refs/heads/"+fs.Branch)
+		base, err := e.Repo.MergeBase("refs/heads/"+e.targetOf(fs), "refs/heads/"+fs.Branch)
 		if err != nil || base == "" {
 			return "", ""
 		}
 		rules := lazy.Rules{SecurityGlobs: e.Cfg.Review.SecurityGlobs, ProtectedPaths: e.Cfg.Guard.ProtectedPaths, TestGlobs: e.Cfg.Tests.Globs}
+		names, except := guard.SecretNames()
 		for _, f := range q.Files {
+			// A secrets file the request would move into the vault's backups, which the vault repository keeps: a
+			// person decides where it goes.
+			if base := strings.ToLower(path.Base(f.Path)); globLower(names, base) && !globLower(except, base) {
+				return "", ""
+			}
 			if tier, _ := lazy.Classify(lazy.Change{Files: []lazy.File{{Path: f.Path, Status: 'D'}}}, rules); tier > lazy.T1 {
 				return "", "" // protected, sensitive, CI or agent files: a person decides
 			}
@@ -388,9 +400,20 @@ func (e *Engine) lazyRequest(q *approval.Request) (mandate, why string) {
 	return "", ""
 }
 
+// globLower matches a lower-case name against patterns without regard to case.
+func globLower(patterns []string, name string) bool {
+	for _, p := range patterns {
+		if core.GlobMatch(strings.ToLower(p), name) {
+			return true
+		}
+	}
+	return false
+}
+
 // tripwireFile counts the guard's denials of the current Lazy mode run, outside the worklog so that an allowed call
-// costs no vault commit.
-const tripwireFile = "tmp/lazy-denials.json"
+// costs no vault commit. It is in the vault's untracked cache, which only the engine writes: in tmp/, which agents
+// may write, the agent the tripwire watches could reset its own count.
+const tripwireFile = "state/cache/lazy-denials.json"
 
 type denials struct {
 	Session string `json:"session"`
@@ -423,10 +446,13 @@ func (e *Engine) lazyTripwire(denied bool) {
 		d.Total++
 	}
 	if b, err := json.Marshal(d); err == nil {
-		_ = platform.MkdirAll(e.V.Path("tmp"))
+		_ = platform.MkdirAll(filepath.Dir(path))
 		_ = platform.WriteFile(path, b, 0o644)
 	}
 	t := e.Cfg.Lazy.Tripwires
+	if denied {
+		t = e.lazyHolds().Tripwires
+	}
 	reason := ""
 	switch {
 	case denied && d.InARow >= t.DenialsInARow:

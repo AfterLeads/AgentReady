@@ -59,12 +59,16 @@ type Reason struct {
 }
 
 var (
-	// Paths whose change runs with secrets, steers agents or changes the rules: always a person's decision.
+	// Paths whose change runs with secrets, steers agents or changes the rules: always a person's decision. Agent
+	// tools read their instructions and settings, and start the MCP servers those name, so each tool's files count.
 	t3Globs = []string{
 		".github/workflows/**", ".github/actions/**", ".gitlab-ci.yml", ".circleci/**", "Jenkinsfile",
 		"azure-pipelines.yml", "bitbucket-pipelines.yml", ".buildkite/**",
-		"AGENTS.md", "**/AGENTS.md", "CLAUDE.md", "**/CLAUDE.md", "AGENTREADY.md", ".claude/**", ".opencode/**",
-		".codex/**", ".cursor/**", ".agentready/**", "opencode.json",
+		"AGENTS.md", "**/AGENTS.md", "CLAUDE.md", "**/CLAUDE.md", "CLAUDE.local.md", "**/CLAUDE.local.md", "GEMINI.md", "**/GEMINI.md",
+		"AGENTREADY.md", ".claude/**", ".opencode/**", ".codex/**", ".cursor/**", ".cursorrules", ".gemini/**", ".agents/**",
+		".clinerules", ".clinerules/**", ".windsurf/**", ".windsurfrules", ".roo/**", ".roomodes", ".vscode/**",
+		".github/copilot-instructions.md", ".github/instructions/**", ".github/prompts/**", ".github/chatmodes/**",
+		".github/agents/**", ".github/hooks/**", ".agentready/**", "opencode.json", "opencode.jsonc", ".mcp.json",
 		".husky/**", ".githooks/**", ".pre-commit-config.yaml", "LICENSE", "LICENSE.*", "COPYING",
 		"CODEOWNERS", ".github/CODEOWNERS",
 	}
@@ -72,7 +76,7 @@ var (
 	t2Globs = []string{
 		"**/migrations/**", "**/migrate/**", "**/*.sql", "**/schema.prisma",
 		"**/*.tf", "**/terraform/**", "**/k8s/**", "**/helm/**", "**/charts/**", "Dockerfile", "**/Dockerfile",
-		"**/docker-compose*.yml", "**/compose*.yaml", "Makefile", "**/*.mk",
+		"**/docker-compose*.yml", "**/compose*.yaml", "Makefile", "**/*.mk", "**/CMakeLists.txt", "**/*.cmake",
 		"**/auth/**", "**/crypto/**", "**/*secret*", "**/*token*", "**/*password*", "**/payment*/**", "**/billing/**",
 	}
 	builtinTests = []string{
@@ -103,6 +107,18 @@ func (r Rules) IsDoc(p string) bool {
 	return core.GlobAny(builtinDocs, p) || (len(r.DocGlobs) > 0 && core.GlobAny(r.DocGlobs, p))
 }
 
+// globAnyFold matches without regard to case: on Windows and macOS, where the file system ignores it, claude.md or
+// .Claude/settings.json is the file an agent tool reads, so a riskier tier never depends on how a name is spelled.
+func globAnyFold(patterns []string, p string) bool {
+	lp := strings.ToLower(p)
+	for _, g := range patterns {
+		if core.GlobMatch(strings.ToLower(g), lp) {
+			return true
+		}
+	}
+	return false
+}
+
 // Classify gives the tier of a change and every reason above T0.
 func Classify(c Change, r Rules) (Tier, []Reason) {
 	var out []Reason
@@ -118,13 +134,13 @@ func Classify(c Change, r Rules) (Tier, []Reason) {
 		switch {
 		case f.Status == 'D' && f.Existed:
 			add(T3, "deletes "+p+", which existed before the plan")
-		case core.GlobAny(t3Globs, p):
+		case globAnyFold(t3Globs, p):
 			add(T3, "changes "+p+" (CI, agent instructions, hooks or licence)")
-		case len(r.ProtectedPaths) > 0 && core.GlobAny(r.ProtectedPaths, p):
+		case len(r.ProtectedPaths) > 0 && globAnyFold(r.ProtectedPaths, p):
 			add(T3, "changes the protected path "+p)
-		case len(r.SecurityGlobs) > 0 && core.GlobAny(r.SecurityGlobs, p):
+		case len(r.SecurityGlobs) > 0 && globAnyFold(r.SecurityGlobs, p):
 			add(T2, "changes the security path "+p)
-		case core.GlobAny(t2Globs, p):
+		case globAnyFold(t2Globs, p):
 			add(T2, "changes the sensitive path "+p)
 		case r.IsTest(p) || r.IsDoc(p):
 			// T0

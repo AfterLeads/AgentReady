@@ -162,39 +162,55 @@ func (e *Engine) commitDeps(changed []string) error {
 		stagedSet[p] = true
 	}
 	var missing, unreadable []string
-	for _, p := range watched {
+	// The manifests first: a lockfile comes with the manifest beside it only when that manifest's dependencies
+	// changed in this commit, so a cosmetic edit of the manifest does not let any lockfile content through.
+	depsChanged := map[string]bool{}
+	staged := func(p string) ([]byte, bool) {
 		content, err := e.Work.RunBytes(nil, "show", ":"+p)
 		if err != nil {
-			continue // not in the index any more
+			return nil, false // not in the index any more
 		}
 		sum := sha256.Sum256(content)
-		if files[p+"\x00sha256:"+hex.EncodeToString(sum[:])] {
+		return content, !files[p+"\x00sha256:"+hex.EncodeToString(sum[:])]
+	}
+	for _, p := range watched {
+		if deps.Classify(p) != deps.Manifest {
 			continue
 		}
-		switch deps.Classify(p) {
-		case deps.Lockfile:
-			if m := deps.ManifestOf(p); m != "" && stagedSet[m] {
-				continue // the manifest beside it is checked on its own
-			}
+		content, check := staged(p)
+		if !check {
+			depsChanged[p] = content != nil // an approved record of its exact content: the lockfile comes with it
+			continue
+		}
+		after, err := deps.Parse(p, content)
+		if err != nil {
 			unreadable = append(unreadable, p)
-		case deps.Opaque:
-			unreadable = append(unreadable, p)
-		case deps.Manifest:
-			after, err := deps.Parse(p, content)
-			if err != nil {
-				unreadable = append(unreadable, p)
-				continue
-			}
-			var before []deps.Dep
-			if old, err := e.Work.RunBytes(nil, "show", "HEAD:"+p); err == nil {
-				before, _ = deps.Parse(p, old)
-			}
-			for _, d := range deps.Changed(before, after) {
-				if !e.depCovered(d) {
-					missing = append(missing, d.String()+" in "+p)
-				}
+			continue
+		}
+		var before []deps.Dep
+		if old, err := e.Work.RunBytes(nil, "show", "HEAD:"+p); err == nil {
+			before, _ = deps.Parse(p, old)
+		}
+		added := deps.Changed(before, after)
+		depsChanged[p] = len(added) > 0 || len(deps.Changed(after, before)) > 0
+		for _, d := range added {
+			if !e.depCovered(d) {
+				missing = append(missing, d.String()+" in "+p)
 			}
 		}
+	}
+	for _, p := range watched {
+		kind := deps.Classify(p)
+		if kind == deps.Manifest {
+			continue
+		}
+		if _, check := staged(p); !check {
+			continue
+		}
+		if m := deps.ManifestOf(p); kind == deps.Lockfile && m != "" && stagedSet[m] && depsChanged[m] {
+			continue // the manifest beside it is checked on its own
+		}
+		unreadable = append(unreadable, p)
 	}
 	if len(missing) == 0 && len(unreadable) == 0 {
 		return nil

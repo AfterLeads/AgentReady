@@ -36,6 +36,11 @@ A task counts as done only when your project's own checks pass, so AgentReady ne
 checks from what it finds (`agentready detect` shows what that is) and writes them under `gates:` in
 `.agentready/config.yaml`, each marked `confirm: true`.
 
+Do this, and choose the profile (for example `profile: lazy`, see [Lazy mode](lazy.md)), before any other
+command that changes something. `init` does not lock the settings in: the first changing command after it, such as
+`agentready adapter install`, makes `config.yaml` as it then is the approved policy. After that, a weaker setting
+needs a `policy` request that you approve ([Requests](requests.md#the-approved-policy)).
+
 **You**, the easy way, with no file to edit:
 
 ```sh

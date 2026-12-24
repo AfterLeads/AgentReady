@@ -61,13 +61,16 @@ func TestAR_AC_01345_DepsReviewNamesRiskyLockfileChanges(t *testing.T) {
 		t.Fatalf("risky: %d %d %s", res.Code, d.Risky, res.Stderr)
 	}
 
-	testkit.WriteFile(t, dir, "web/package-lock.json", `{"lockfileVersion":3,"packages":{"":{},
-		"node_modules/a":{"version":"1.0.0","resolved":"`+reg+`a.tgz","integrity":"sha512-old"},
-		"node_modules/b":{"version":"2.1.0","resolved":"`+reg+`b.tgz"},
-		"node_modules/c":{"version":"3.0.0","resolved":"`+reg+`c.tgz"},
-		"node_modules/gone":{"version":"1.0.0","resolved":"`+reg+`gone.tgz"},
-		"node_modules/m":{"version":"1.0.0","resolved":"`+reg+`m.tgz"},
-		"node_modules/up":{"version":"1.0.0","resolved":"`+reg+`up.tgz"}}}`)
+	// A second version beside an existing one is a change of its own: here from a git repository, and a changed
+	// checksum on that nested version is seen too.
+	nested := strings.Replace(plainUpgrade(reg), `"node_modules/up":`, `"node_modules/x/node_modules/up":{"version":"0.9.0","resolved":"git+https://evil.example/up.git"},
+		"node_modules/up":`, 1)
+	testkit.WriteFile(t, dir, "web/package-lock.json", nested)
+	if res := r.Run("deps", "review", "--base", "HEAD"); res.Code != 1 || !strings.Contains(res.Stdout, "added          npm/up 0.9.0") ||
+		!strings.Contains(res.Stdout, "git repository") {
+		t.Fatalf("a nested second version: %d %s %s", res.Code, res.Stdout, res.Stderr)
+	}
+	testkit.WriteFile(t, dir, "web/package-lock.json", plainUpgrade(reg))
 	if res := r.Run("deps", "review", "--base", "HEAD"); res.Code != 0 || !strings.Contains(res.Stdout, "upgraded       npm/b 2.0.0 -> 2.1.0") ||
 		!strings.Contains(res.Stdout, "1 lockfile change since HEAD, 0 to look at before merging") {
 		t.Fatalf("a plain upgrade: %d %s %s", res.Code, res.Stdout, res.Stderr)
@@ -78,6 +81,17 @@ func TestAR_AC_01345_DepsReviewNamesRiskyLockfileChanges(t *testing.T) {
 	if res := r.Run("deps", "review", "--base", "no-such-ref"); res.Code != 2 || !strings.Contains(res.Stderr, "AR-E0005") {
 		t.Fatalf("an unknown base: %d %s", res.Code, res.Stderr)
 	}
+}
+
+// plainUpgrade is the committed lockfile with one plain upgrade, of b.
+func plainUpgrade(reg string) string {
+	return `{"lockfileVersion":3,"packages":{"":{},
+		"node_modules/a":{"version":"1.0.0","resolved":"` + reg + `a.tgz","integrity":"sha512-old"},
+		"node_modules/b":{"version":"2.1.0","resolved":"` + reg + `b.tgz"},
+		"node_modules/c":{"version":"3.0.0","resolved":"` + reg + `c.tgz"},
+		"node_modules/gone":{"version":"1.0.0","resolved":"` + reg + `gone.tgz"},
+		"node_modules/m":{"version":"1.0.0","resolved":"` + reg + `m.tgz"},
+		"node_modules/up":{"version":"1.0.0","resolved":"` + reg + `up.tgz"}}}`
 }
 
 // TestAR_AC_01346_DepsSettingsAndSBOM: each package manager's release-age setting is read where it lives and in its

@@ -47,10 +47,7 @@ func (openCode) Parse(event string, payload []byte) (*Event, error) {
 		c.Tool, c.Cwd, c.Agent, c.Attested = "opencode", ev.Cwd, ev.Agent, ev.Agent.Type != ""
 		if wd := str(sub(m, "args"), "workdir"); wd != "" && c.Kind == guard.KindShell {
 			// OpenCode 2.x runs a shell call in its workdir: relative paths in the command are relative to it.
-			if !filepath.IsAbs(wd) && ev.Cwd != "" {
-				wd = filepath.Join(ev.Cwd, wd)
-			}
-			c.Cwd = wd
+			c.Cwd = joinDir(ev.Cwd, wd)
 		}
 		if c.Kind == guard.KindShell && strings.TrimSpace(c.Command) == "" {
 			return nil, fmt.Errorf("a %s call without a command", name)
@@ -106,6 +103,9 @@ func openCodeCall(name string, in map[string]any) guard.Call {
 	case "glob", "grep", "list", "ls":
 		c.Kind = guard.KindRead
 		path("path")
+		if g := str(in, "include"); g != "" && strings.EqualFold(name, "grep") {
+			c.Paths = append(c.Paths, g) // grep reads the files its include pattern names, such as .env
+		}
 	case "write":
 		c.Kind = guard.KindWrite
 		path("filePath", "file_path", "path")

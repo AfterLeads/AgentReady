@@ -106,3 +106,37 @@ func TestAR_AC_01358_RestorePutsACheckpointsFilesBackAndUndoReversesIt(t *testin
 		t.Fatalf("unknown checkpoint: %d %s", res.Code, res.Stderr)
 	}
 }
+
+// TestRestoreWritesFilesBackAsTheyWereNotAsTheRepositoryStoresThem: the snapshot holds a file as 'git add' made it,
+// through its clean filter (a Git LFS pointer, for one); restore and its undo put back the file itself, through the
+// smudge filter, as a checkout would.
+func TestRestoreWritesFilesBackAsTheyWereNotAsTheRepositoryStoresThem(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	testkit.Git(t, dir, "config", "filter.up.clean", "tr a-z A-Z")
+	testkit.Git(t, dir, "config", "filter.up.smudge", "tr A-Z a-z")
+	testkit.WriteFile(t, dir, ".gitattributes", "*.dat filter=up\n")
+	testkit.WriteFile(t, dir, "f.dat", "hello\n")
+	testkit.Git(t, dir, "add", ".gitattributes", "f.dat")
+	testkit.Git(t, dir, "commit", "-q", "-m", "chore: filtered file")
+	r := &testkit.Runner{Dir: dir}
+	r.Must(t, "init")
+	testkit.WriteFile(t, dir, "f.dat", "hello world\n")
+	ck, _ := data(t, r.Must(t, "checkpoint", "--json"))["id"].(string)
+	testkit.WriteFile(t, dir, "f.dat", "changed\n")
+	r.Must(t, "checkpoint", "restore", ck)
+	read := func() string {
+		b, err := os.ReadFile(filepath.Join(dir, "f.dat"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if got := read(); got != "hello world\n" {
+		t.Fatalf("restored f.dat = %q, want the file as it was", got)
+	}
+	r.Must(t, "undo")
+	if got := read(); got != "changed\n" {
+		t.Fatalf("undone f.dat = %q, want the file as it was", got)
+	}
+}

@@ -106,7 +106,7 @@ func RenderRole(r *Role, tool string, o RoleOptions) ([]byte, bool) {
 	desc := yamlString(r.Description)
 	model := o.model(r)
 	if tool == ToolCodex {
-		return codexRole(r, model), true
+		return codexRole(r, model, o), true
 	}
 	switch tool {
 	case ToolGeneric:
@@ -212,14 +212,14 @@ func RenderRole(r *Role, tool string, o RoleOptions) ([]byte, bool) {
 // codexRole renders a Codex custom agent (TOML: name, description, developer_instructions, model). Codex gives a
 // custom agent the parent session's sandbox, so a read-only role is read-only by its instructions, and the guard's
 // hooks still check every call it makes.
-func codexRole(r *Role, model string) []byte {
+func codexRole(r *Role, model string, o RoleOptions) []byte {
 	var in strings.Builder
 	if r.Skill != "none" && r.Skill != "" {
 		in.WriteString("Before anything else, read the skill `" + r.Skill + "` and follow it.\n\n")
 	}
 	in.WriteString(strings.TrimLeft(r.Body, "\n"))
 	if r.TestsOnly() {
-		in.WriteString("\nYou may create and edit test files only: " + strings.Join(quoteAll(lazy.Rules{}.TestPatterns()), ", ") + "; never any other file.\n")
+		in.WriteString("\nYou may create and edit test files only: " + strings.Join(quoteAll(o.testGlobs()), ", ") + "; never any other file.\n")
 	}
 	if r.ReadOnly() {
 		in.WriteString("\nYou are read-only: never create, edit or delete a file.\n")

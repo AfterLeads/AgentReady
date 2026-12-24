@@ -12,7 +12,7 @@ func init() {
 		"AR-E0836": {CatBlocked, "{criterion} is verified by a test", "a criterion with method test is covered only by a passing test named after it", "write or fix a test whose name contains {criterion}, then run 'agentready verify'"},
 		"AR-E0837": {CatBlocked, "the working tree is on {current}, not on {branch}", "{cmd} runs on the feature branch", "switch with 'git switch {branch}', then run the command again"},
 		"AR-E0838": {CatInvalid, "{commit} is not a commit of {branch}", "a task can only be given commits made on its feature branch after {base}", "pass a commit listed by 'git log {base}..{branch}'"},
-		"AR-E0839": {CatInvalid, "{file} could not be read as {parser}", "{reason}", "check the file and pass the parser that wrote it (--parser junit, go-test-json or tap)"},
+		"AR-E0839": {CatInvalid, "{file} could not be read as {parser}", "{reason}", "check the file and pass the parser that wrote it (--parser junit, gotest or tap)"},
 		"AR-E0840": {CatUsage, "{what} needs {need}", "{why}", "{do}"},
 	})
 }

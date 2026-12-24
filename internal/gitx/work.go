@@ -104,9 +104,13 @@ func (r Repo) WorktreeDiscard(path string) error {
 	return Wrap(err)
 }
 
-// CheckRefName reports whether a branch name is valid for git.
+// CheckRefName reports whether a branch name is valid for git. --branch alone would also accept a name such as
+// "@{-1}", which it expands to the branch checked out before; the name is checked as written under refs/heads/ too.
 func (r Repo) CheckRefName(branch string) bool {
-	ok, err := r.Ok("check-ref-format", "--branch", branch)
+	if ok, err := r.Ok("check-ref-format", "--branch", branch); err != nil || !ok {
+		return false
+	}
+	ok, err := r.Ok("check-ref-format", "refs/heads/"+branch)
 	return err == nil && ok
 }
 

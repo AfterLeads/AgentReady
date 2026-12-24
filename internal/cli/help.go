@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/afterleads/agentready/internal/brand"
+	"github.com/afterleads/agentready/internal/core"
 )
 
 func writeHelp(w io.Writer, c *Command, fs *flag.FlagSet) {
@@ -83,10 +84,11 @@ var groups = []struct{ title, prefix string }{
 	{"Getting started", "init|version|doctor|status|next|help|explain|detect|env|config|import|ui"},
 	{"Sessions and recovery", "session|resume|checkpoint|undo|stop|context"},
 	{"Planning", "new|lint|plan|trace|spec|impact|question|assumption|risk|pcr|adopt"},
-	{"Features and tasks", "feature|task|step|run|verify|check|evidence|scope|finding"},
-	{"Review, approval and merge", "review|approval|approve|deny|resolve|request|merge|overlap|push|pr|phase|release|rollback|worktree"},
+	{"Features and tasks", "feature|task|step|run|verify|check|evidence|scope|finding|tests"},
+	{"Review, approval and merge", "review|approval|approve|deny|resolve|request|merge|overlap|push|pr|phase|release|rollback|worktree|remote"},
+	{"Lazy mode", "lazy|mandate|interview|production"},
 	{"Memory and kit", "memory|secrets|deps|adapter|mcp|kit"},
-	{"Maintenance", "hooks|hook|log|state|migrate|vault|report|uninstall|key"},
+	{"Maintenance", "hooks|hook|log|state|migrate|vault|report|uninstall|key|ci"},
 }
 
 func init() {
@@ -106,14 +108,19 @@ func init() {
 					writeHelp(c.Out, cmd, fs)
 					return map[string]any{"command": cmd.Path, "summary": cmd.Summary, "examples": cmd.Examples}, nil
 				}
+				asked := strings.Join(c.Args, " ")
 				if group, subs := groupOf(c.Args); len(subs) > 0 {
 					writeGroupHelp(c.Out, group, subs)
+					if group != asked {
+						return nil, core.M("AR-E0001", "{cmd}", asked)
+					}
 					paths := make([]string, 0, len(subs))
 					for _, s := range subs {
 						paths = append(paths, s.Path)
 					}
 					return map[string]any{"group": group, "commands": paths}, nil
 				}
+				return nil, core.M("AR-E0001", "{cmd}", asked)
 			}
 			type entry struct {
 				Path, Summary string

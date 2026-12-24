@@ -79,3 +79,26 @@ func TestEveryReducedEventTypeIsDocumented(t *testing.T) {
 		}
 	}
 }
+
+// TestANewSealNeedsANewRunOfTheHiddenTests: a run of a feature's hidden sealed tests counts only for the tests sealed
+// before it; sealing again, which may add a hidden test, asks for a new run at the head.
+func TestANewSealNeedsANewRunOfTheHiddenTests(t *testing.T) {
+	s := New()
+	s.Features["AR-FEAT-0001"] = &Feature{}
+	subj := map[string]string{"feature": "AR-FEAT-0001"}
+	for i, e := range []eventlog.Event{
+		{Type: "tests.sealed.ran", Subject: subj, Data: map[string]any{"head": "abc", "hidden": 1, "passed": true}},
+		{Type: "tests.sealed", Subject: subj, Data: map[string]any{"files": 2, "hidden": 2, "paths": []any{"b_test.go"}}},
+	} {
+		e.Seq = int64(i + 1)
+		if err := s.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 && (s.Features["AR-FEAT-0001"].SealedRun == nil || !s.Features["AR-FEAT-0001"].SealedRun.Passed) {
+			t.Fatal("the run was not recorded")
+		}
+	}
+	if r := s.Features["AR-FEAT-0001"].SealedRun; r != nil {
+		t.Fatalf("a run from before the new seal still counts: %+v", r)
+	}
+}

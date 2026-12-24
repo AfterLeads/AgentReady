@@ -10,7 +10,7 @@ An adapter connects one agent tool to AgentReady. It writes the tool's own files
 | Command | What it does |
 |---|---|
 | `agentready init --adapters generic` | Sets up adapters while creating the vault |
-| `agentready adapter install <tool>… [--with <part>,…]` | Installs or updates an adapter; files that did not change are left alone. `--with` turns optional parts on (`none` turns them off); installing again without it keeps the earlier choice |
+| `agentready adapter install <tool>… [--with <part>,…]` | Installs or updates an adapter; files that did not change are left alone. `--with` turns optional parts on (`none` turns them off); installing again without it keeps the earlier choice. Turning off a part an installed adapter has (Codex's hooks, OpenCode's plugin) takes a protection away, so it needs the human channel, like `adapter remove` |
 | `agentready adapter status [tool]…` | Every managed file (ok, missing or drifted), the engine path the hooks call, a dry-run hook call and the protection matrix |
 | `agentready adapter sandbox [tool]…` | Prints each tool's recommended sandbox and permission settings for this project's profile and `guard.network` (see [Sandbox guidance](#sandbox-guidance)); writes nothing |
 | `agentready adapter update [tool]…` | Rewrites the installed adapters with this engine and records its path |
@@ -123,7 +123,7 @@ OpenCode's part goes into `.opencode/opencode.json` when `opencode.json` is trac
 
 - the five skills in `.claude/skills/`; the review skill runs forked in the reviewer subagent (`context: fork`,
   `agent: agentready-reviewer`);
-- the three roles in `.claude/agents/`, with the reviewer's model from `review.model` when it is set;
+- the four roles in `.claude/agents/`, with the reviewer's model from `review.model` when it is set;
 - `.claude/rules/agentready.md`: where the vault is, what to run first, and the enforced constitution;
 - its part of `.claude/settings.local.json` (a personal file Claude Code does not commit):
   - `env.AGENTREADY_AGENT = "claude-code"`, so every command the agent runs carries the agent marker;
@@ -170,7 +170,7 @@ command that restores it.
 
 - the five skills in `.opencode/skills/` and a thin command per skill in `.opencode/commands/` (`/agentready-start`
   and so on), for clients that do not offer skills as slash commands;
-- the three roles in `.opencode/agents/`; the reviewer and the explorer are subagents with `permissions` that deny
+- the four roles in `.opencode/agents/`; the reviewer and the explorer are subagents with `permissions` that deny
   edits and allow only the read-only `agentready` commands (with `help` and `explain`; the reviewer also runs the
   plan checks). A rule matches a whole command, so these roles run one command per call, without pipes or `&&`. A
   subagent shares its parent's folder, so the reviewer passes `--session <its id>` on every command: without it a
@@ -193,7 +193,7 @@ engine's absolute path (or `AGENTREADY_BIN`):
   blocked with the reason on 1.x, whose plugins cannot ask;
 - each model request carries the orientation, and a compaction keeps it (`pre-compact` also takes a checkpoint);
 - a message that is exactly `approve <ID>` or `deny <ID> [note]` decides the approval through `prompt-hook`, as for
-  Claude Code;
+  Claude Code; the prompt of a subagent's session, which an agent writes, never does;
 - when the agent ends its turn, the stop gates run and their failures go back to it; a subagent's session counts
   for the session that started it.
 
@@ -212,7 +212,7 @@ reports. It is written only when its self-test passes: OpenCode answers its vers
 path denies a write to the vault's `config.yaml` and allows a read of `README.md` when called as the plugin calls it.
 Otherwise the plugin is left out (and one written before is taken out) and the install says why. `adapter status`
 runs the self-test again and shows it as `Plugin`; `doctor` warns when it fails. After installing or upgrading
-OpenCode, run `agentready adapter update opencode`. `--with none` turns the plugin off.
+OpenCode, run `agentready adapter update opencode`. `--with none` turns the plugin off (a human decision, asked at the terminal like `adapter remove`).
 
 **Without the plugin.** A call is not checked by the guard as it happens: the declarative rules and the git hooks
 are the enforcement, and the agent identity, approval from the chat and automatic checkpoints are not available.
@@ -223,7 +223,7 @@ The orientation comes from the first command, `agentready session start`.
 `agentready adapter install cursor` writes, as checked against Cursor's documentation in December 2026:
 
 - the five skills in `.cursor/skills/` and a command per skill in `.cursor/commands/` (`/agentready-start` and so on);
-- the three roles in `.cursor/agents/`, the reviewer and the explorer with `readonly: true`;
+- the four roles in `.cursor/agents/`, the reviewer and the explorer with `readonly: true`;
 - `.cursor/rules/agentready.mdc`, an always-applied rule with the pointer and the enforced rules;
 - its part of `.cursor/hooks.json` (version 1), next to your own hooks: `beforeShellExecution`, `beforeMCPExecution`,
   `beforeReadFile` and `preToolUse` for `Write|Delete` go to the guard with `failClosed: true`, so a crashed or
@@ -256,7 +256,8 @@ Codex.
 agentready adapter install codex --with agents,hooks
 ```
 
-`agentready adapter update` keeps the parts you chose; `--with none` takes them out again.
+`agentready adapter update` keeps the parts you chose; `--with none` takes them out again (a human decision, asked at
+the terminal like `adapter remove`).
 
 ## Gemini CLI, GitHub Copilot, Cline and Windsurf
 
@@ -276,8 +277,9 @@ agentready adapter install codex --with agents,hooks
 
 An agent tool starts every MCP server its settings name, and the server runs with the project's access. `agentready
 mcp list` reads the MCP settings of the project's tools (`.mcp.json`, `.cursor/mcp.json`, `.roo/mcp.json`,
-`.gemini/settings.json`, `.vscode/mcp.json`, `opencode.json`, `.codex/config.toml`) and lists each server with how it
-starts and a fingerprint of that. Values of variables and headers whose names look like credentials are left out of
+`.gemini/settings.json`, `.vscode/mcp.json`, `opencode.json`, `.opencode/opencode.json`, `.codex/config.toml`) and
+lists each server with how it starts and a fingerprint of that: the command and its arguments or the URL, the folder
+it starts in, its variables and headers. Values of variables and headers whose names look like credentials are left out of
 the fingerprint (only their names are shown), so a rotated token needs no new pin. No server is started.
 
 `agentready mcp pin [<server>…]` is a human's record that they checked a server. With `guard.require_mcp_pins: true`,

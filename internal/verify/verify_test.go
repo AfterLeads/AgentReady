@@ -1,6 +1,7 @@
 package verify_test
 
 import (
+	"math"
 	"regexp"
 	"strings"
 	"testing"
@@ -33,8 +34,9 @@ const gotest = `{"Action":"start","Package":"example.com/auth"}
 broken/x.go:3:1: syntax error
 {"Action":"fail","Package":"example.com/auth","Elapsed":0.02}`
 
+// The plan counts the four top-level tests; the indented line is a subtest.
 const tap = `TAP version 14
-1..5
+1..4
 ok 1 - AR-AC-0001 signs in
 not ok 2 - AR-AC-0002 rejects a bad password
 ok 3 - AR-AC-0003 later # SKIP not yet
@@ -118,6 +120,66 @@ func TestAR_AC_04221_CoverageParsersThresholdAndRatchet(t *testing.T) {
 	}
 	if why := verify.CheckCoverage(10, 0, true, nil); why != "" {
 		t.Fatal("no baseline, no ratchet failure")
+	}
+}
+
+// A failure the exit code may hide (the gate pipes its output) still fails the parsed results: a go package that
+// failed without a failing test, a TAP "Bail out!", and a TAP run that reports fewer tests than its plan.
+func TestParsersCountFailuresOutsideTests(t *testing.T) {
+	for _, c := range []struct{ parser, data, failing string }{
+		{"gotest", `{"Action":"run","Package":"example.com/a","Test":"TestA"}
+{"Action":"pass","Package":"example.com/a","Test":"TestA"}
+{"Action":"pass","Package":"example.com/a"}
+{"Action":"output","Package":"example.com/b","Output":"panic: boom\n"}
+{"Action":"fail","Package":"example.com/b"}`, "example.com/b.(package)"},
+		{"tap", "1..3\nok 1 - a\nBail out! database is down\n", "Bail out! database is down,plan 1..3 but 1 tests reported"},
+		{"tap", "TAP version 14\n1..3\nok 1 - a\nok 2 - b\n", "plan 1..3 but 2 tests reported"},
+	} {
+		rs, err := verify.Parse(c.parser, []byte(c.data))
+		if err != nil {
+			t.Fatalf("%s: %v", c.parser, err)
+		}
+		if got := strings.Join(verify.Failing(rs), ","); got != c.failing {
+			t.Errorf("%s: failing %q, want %q (%+v)", c.parser, got, c.failing, rs)
+		}
+	}
+	// A package whose failure a failing test already explains adds nothing, and a complete plan adds nothing.
+	for _, c := range []struct{ parser, data string }{
+		{"gotest", gotest},
+		{"tap", "1..2\nok 1 - a\n    1..1\n    ok 1 - sub\nok 2 - b\n"},
+		{"tap", "1..0 # SKIP nothing to do\n"},
+	} {
+		rs, err := verify.Parse(c.parser, []byte(c.data))
+		if err != nil {
+			t.Fatalf("%s: %v", c.parser, err)
+		}
+		for _, f := range verify.Failing(rs) {
+			if strings.Contains(f, "(package)") || strings.HasPrefix(f, "plan ") {
+				t.Errorf("%s: unexpected failure %q", c.parser, f)
+			}
+		}
+	}
+}
+
+// A coverage report whose value is not a percentage (NaN, an infinity, a rate above 1, more lines hit than found,
+// negative counts) is refused instead of passing every threshold.
+func TestCoverageRejectsImpossibleValues(t *testing.T) {
+	for _, bad := range []struct{ format, data string }{
+		{"cobertura", `<coverage line-rate="NaN">`},
+		{"cobertura", `<coverage line-rate="+Inf">`},
+		{"cobertura", `<coverage line-rate="85">`},
+		{"cobertura", `<coverage line-rate="-0.5">`},
+		{"cobertura", `<coverage lines-covered="9" lines-valid="4">`},
+		{"lcov", "SF:a.js\nLF:2\nLH:9\nend_of_record\n"},
+		{"lcov", "SF:a.js\nLF:-2\nLH:-1\nend_of_record\n"},
+		{"gocover", "mode: set\na.go:1.1,2.2 -5 1\na.go:3.1,4.2 10 0\n"},
+	} {
+		if v, err := verify.ParseCoverage(bad.format, []byte(bad.data)); err == nil {
+			t.Errorf("%s accepted %q as %v", bad.format, bad.data, v)
+		}
+	}
+	if why := verify.CheckCoverage(math.NaN(), 80, false, nil); why == "" {
+		t.Fatal("NaN coverage passed the minimum")
 	}
 }
 

@@ -63,11 +63,12 @@ anything:
 
 Each repaired check is marked `(fixed)`, and the repairs are committed to the vault repository. What `--fix` cannot
 repair (a broken hash chain, vault files tracked by the product, a lock held by a running command) is reported with
-what to do.
+what to do. While the hash chain is broken the snapshot is neither compared with a rebuild nor rebuilt: a rebuild
+would take in whatever was changed in the worklog, so the snapshot is kept until the worklog is restored.
 
 `doctor` exits 0 when every check passes or only warns, and 1 when a check fails (`AR-E0601`), so a script can
-use it as a gate. Among the warnings: git older than 2.34, a vault directory that is missing, a snapshot that differs
-from a rebuild, and another `agentready` that comes first on the search path (the hooks would then run a different
+use it as a gate; git older than 2.34 is a failure. Among the warnings: a vault directory that is missing, a snapshot
+that differs from a rebuild, and another `agentready` that comes first on the search path (the hooks would then run a different
 version than the one you are typing).
 
 ## Upgrading the vault format

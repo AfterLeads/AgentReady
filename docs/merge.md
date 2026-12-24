@@ -94,7 +94,9 @@ runs in CI or in any clone without the vault, and exits 1 (`AR-E0993`) listing e
 
 With `git.merge.mode: pr` a feature reaches its target through a pull request on GitHub, and the human's merge there
 is the approval. AgentReady drives the GitHub CLI (`gh`, signed in with `gh auth login`; `AGENTREADY_GH` names
-another binary).
+another binary). Whoever may merge on GitHub then decides, so switching from `local` to `pr` once a policy is approved
+weakens it and needs an approved `request policy` ([requests.md](requests.md#the-approved-policy)); protect the branch
+on GitHub (below) so that the agent's own account cannot merge.
 
 ```sh
 agentready pr create AR-FEAT-0001   # push the branch and open (or update) its pull request
@@ -113,7 +115,8 @@ the head, and the number of human-test steps. Titles appear only with `privacy.p
 
 - the merged head is the head the review covered and `pr create` pushed;
 - it was merged into the feature's target;
-- the merge is a merge commit whose second parent is that head (GitHub's **Create a merge commit**).
+- the merge is a merge commit whose second parent is that head (GitHub's **Create a merge commit**), and that commit
+  is on the remote's target after a fetch.
 
 The feature is then integrated, its tasks approved, and the local target fast-forwarded to the merge when its
 worktree is clean. Anything else, such as a squash or rebase merge or a head pushed after the review, records an

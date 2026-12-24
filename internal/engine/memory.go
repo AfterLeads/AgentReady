@@ -154,6 +154,9 @@ func (e *Engine) MemoryAdd(in MemoryInput) (*memory.Entry, error) {
 func (e *Engine) addEntries(t *Tx, ins []MemoryInput) ([]memory.Entry, error) {
 	var out []memory.Entry
 	a := e.Actor()
+	if err := e.reserveMemoryIDs(); err != nil {
+		return nil, err
+	}
 	for _, in := range ins {
 		f, err := e.memoryTarget(in.File)
 		if err != nil {
@@ -218,6 +221,26 @@ func (e *Engine) addEntries(t *Tx, ins []MemoryInput) ([]memory.Entry, error) {
 		out = append(out, ent)
 	}
 	return out, nil
+}
+
+var memIDRE = regexp.MustCompile(`AR-MEM-[0-9]+`)
+
+// reserveMemoryIDs raises the counter of memory entries above every identifier the memory files use, live or in the
+// history, so that an entry written by hand or brought in with a copied file never gets its identifier again.
+func (e *Engine) reserveMemoryIDs() error {
+	files, err := e.MemoryFiles()
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(e.memoryDir(), filepath.FromSlash(f)))
+		if err != nil {
+			return core.Internal(err)
+		}
+		ids = append(ids, memIDRE.FindAllString(string(b), -1)...)
+	}
+	return e.V.Reserve(ids)
 }
 
 // MemoryFilter selects entries for memory list.

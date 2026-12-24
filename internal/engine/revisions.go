@@ -51,7 +51,27 @@ func (e *Engine) Revision(p *items.Plan, n int) (*plan.Manifest, error) {
 	if !ok {
 		return nil, core.M("AR-E0813", "{plan}", p.ID, "{rev}", strconv.Itoa(n))
 	}
+	// The file lies among the plan's items, where an agent can write: it counts only while its items give its hash
+	// and, for the baseline and the proposed revision, that hash is the one the worklog recorded.
+	ps := e.State.Plans[p.ID]
+	switch {
+	case plan.HashOf(m.Items) != m.Hash,
+		ps != nil && n == ps.Baseline && ps.Hash != "" && m.Hash != ps.Hash,
+		ps != nil && n == ps.Proposed && ps.ProposedHash != "" && m.Hash != ps.ProposedHash:
+		return nil, core.M("AR-E0863", "{plan}", p.ID, "{rev}", strconv.Itoa(n), "{file}", plan.RevisionFile(p.Dir, n), "{tag}", plan.RevisionTag(p.ID, n))
+	}
 	return &m, nil
+}
+
+// brokenBaseline is the record of a plan's approved revision when it is missing or was changed, as the one drifted
+// file of the plan: nothing can be compared with it, so work on the plan stops until it is restored. It is "" when
+// the plan has no baseline or its record is sound.
+func (e *Engine) brokenBaseline(p *items.Plan) string {
+	ps := e.State.Plans[p.ID]
+	if ps == nil || ps.Baseline == 0 || e.baselineOf(p) != nil {
+		return ""
+	}
+	return plan.RevisionFile(p.Dir, ps.Baseline)
 }
 
 // baselineOf returns the approved revision's manifest of a plan, or nil.
@@ -86,6 +106,9 @@ func (e *Engine) DriftFunc(s *items.Set) func(feature, task string) []string {
 			cache[p.ID] = m
 		}
 		if m == nil {
+			if b := e.brokenBaseline(p); b != "" {
+				return []string{b}
+			}
 			return nil
 		}
 		return plan.Drifted(m.Items, plan.ManifestItems(s, p), plan.Affected(s, f.ID, s.Resolve(task)))
@@ -358,6 +381,8 @@ func (e *Engine) PlanStatus(planID string) (*PlanState, error) {
 		st.Change, st.UnderChange = c.ID, orEmpty(e.underChange(s, p, c))
 	} else if b := e.baselineOf(p); b != nil {
 		st.Drift = plan.Compare(b.Items, plan.ManifestItems(s, p)).Files()
+	} else if broken := e.brokenBaseline(p); broken != "" {
+		st.Drift = []string{broken}
 	}
 	switch {
 	case st.Change != "" && st.Proposed == 0:

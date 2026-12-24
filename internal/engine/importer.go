@@ -234,6 +234,13 @@ func (e *Engine) ImportRepoWill(dir string, write bool) (*ImportReport, error) {
 	if !write || len(rep.Changes) == 0 {
 		return rep, nil
 	}
+	if e.State.Policy == nil {
+		// No policy is adopted yet (init leaves it to the first change): this change, which a person confirmed, adopts
+		// the configuration it writes, not the one it replaces, or the import would leave config.yaml weaker than the
+		// policy it adopted itself and stop all work.
+		e.policyNext = &im.cfg
+		defer func() { e.policyNext = nil }()
+	}
 	err = e.Mutate("import repowill", func(t *Tx) error {
 		saved, err := e.saveForUndo("config.yaml")
 		if err != nil {

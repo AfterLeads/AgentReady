@@ -257,7 +257,8 @@ func init() {
 				"where it runs, laws and regions, languages, look and feel, budget, what it must never do) and, for each " +
 				"feature, its happy path, errors, limits, permissions, empty and first use, and examples, with how each was " +
 				"settled. There is no cap on questions: the interview is done when no area is open and the last full " +
-				"round of the question hunt found nothing new. Under profile lazy a plan cannot be proposed before that.",
+				"round of the question hunt, run after the last area was settled, found nothing new. Under profile lazy a " +
+				"plan cannot be proposed before that.",
 			Examples: []string{"agentready interview status", "agentready interview status --plan AR-PLAN-0001 --json"},
 			Who:      WhoAny,
 			Flags:    func(fs *flag.FlagSet, c *Ctx) { c.StrFlag(fs, "plan", "", "the plan (default: the only plan)") },
@@ -444,7 +445,8 @@ func init() {
 		&Command{Path: "production answers", Summary: "Record what the product handles, from the interview",
 			Help: "Six plain questions pick the production bar: will people sign in, does it keep personal data, does money " +
 				"move through it, is it reachable from the internet, do several customers share it, can people upload " +
-				"files. Every answer is required, yes or no.",
+				"files. Every answer is required, yes or no. Changing an earlier yes to no takes items off the bar, so " +
+				"only a person does it, in their own terminal.",
 			Examples: []string{"agentready production answers --accounts yes --personal-data yes --payments no --public yes --multi-tenant no --uploads no",
 				"agentready production answers --accounts no --personal-data no --payments no --public no --multi-tenant no --uploads no --json"},
 			Who: WhoAny, Mutates: true,
@@ -501,6 +503,12 @@ func runProductionAnswers(c *Ctx) (any, error) {
 	answers := map[string]string{}
 	for _, k := range engine.ProductionAnswers {
 		answers[k] = c.String(strings.ReplaceAll(k, "_", "-"))
+	}
+	if no := e.ProductionNarrowing(answers); len(no) > 0 {
+		if err := c.HumanChannel("Change to no what the product handles: " + strings.Join(no, ", ") +
+			"\n  this takes items off the production bar"); err != nil {
+			return nil, err
+		}
 	}
 	v, err := e.ProductionSetAnswers(answers)
 	if err != nil {
@@ -578,10 +586,11 @@ func init() {
 	Register(
 		&Command{Path: "lazy run", Summary: "Run the Lazy mode steps with your agent tool until one needs you",
 			Help: "Repeats 'lazy next': each agent or reviewer step runs in a fresh session of the tool, started with its fixed " +
-				"headless command (claude -p, opencode run, codex exec) and never with the tool's own safety switched off; " +
-				"the guard checks the command first, and an agent cannot start the driver. The run stops at the first step that needs you, when the plan is done, " +
+				"headless command (claude -p, opencode run, codex exec -) and never with the tool's own safety switched off; " +
+				"the step's instructions go on the tool's standard input, never on its command line. " +
+				"The guard checks the command first, and an agent cannot start the driver. The run stops at the first step that needs you, when the plan is done, " +
 				"after --max-steps, or when a step makes no progress twice in a row. --tool generic runs --command through " +
-				"the shell with the step's prompt on standard input. --dry-run prints the next command without running it.",
+				"the shell, with the instructions on standard input too. --dry-run prints the next command without running it.",
 			Examples: []string{"agentready lazy run --tool claude-code", "agentready lazy run --tool opencode --max-steps 5 --dry-run"},
 			Who:      WhoAny,
 			Flags: func(fs *flag.FlagSet, c *Ctx) {
@@ -661,6 +670,10 @@ func runLazyRun(c *Ctx) (any, error) {
 		}
 		if c.Bool("dry-run") {
 			c.Printf("Next step (%s): %s\n  %s\n", st.Who, st.What, strings.Join(argv, " "))
+			if st.Command != "" {
+				c.Printf("  the step runs: %s\n", st.Command)
+			}
+			c.Printf("  the tool reads these instructions on standard input:\n%s", indent(prompt, "    "))
 			res.Stopped, res.Why = st, "dry run"
 			return res, nil
 		}
@@ -682,4 +695,15 @@ func runLazyRun(c *Ctx) (any, error) {
 		}
 		res.Steps = append(res.Steps, *st)
 	}
+}
+
+// indent puts prefix before every line of s and ends it with a line break.
+func indent(s, prefix string) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	for i, l := range lines {
+		if l != "" {
+			lines[i] = prefix + l
+		}
+	}
+	return strings.Join(lines, "\n") + "\n"
 }

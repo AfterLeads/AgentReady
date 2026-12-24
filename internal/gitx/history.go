@@ -88,10 +88,26 @@ func (r Repo) AddedLines(oid string) ([]AddedLine, error) {
 	if err != nil {
 		return nil, Wrap(err)
 	}
+	return ParseAddedLines(out), nil
+}
+
+// ParseAddedLines lists the added lines of a unified diff with their files and line numbers. Each hunk's lines are
+// counted from its header, so an added line whose text starts with "++ " (it reads "+++ …") stays content.
+func ParseAddedLines(out []byte) []AddedLine {
 	var list []AddedLine
-	file, line := "", 0
+	file, line, left := "", 0, 0 // left: the lines the current hunk still adds; until then "+++ " is content
 	for _, l := range strings.Split(string(out), "\n") {
 		switch {
+		case left > 0 && strings.HasPrefix(l, "+"):
+			if file != "" {
+				list = append(list, AddedLine{Path: file, Line: line, Text: l[1:]})
+			}
+			line++
+			left--
+		case left > 0 && strings.HasPrefix(l, " "): // a context line (none with -U0)
+			line++
+			left--
+		case left > 0 && (strings.HasPrefix(l, "-") || strings.HasPrefix(l, "\\")):
 		case strings.HasPrefix(l, "+++ "):
 			file = strings.TrimPrefix(strings.TrimPrefix(l, "+++ "), "b/")
 			if file == "/dev/null" {
@@ -99,19 +115,23 @@ func (r Repo) AddedLines(oid string) ([]AddedLine, error) {
 			}
 		case strings.HasPrefix(l, "@@ "):
 			// @@ -a,b +c,d @@
+			line, left = 0, 1
 			if i := strings.Index(l, " +"); i >= 0 {
 				rest := l[i+2:]
-				if j := strings.IndexAny(rest, ", "); j >= 0 {
+				if j := strings.IndexByte(rest, ' '); j >= 0 {
 					rest = rest[:j]
 				}
-				line, _ = strconv.Atoi(rest)
+				start, count, hasCount := strings.Cut(rest, ",")
+				line, _ = strconv.Atoi(start)
+				if hasCount {
+					left, _ = strconv.Atoi(count)
+				}
 			}
-		case strings.HasPrefix(l, "+") && file != "":
-			list = append(list, AddedLine{Path: file, Line: line, Text: l[1:]})
-			line++
+		default:
+			left = 0
 		}
 	}
-	return list, nil
+	return list
 }
 
 // MergeBase returns the best common ancestor of two commits.

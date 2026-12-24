@@ -33,9 +33,9 @@ env:
 | `parser` | `none` (exit code only), `junit`, `gotest` or `tap` |
 | `report` | The file the parser reads. Empty: standard output is parsed |
 | `coverage` | `format` (`gocover`, `lcov`, `cobertura`), `report`, `min` (a percentage), `ratchet` |
-| `env` | Extra environment variables for the gate |
+| `env` | Extra environment variables for the gate. Once the gate is in the approved policy, any change to them is a weakening ([requests.md](requests.md#the-approved-policy)) |
 | `tags`, `environment` | Labels: the kind of check (its test level among them), and where it ran. A phase can require both |
-| `isolated` | `true` runs the gate in a temporary checkout of the head commit instead of the working tree |
+| `isolated` | `true` runs the gate in a temporary checkout of the head commit instead of the working tree; switching it off again is a weakening |
 | `paths` | Globs that limit the gate to work that changes a matching file (see [Path-scoped gates](#path-scoped-gates)) |
 
 A gate without a command, an unknown parser or an unknown coverage format is a configuration error that names the
@@ -58,6 +58,11 @@ Gates run one after another. The result table shows each gate with its result (`
 `ERROR`), its time and a summary: the exit code, the test counts and the coverage. Logs and the run record are in
 `.agentready/state/runs/<run>/`. `verify` exits 1 when any gate did not pass.
 
+A parsed report can only add failures to the exit code: a gate whose command exits 0 still fails when its report
+cannot be read, lists a failing test, shows a Go package that failed without a failing test (it did not build, or a
+test panicked), holds a TAP `Bail out!`, or reports fewer or more top-level TAP tests than its plan (`1..N`). This
+catches a failure whose exit code a pipe (`go test -json ./... | tee report.json`) would hide.
+
 - **Clean tree only counts.** A run on a tree with uncommitted changes is stored and marked dirty. It is
   information, not evidence: commit, then verify again.
 - **Last known good.** A passing run of every configured gate on a clean tree records the head as the branch's last
@@ -76,7 +81,8 @@ gate passes.
 ## Coverage
 
 The coverage value is the share of covered statements (Go cover profile) or lines (LCOV, Cobertura), rounded to two
-decimals. A value below `min` fails the gate. With `ratchet: true` the value may not be lower than the same gate's
+decimals. A value below `min` fails the gate, and so does a report that cannot be read or whose value is not a
+percentage from 0 to 100 (a line rate of `NaN`, more lines hit than found). With `ratchet: true` the value may not be lower than the same gate's
 value at the last known good of the default branch; when there is none yet, the ratchet passes.
 
 ## Flaky gates

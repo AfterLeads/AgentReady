@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/afterleads/agentready/assets"
 	"github.com/afterleads/agentready/internal/adapter"
 )
 
@@ -35,5 +36,26 @@ func TestOpenCodeConfigShape(t *testing.T) {
 	s := string(adapter.OpenCodeConfig(adapter.Input{Rules: defaultRules(t), VaultDir: ".agentready"}))
 	if !strings.HasPrefix(s, "{\n  \"instructions\": [\n    \".agentready/AGENTREADY.md\"\n  ],\n  \"permissions\": [\n") {
 		t.Fatalf("fragment:\n%.300s", s)
+	}
+}
+
+// TestOpenCodePluginsTakeNoDecisionFromASubagentPrompt: an agent writes the prompt of the subagent it starts, so in
+// both plugins a child session's message never reaches the engine as the person's message (where "approve <ID>"
+// would decide an approval through prompt-hook).
+func TestOpenCodePluginsTakeNoDecisionFromASubagentPrompt(t *testing.T) {
+	for _, v := range []string{"1", "2"} {
+		b, err := adapter.OpenCodePluginFile(assets.Kit, v, "/bin/agentready")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(b)
+		i := strings.Index(s, `ask("user-prompt"`)
+		if i < 0 {
+			t.Fatalf("v%s: no user-prompt call", v)
+		}
+		before := s[max(0, i-400):i]
+		if !strings.Contains(before, "const session = await rootOf(") || !strings.Contains(before, "if (session !== ") {
+			t.Errorf("v%s: the prompt handler sends a subagent's prompt as the person's:\n%s", v, before)
+		}
 	}
 }

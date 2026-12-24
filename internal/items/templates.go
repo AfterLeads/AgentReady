@@ -1,6 +1,7 @@
 package items
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"io/fs"
@@ -68,10 +69,14 @@ func Render(tpl string, vals map[string]string) string {
 	return tpl
 }
 
-// Q writes s as a YAML double-quoted scalar, safe for any text.
+// Q writes s as a YAML double-quoted scalar, safe for any text. <, > and & stay as they are, so that a placeholder
+// such as "<the system shall …>" reads in the file as it was written.
 func Q(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b)
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // QList writes a list of identifiers as a YAML flow sequence.

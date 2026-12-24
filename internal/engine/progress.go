@@ -54,6 +54,9 @@ func TaskSummary(ts *state.Task, fs *state.Feature) string {
 		return "merged"
 	case ts == nil:
 		return "planned"
+	case ts.Approved:
+		// The approval facet: a human decision (or Lazy mode's mandate) covers the task; invalidation clears it.
+		return "approved"
 	case ts.Review == "passed" && ts.Work == "done":
 		return "reviewed"
 	case ts.Work == "done":

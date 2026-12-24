@@ -10,7 +10,7 @@ func init() {
 	Register(
 		&Command{Path: "mcp list", Summary: "List the MCP servers the project's agent tools start, and whether each is pinned",
 			Help: "Reads the MCP settings of the project's agent tools (.mcp.json, .cursor/mcp.json, .roo/mcp.json, " +
-				".gemini/settings.json, .vscode/mcp.json, opencode.json and .codex/config.toml) and lists each server with " +
+				".gemini/settings.json, .vscode/mcp.json, opencode.json, .opencode/opencode.json and .codex/config.toml) and lists each server with " +
 				"how it starts, a fingerprint of that, and its pin: pinned, changed since it was pinned, or not pinned. " +
 				"Only the names of environment variables are shown; credential values never count toward the fingerprint. " +
 				"No server is started.",

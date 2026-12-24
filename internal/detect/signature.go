@@ -208,9 +208,8 @@ func (p Probe) holds(root string) bool {
 		return isDir(root, p.Dir)
 	case p.Contains != nil:
 		if strings.ContainsAny(p.Contains.File, "*?[") {
-			m, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(p.Contains.File)))
-			for _, f := range m {
-				if rel, err := filepath.Rel(root, f); err == nil && strings.Contains(read(root, filepath.ToSlash(rel)), p.Contains.Text) {
+			for _, rel := range globMatches(root, p.Contains.File) {
+				if strings.Contains(read(root, rel), p.Contains.Text) {
 					return true
 				}
 			}

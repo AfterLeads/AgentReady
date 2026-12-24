@@ -11,6 +11,9 @@ func setProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+// cmdLine is needed on Windows only, where cmd.exe reads its command line in its own way.
+func cmdLine(*exec.Cmd, []string) {}
+
 // scriptShell is "" on Unix: a script with its executable bit runs by itself, and one without it is not a program.
 func scriptShell(string) string { return "" }
 

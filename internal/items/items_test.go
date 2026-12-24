@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v4"
 )
 
 // fixture copies testdata/clean into a temporary vault directory and applies the given file changes ("" deletes).
@@ -343,5 +345,45 @@ func TestSplitAndSections(t *testing.T) {
 	}
 	if Slug("Inputs and outputs!") != "inputs-and-outputs" {
 		t.Fatal(Slug("Inputs and outputs!"))
+	}
+}
+
+// Q writes text as a YAML double-quoted scalar that reads back unchanged, and keeps <, > and & readable in the file.
+func TestQKeepsAngleBracketsReadable(t *testing.T) {
+	for _, in := range []string{"<the system shall …>", "a < b && c > d", "say \"hi\"\nthen\tgo", "back\\slash", ""} {
+		q := Q(in)
+		if strings.Contains(q, `\u003c`) || strings.Contains(q, `\u0026`) {
+			t.Errorf("%q written as %s", in, q)
+		}
+		var out string
+		if err := yaml.Unmarshal([]byte(q), &out); err != nil || out != in {
+			t.Errorf("%q reads back as %q (%v)", in, out, err)
+		}
+	}
+}
+
+// An item file in a subfolder, one named like an item with another extension, or a register with an unknown name is
+// not read; lint says so instead of letting it vanish from every check. Other files, such as a diagram, are left
+// alone.
+func TestAnItemOutsideItsFolderIsReported(t *testing.T) {
+	req := read(t, "specs/requirements/AR-REQ-0001.md")
+	d := lint(t, fixture(t, map[string]string{
+		"specs/requirements/auth/AR-REQ-0077-sign-out.md": strings.ReplaceAll(req, "AR-REQ-0001", "AR-REQ-0077"),
+		"specs/requirements/AR-REQ-0078-notes.txt":        "notes\n",
+		"specs/design/diagrams/flow.png":                  "png\n",
+		"specs/design/.gitkeep":                           "\n",
+		"specs/registers/risk.yaml":                       "[]\n",
+	}), Options{})
+	var got []string
+	for _, x := range d {
+		if x.Rule == "ITM-FILE" {
+			if x.Severity != Warn {
+				t.Errorf("%s is %s", x.File, x.Severity)
+			}
+			got = append(got, x.File)
+		}
+	}
+	if strings.Join(got, " ") != "specs/registers/risk.yaml specs/requirements/AR-REQ-0078-notes.txt specs/requirements/auth" {
+		t.Fatalf("reported: %v\n%v", got, d)
 	}
 }

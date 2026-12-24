@@ -190,7 +190,7 @@ func (e *Engine) fileRequest(q *approval.Request, paths []string) (string, error
 		if err != nil {
 			return "", err
 		}
-		isTracked, err := e.Work.Ok("ls-files", "--error-unmatch", "--", rel)
+		isTracked, err := e.Work.Ok("--literal-pathspecs", "ls-files", "--error-unmatch", "--", rel)
 		if err != nil {
 			return "", err
 		}
@@ -232,7 +232,8 @@ func (e *Engine) workPath(p string) (string, string, error) {
 	if platform.Within(e.V.Dir, abs) {
 		return "", "", core.M("AR-E0938", "{path}", p, "{why}", "it lies inside the vault, which AgentReady manages")
 	}
-	if rel == ".git" || strings.HasPrefix(filepath.ToSlash(rel), ".git/") {
+	// Windows and macOS find .git under .GIT too, and Windows also under ".git." and ".git ".
+	if first, _, _ := strings.Cut(filepath.ToSlash(rel), "/"); strings.EqualFold(strings.TrimRight(first, ". "), ".git") {
 		return "", "", core.M("AR-E0938", "{path}", p, "{why}", "it lies inside .git")
 	}
 	return filepath.ToSlash(rel), abs, nil
@@ -264,14 +265,14 @@ func (e *Engine) branchRequest(q *approval.Request, name string) (string, error)
 	if name == "" {
 		return "", core.M("AR-E0940", "{kind}", q.Kind, "{need}", "a branch name", "{why}", "the request names the branch it deletes", "{do}", "agentready request delete-branch <branch> --reason \"…\"")
 	}
-	if e.protected(name) {
-		return "", core.M("AR-E0936", "{branch}", name)
+	if err := e.deletableBranch(name); err != nil {
+		return "", err
 	}
 	oid, ok, err := e.Work.RevParse("refs/heads/" + name)
 	if err != nil {
 		return "", err
 	}
-	if !ok {
+	if !ok || !e.refExact("refs/heads/"+name) {
 		return "", core.M("AR-E0939", "{what}", "branch "+name, "{why}", "no such local branch", "{do}", "run 'git branch' to see the branches")
 	}
 	q.Ref, q.Oid = "refs/heads/"+name, oid
@@ -492,14 +493,14 @@ func (e *Engine) runDeleteFile(tx *Tx, r *approval.Record) error {
 		if h != f.Hash {
 			return core.M("AR-E0933", "{request}", r.ID, "{why}", f.Path+" changed since the request")
 		}
-		if tracked, _ := e.Work.Ok("ls-files", "--error-unmatch", "--", f.Path); tracked != f.Tracked {
+		if tracked, _ := e.Work.Ok("--literal-pathspecs", "ls-files", "--error-unmatch", "--", f.Path); tracked != f.Tracked {
 			return core.M("AR-E0933", "{request}", r.ID, "{why}", f.Path+" is no longer "+map[bool]string{true: "tracked", false: "untracked"}[f.Tracked])
 		}
 	}
 	var staged, moved []string
 	for i, f := range r.Request.Files {
 		if f.Tracked {
-			if _, err := e.Work.Run("rm", "-q", "--", f.Path); err != nil {
+			if _, err := e.Work.Run("--literal-pathspecs", "rm", "-q", "--", f.Path); err != nil {
 				return err
 			}
 			staged = append(staged, f.Path)
@@ -595,8 +596,11 @@ func (e *Engine) runDeleteRef(tx *Tx, r *approval.Record) error {
 	var outcome string
 	if q.Kind == request.DeleteBranch {
 		name := strings.TrimPrefix(q.Ref, "refs/heads/")
-		if e.protected(name) {
-			return core.M("AR-E0936", "{branch}", name)
+		if err := e.deletableBranch(name); err != nil {
+			return err
+		}
+		if !e.refExact(q.Ref) {
+			return core.M("AR-E0933", "{request}", r.ID, "{why}", q.Ref+" no longer exists under that exact name")
 		}
 		if wt := e.checkedOutIn(q.Ref); wt != "" {
 			return core.M("AR-E0933", "{request}", r.ID, "{why}", name+" is checked out in "+wt+"; switch that worktree to another branch first")
@@ -631,6 +635,31 @@ func (e *Engine) runDeleteRef(tx *Tx, r *approval.Record) error {
 		return err
 	}
 	return e.markRan(tx, r, outcome, true)
+}
+
+// deletableBranch refuses to delete a protected branch, and a name that differs from a protected branch only in the
+// case of its letters: on Windows and macOS git keeps a branch as a file, so refs/heads/MAIN is refs/heads/main.
+func (e *Engine) deletableBranch(name string) error {
+	if e.protected(name) {
+		return core.M("AR-E0936", "{branch}", name)
+	}
+	for _, b := range e.protectedBranches() {
+		if strings.EqualFold(b, name) {
+			return core.M("AR-E0936", "{branch}", name+" (the protected branch "+b+" spelt with other capitals)")
+		}
+	}
+	return nil
+}
+
+// refExact reports whether git lists the ref under exactly this name. On a file system that ignores case,
+// rev-parse also resolves refs/heads/Feat through the file of refs/heads/feat; the listing names the file as it is.
+func (e *Engine) refExact(ref string) bool {
+	refs, err := e.Work.Refs(ref)
+	if err != nil {
+		return false
+	}
+	_, ok := refs[ref]
+	return ok
 }
 
 // checkedOutIn returns the worktree that has ref checked out, or "".

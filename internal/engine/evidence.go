@@ -12,6 +12,7 @@ import (
 	"github.com/afterleads/agentready/internal/eventlog"
 	"github.com/afterleads/agentready/internal/gitx"
 	"github.com/afterleads/agentready/internal/items"
+	"github.com/afterleads/agentready/internal/memory/secrets"
 	"github.com/afterleads/agentready/internal/plan"
 	"github.com/afterleads/agentready/internal/platform"
 	"github.com/afterleads/agentready/internal/state"
@@ -320,9 +321,17 @@ func (e *Engine) EvidenceImport(o ImportOptions) (*VerifyRecord, error) {
 	if err != nil {
 		return nil, core.M("AR-E0839", "{file}", o.File, "{parser}", o.Parser, "{reason}", err.Error())
 	}
+	if o.Parser == "none" {
+		return nil, core.M("AR-E0839", "{file}", o.File, "{parser}", o.Parser, "{reason}", "an imported report is evidence only through the tests a parser reads in it")
+	}
 	results, err := verify.Parse(o.Parser, data)
 	if err != nil {
 		return nil, core.M("AR-E0839", "{file}", o.File, "{parser}", o.Parser, "{reason}", err.Error())
+	}
+	// A report without a test that ran (empty, or every test skipped) shows nothing: stored, it would pass the
+	// levels and environments a phase requires.
+	if c := verify.Count(results); c.Passed+c.Failed == 0 {
+		return nil, core.M("AR-E0839", "{file}", o.File, "{parser}", o.Parser, "{reason}", "it holds no test that passed or failed")
 	}
 	if o.Level != "" && !contains(config.Levels, o.Level) {
 		return nil, core.M("AR-E0005", "{value}", o.Level, "{name}", "--level", "{reason}", "it is not a test level", "{allowed}", strings.Join(config.Levels, ", "))
@@ -370,7 +379,7 @@ func (e *Engine) EvidenceImport(o ImportOptions) (*VerifyRecord, error) {
 		if err := platform.MkdirAll(e.V.Path(rec.Dir)); err != nil {
 			return err
 		}
-		if err := e.V.Write(rec.Dir+"/"+filepath.Base(o.File), data); err != nil {
+		if err := e.V.Write(rec.Dir+"/"+filepath.Base(o.File), []byte(secrets.Redact(string(data)))); err != nil {
 			return err
 		}
 		if err := e.V.WriteJSON(rec.Dir+"/run.json", rec); err != nil {
@@ -432,7 +441,7 @@ func (e *Engine) TaskAttribute(id, commit string) (map[string]any, error) {
 	}
 	onBranch := false
 	if ok {
-		onBranch, err = e.Work.IsAncestor(oid, fs.Branch)
+		onBranch, err = e.Work.IsAncestor(oid, "refs/heads/"+fs.Branch)
 		if err != nil {
 			return nil, err
 		}
@@ -582,7 +591,7 @@ func (e *Engine) FeatureStatus(id string) (*FeatureStatusView, error) {
 		}
 		if fs.Branch != "" {
 			v.Branch = fs.Branch
-			head, _, _ = e.Work.RevParse(fs.Branch)
+			head, _, _ = e.Work.RevParse("refs/heads/" + fs.Branch)
 			v.Head = gitx.ShortOid(head)
 		}
 	}

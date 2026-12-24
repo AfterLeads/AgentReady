@@ -133,6 +133,13 @@ func TestAR_AC_02121_AR_AC_09231_AR_AC_01142_PhaseCloseNeedsItsGateTagsTheHeadOn
 	if run["head"] != head {
 		t.Fatalf("the run is at %v, main at %s", run["head"], head)
 	}
+	// A tag name that starts with a dash would be read by git tag as an option: refused before anything is asked.
+	cfg := vaultFile(t, p.dir, "config.yaml")
+	writeVault(t, p.dir, "config.yaml", strings.Replace(cfg, "phase: phase-{nn}-done", "phase: -f{nn}", 1))
+	if res := p.impl.Run("phase", "close", phase, "--json"); errCode(t, res) != "AR-E0944" {
+		t.Fatalf("a tag that starts with a dash: exit %d %s", res.Code, errCode(t, res))
+	}
+	writeVault(t, p.dir, "config.yaml", cfg)
 	// With the human policy the first call asks for the approval and prints the card.
 	res = p.impl.Run("phase", "close", phase)
 	if res.Code != 5 || !strings.Contains(res.Stdout, "close phase "+phase) || !strings.Contains(res.Stderr, "AR-E0942") {

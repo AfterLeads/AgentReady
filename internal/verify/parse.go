@@ -13,6 +13,7 @@ import (
 	"io"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -152,12 +153,16 @@ type goEvent struct {
 }
 
 // ParseGoTest reads `go test -json` output. Lines that are not JSON (a build error) are ignored; the last action of
-// each test counts.
+// each test counts. A package that failed without a failing test (it did not build, a test panicked or timed out,
+// TestMain exited non-zero) counts as one failing result named "(package)", so a gate whose exit code is lost, as
+// in a pipe, still fails.
 func ParseGoTest(data []byte) ([]TestResult, error) {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	index := map[string]int{}
 	var out []TestResult
+	pkgFailed := map[string]bool{}
+	var pkgOrder []string
 	events := false
 	for sc.Scan() {
 		line := bytes.TrimSpace(sc.Bytes())
@@ -170,6 +175,12 @@ func ParseGoTest(data []byte) ([]TestResult, error) {
 		}
 		events = true
 		if ev.Test == "" {
+			if ev.Package != "" && (ev.Action == "pass" || ev.Action == "fail" || ev.Action == "skip") {
+				if _, seen := pkgFailed[ev.Package]; !seen {
+					pkgOrder = append(pkgOrder, ev.Package)
+				}
+				pkgFailed[ev.Package] = ev.Action == "fail"
+			}
 			continue
 		}
 		var st string
@@ -197,25 +208,59 @@ func ParseGoTest(data []byte) ([]TestResult, error) {
 	if !events {
 		return nil, errors.New("gotest: no go test -json events")
 	}
+	for _, pkg := range pkgOrder {
+		if !pkgFailed[pkg] {
+			continue
+		}
+		testFailed := false
+		for _, r := range out {
+			testFailed = testFailed || (r.Class == pkg && r.Status == Fail)
+		}
+		if !testFailed {
+			out = append(out, TestResult{Name: "(package)", Class: pkg, Status: Fail})
+		}
+	}
 	return out, nil
 }
 
 var tapLine = regexp.MustCompile(`^(not ok|ok)\b\s*(\d+)?\s*(?:-\s*)?([^#]*?)\s*(?:#\s*(.*))?$`)
 
+var tapPlan = regexp.MustCompile(`^1\.\.(\d+)\b`)
+
 // ParseTAP reads TAP 13 and 14, subtests included: "ok" passes, "not ok" fails, a SKIP directive skips and a TODO
-// directive on a failing test does not count as a failure.
+// directive on a failing test does not count as a failure. "Bail out!" is a failure, and so is a run whose top-level
+// plan (1..N) names more or fewer tests than the top-level test lines, as when the test process died part way.
 func ParseTAP(data []byte) ([]TestResult, error) {
 	var out []TestResult
 	plan := false
+	planned, top := -1, 0
 	for _, raw := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
 		line := strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "1..") || strings.HasPrefix(line, "TAP version") {
+		indented := strings.HasPrefix(raw, " ") || strings.HasPrefix(raw, "\t")
+		if strings.HasPrefix(line, "TAP version") {
 			plan = true
+			continue
+		}
+		if strings.HasPrefix(line, "1..") {
+			plan = true
+			if m := tapPlan.FindStringSubmatch(line); m != nil && !indented && planned < 0 {
+				if n, err := strconv.Atoi(m[1]); err == nil {
+					planned = n
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "Bail out!") {
+			name := strings.TrimSpace(line)
+			out = append(out, TestResult{Name: name, Status: Fail})
 			continue
 		}
 		m := tapLine.FindStringSubmatch(line)
 		if m == nil {
 			continue
+		}
+		if !indented {
+			top++
 		}
 		r := TestResult{Name: strings.TrimSpace(m[3]), Status: Pass}
 		if r.Name == "" {
@@ -232,6 +277,9 @@ func ParseTAP(data []byte) ([]TestResult, error) {
 			r.Status = Skip
 		}
 		out = append(out, r)
+	}
+	if planned >= 0 && top != planned {
+		out = append(out, TestResult{Name: "plan 1.." + strconv.Itoa(planned) + " but " + strconv.Itoa(top) + " tests reported", Status: Fail})
 	}
 	if len(out) == 0 && !plan {
 		return nil, errors.New("tap: no test lines")

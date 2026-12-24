@@ -15,6 +15,7 @@ import (
 	"github.com/afterleads/agentready/internal/eventlog"
 	"github.com/afterleads/agentready/internal/gitx"
 	"github.com/afterleads/agentready/internal/items"
+	"github.com/afterleads/agentready/internal/memory/secrets"
 	"github.com/afterleads/agentready/internal/plan"
 	"github.com/afterleads/agentready/internal/platform"
 	"github.com/afterleads/agentready/internal/state"
@@ -1023,7 +1024,13 @@ func (e *Engine) RunCommand(taskID string, argv []string, stdin io.Reader, stdou
 // runCommandAt runs argv in dir without a shell and records it as a run of taskID.
 func (e *Engine) runCommandAt(taskID string, argv []string, dir string, stdin io.Reader, stdout, stderr io.Writer) (*RunRecord, error) {
 	session := e.SessionID()
-	rec := &RunRecord{Kind: "command", Task: taskID, Session: session, Argv: argv, Dir: dir, Started: e.Stamp()}
+	// The record and the log land in the vault's history: a secret on the command line or in the output is redacted
+	// there, as in gate logs and events. The command itself runs with its real arguments.
+	stored := make([]string, len(argv))
+	for i, a := range argv {
+		stored[i] = secrets.Redact(a)
+	}
+	rec := &RunRecord{Kind: "command", Task: taskID, Session: session, Argv: stored, Dir: dir, Started: e.Stamp()}
 	g := e.GitInfo()
 	rec.Branch, rec.Head, rec.Dirty = g.Branch, g.Head, g.Dirty
 	res, err := platform.Run(platform.Cmd{Args: argv, Dir: dir, Stdin: stdin, Stdout: stdout, Stderr: stderr, Cap: OutputCap})
@@ -1044,7 +1051,7 @@ func (e *Engine) runCommandAt(taskID string, argv []string, dir string, stdin io
 		dir := "state/runs/" + id
 		rec.Output = dir + "/output.log"
 		out := append(append([]byte{}, res.Stdout...), res.Stderr...)
-		if err := e.V.Write(rec.Output, out); err != nil {
+		if err := e.V.Write(rec.Output, []byte(secrets.Redact(string(out)))); err != nil {
 			return err
 		}
 		if err := e.V.WriteJSON(dir+"/run.json", rec); err != nil {
@@ -1055,13 +1062,13 @@ func (e *Engine) runCommandAt(taskID string, argv []string, dir string, stdin io
 			subj["task"] = taskID
 		}
 		if err := tx.Emit(eventlog.Event{Type: "cmd.recorded", Subject: subj,
-			Data: map[string]any{"argv": argv, "exit_code": rec.ExitCode, "duration_ms": rec.DurationMS, "timed_out": rec.TimedOut, "truncated": rec.Truncated}}); err != nil {
+			Data: map[string]any{"argv": stored, "exit_code": rec.ExitCode, "duration_ms": rec.DurationMS, "timed_out": rec.TimedOut, "truncated": rec.Truncated}}); err != nil {
 			return err
 		}
 		if err := e.renewLeases(tx, session); err != nil {
 			return err
 		}
-		tx.Commit("run " + id + ": " + firstLine(strings.Join(argv, " ")))
+		tx.Commit("run " + id + ": " + firstLine(strings.Join(stored, " ")))
 		return nil
 	})
 	if err != nil {

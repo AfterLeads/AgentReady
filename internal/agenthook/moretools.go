@@ -36,7 +36,7 @@ func geminiCall(name string, in map[string]any) guard.Call {
 	}
 	switch name {
 	case "run_shell_command":
-		c.Kind, c.Command = guard.KindShell, shellCommand(in)
+		c.Kind, c.Command, c.Cwd = guard.KindShell, shellCommand(in), shellDir(in)
 	case "write_file":
 		c.Kind = guard.KindWrite
 		path("file_path", "absolute_path", "path")

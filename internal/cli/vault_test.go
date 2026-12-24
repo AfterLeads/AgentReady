@@ -370,3 +370,35 @@ func readFile(t *testing.T, p string) string {
 	}
 	return string(b)
 }
+
+// TestRestoreKeepsTheVaultsLineEndingsWithAutocrlf: on a machine whose git converts line endings (core.autocrlf, Git
+// for Windows' default), a restored vault still has the files exactly as they were exported.
+func TestRestoreKeepsTheVaultsLineEndingsWithAutocrlf(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	r := &testkit.Runner{Dir: dir}
+	r.Must(t, "init")
+	bundle := filepath.Join(t.TempDir(), "vault.bundle")
+	r.Must(t, "vault", "export", bundle)
+	clone := filepath.Join(t.TempDir(), "clone")
+	testkit.Git(t, dir, "clone", "-q", dir, clone)
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	testkit.WriteFile(t, filepath.Dir(global), "gitconfig", "[core]\n\tautocrlf = true\n[user]\n\tname = t\n\temail = t@example.com\n")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	c := &testkit.Runner{Dir: clone}
+	if res := c.RunHuman("vault", "import", bundle); res.Code != 0 {
+		t.Fatalf("restore: %d %s %s", res.Code, res.Stdout, res.Stderr)
+	}
+	for _, rel := range []string{"config.yaml", "AGENTREADY.md", "kit/skills/INDEX.md"} {
+		b, err := os.ReadFile(filepath.Join(clone, ".agentready", filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(b, []byte("\r\n")) {
+			t.Errorf("%s came back with CRLF line endings", rel)
+		}
+	}
+	if st := testkit.Git(t, filepath.Join(clone, ".agentready"), "-c", "core.autocrlf=false", "status", "--porcelain"); st != "" {
+		t.Fatalf("the restored vault differs from its history:\n%s", st)
+	}
+}

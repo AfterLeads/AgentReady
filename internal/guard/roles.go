@@ -31,8 +31,19 @@ func engineClass(s Segment) string {
 	}
 	has := func(f string) bool { return contains(s.Args, f) }
 	switch cmd {
-	case "approve", "deny", "resolve", "uninstall", "key", "hook":
+	case "approve", "deny", "resolve", "uninstall", "key", "hook", "ui":
 		return classHuman
+	case "check", "evidence", "mcp":
+		// Accepting the checks' findings, the evidence key and pinning an MCP server are the human's (human channel).
+		if cmd == "check" && sub == "accept" || cmd == "evidence" && sub == "key" || cmd == "mcp" && sub == "pin" {
+			return classHuman
+		}
+		if cmd == "evidence" {
+			if sub == "list" {
+				return classRead
+			}
+			return classCheck
+		}
 	case "version", "detect", "status", "context", "next", "lint", "trace", "impact", "explain":
 		return classRead
 	case "help":
@@ -55,10 +66,7 @@ func engineClass(s Segment) string {
 			return classAny
 		}
 		return classRead
-	case "run", "verify", "evidence":
-		if cmd == "evidence" && sub == "list" {
-			return classRead
-		}
+	case "run", "verify":
 		return classCheck
 	case "review":
 		switch sub {

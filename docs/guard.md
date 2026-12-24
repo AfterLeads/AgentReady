@@ -24,24 +24,37 @@ tool call ─▶ stop sentinel? ─▶ role ─▶ shell command → split, unwr
   | `verify`, `run`, `evidence`, filing a request, `memory note` | ✔ | ✔ | ✖ |
   | `review start|finding|checklist|submit` | ✖ | ✔ | ✖ |
   | Task, feature, plan, merge, memory and other work commands | ✔ | ✖ | ✖ |
-  | `approve`, `deny`, `resolve`, `stop --clear`, `uninstall`, `key`, `hooks install --replace`, `adapter remove`, `vault import` | ✖ | ✖ | ✖ (the human channel) |
+  | `approve`, `deny`, `resolve`, `stop --clear`, `uninstall`, `key`, `hooks install --replace`, `adapter remove`, `vault import`, `check accept`, `evidence key`, `mcp pin`, `ui` | ✖ | ✖ | ✖ (the human channel) |
 
 - **Shell commands.** The command is split at `;`, `&&`, `||`, `|`, `&` and newlines, quotes respected, in POSIX shell,
-  PowerShell or cmd. Substitutions (`$(…)`, backticks, `<(…)`, PowerShell `(…)` and `{…}`), here-documents fed to a
-  shell, `sh|bash -c`, `cmd /c`, `powershell -Command`, `eval`, `sudo`, `env`, `nohup`, `timeout`, `xargs`,
-  `find -exec`, `npx`, `wsl` and `python -m` are unwrapped and judged too. Git's global options (`-C`, `--git-dir`,
-  `-c key=value`) are stripped, option clusters (`-Df`) expanded, and free text such as a commit message or a log
-  pattern is never matched, so `git commit -m "no --no-verify here"` passes. PowerShell aliases (`rm`, `iwr`, `iex`, …)
-  are resolved. A command that cannot be read with confidence is denied.
+  PowerShell or cmd. Substitutions (`$(…)`, backticks, `<(…)`, `>(…)`, PowerShell `(…)` and `{…}`), here-documents and
+  `echo`/`printf` text fed to a shell or to `python`, `node`, `perl` or `ruby`, function bodies, `sh|bash -c`,
+  `cmd /c`, `powershell -Command`, `eval`, `script -c`, `agentready run`, `sudo`, `env`, `nohup`, `timeout`, `xargs`, `find -exec`,
+  `npx`, `wsl`, `python -m`, PowerShell's `. <command>`, `$x = <command>` and `Start-Process … -ArgumentList`, and cmd's `if`,
+  `for … do`, `call` and `start` are unwrapped and judged too. Git's global options (`-C`, `--git-dir`,
+  `-c key=value`) are stripped, option clusters (`-Df`) expanded, a prefix of a long option read as the option (git takes `--har` for `--hard`
+  and `--no-verif` for `--no-verify`), and free text such as a commit message or a log
+  pattern is never matched, so `git commit -m "no --no-verify here"` passes. Bash's `$'…'` escapes are decoded, and
+  PowerShell's `<# … #>` comments skipped. PowerShell aliases (`rm`, `iwr`, `iex`, …)
+  are resolved. A `cd`, `pushd` or `Set-Location` earlier in the line moves the folder that later relative paths are
+  read from, so `cd .agentready && echo x > config.yaml` is a write to the vault's `config.yaml`, and a `git switch`
+  or `git checkout` moves the branch a later merge or push is judged on. `~`, `$HOME` and
+  the temporary folder's variable (`$TMPDIR`, `$env:TEMP`, `%TEMP%`) are filled in; a write whose target still holds
+  a variable, or follows a `cd` to one, is asked about (`GR-PATH-DYNAMIC`). A command that cannot be read with
+  confidence is denied.
 - **Paths.** Edits (and the targets of `>`, `tee`, `cp`, `mv`, `sed -i`, `Set-Content`, …) are checked in this order:
   outside the project (ask; directories in the guard's temp list pass), git's own files and hooks, AgentReady's own
   files (`state/`, `records/`, `views/`, `kit/` except `kit/overrides/`, `config.yaml`, `memory/ACTIVE.md`,
-  `AGENTREADY.md`, adapter files, the key directory), `guard.protected_paths`, approved specification and plan items
-  while no change request is open, the role, and finally the scope of the active task or feature (`scope.enforcement`:
+  `AGENTREADY.md`, adapter files, the key directory, and git commands that change the vault's own repository, run
+  there or pointed at it with `-C`, `--git-dir` or `--work-tree`), `guard.protected_paths`, approved specification and plan items
+  while no change request is open, the role, the agent tools' own settings (`.claude/settings.json`,
+  `.codex/config.toml`, `opencode.json`, `.opencode/plugins/`, `.mcp.json` and the like, where a tool reads its hooks,
+  permissions, plugins and MCP servers: ask, `GR-AGENT-03`), and finally the scope of the active task or feature (`scope.enforcement`:
   `warn` passes with a warning, `block` denies). The scope includes the patterns that approved `scope` requests added to
   the feature (`agentready request scope <pattern>…`, also spelled `agentready scope request`). With `block`, the
   `pre-commit` hook applies the same scope and the same rule to the staged paths (`AR-E0961`), so a write the guard
-  refused cannot arrive through a commit instead. Reading `.env`, keys and certificates is denied.
+  refused cannot arrive through a commit instead. Reading `.env`, keys and certificates is denied. The key directory
+  is denied to the file tools and to any shell command that names it, by its path, `~`, `$HOME` or a relative path.
 
 - **Sessions and schedules.** A call that starts or moves an agent session in a folder outside the project is denied
   (`GR-SESSION-01`): that session would not load the project's adapter, so nothing it did would be checked. In the
@@ -57,16 +70,16 @@ reason and an alternative.
 | Category | Examples denied | Instead |
 |---|---|---|
 | `delete` | `rm`, `rmdir`, `del`, `Remove-Item`, `find -delete`, `xargs rm`, `git rm` (not `--cached`), inline scripts that delete | `agentready request delete-file <path> --reason …` |
-| `git-destructive` | `git reset --hard`, `checkout -- <path>`, `restore` without `--staged`, `clean`, `stash drop`, `branch -D`, `tag -d`, `rebase`, `filter-*`, `gc --prune`, `config --unset`, identity changes (`commit --amend` asks) | `git restore --staged`, `agentready feature update`, `agentready request …` |
+| `git-destructive` | `git reset --hard`, `checkout -- <path>`, `checkout <commit> <path>`, `restore` without `--staged`, `clean`, `stash drop`, `branch -D`, `tag -d`, `rebase`, `filter-*`, `gc --prune`, `config --unset`, identity changes (`commit --amend` asks) | `git restore --staged`, `agentready feature update`, `agentready request …` |
 | `git-protected` | pushing to a protected branch, `push --force|--mirror|--delete|:ref|+ref`, merging on a protected branch, `gh pr merge|review` | `agentready merge`, `agentready push` |
-| `hook-bypass` | `--no-verify`, `git commit -n`, `core.hooksPath`, writes under `.git/hooks`, `HUSKY=0` | fix the check, or ask for a policy change with `agentready request policy …` |
-| `self-protection` | the human-channel commands above, `AGENTREADY_*` variables | relay the card to the human |
+| `hook-bypass` | `--no-verify`, `git commit -n`, `core.hooksPath`, writes under `.git/hooks`, `HUSKY=0`; git settings that run a program on later commands (`alias.*`, `core.fsmonitor`, `core.pager`, diff and filter drivers, a stored `core.editor`) or include another configuration file (`include.path`), and settings passed through `GIT_CONFIG_*` variables. An editor, pager or ssh command given for one command (`GIT_EDITOR=…`, `GIT_SSH_COMMAND=…`, `-c core.editor=…`, `-c core.pager=…`) is judged as the command it runs; one read from a variable with `--config-env` is denied | fix the check, or ask for a policy change with `agentready request policy …` |
+| `self-protection` | the human-channel commands above; setting, unsetting, un-exporting (`export -n`) or clearing (`env -i`) `AGENTREADY_*` variables or the agent marker `CLAUDECODE` | relay the card to the human |
 | `privilege` | `sudo`, `su`, `doas`, `pkexec`, `runas`, `Start-Process -Verb RunAs` | ask the human |
-| `remote-exec` | `curl … \| sh`, `bash -c "$(curl …)"`, `iwr … \| iex`, encoded PowerShell | download, show the human, ask |
+| `remote-exec` | `curl … \| sh`, `bash -c "$(curl …)"`, `iwr … \| iex`, encoded PowerShell; a shell fed text the guard cannot read (`… \| base64 -d \| sh`) and a program whose name is computed (`$X …`, `%X% …`, `!X! …`, PowerShell's `& $x …`) ask | download, show the human, ask |
 | `system` | `mkfs`, `format`, `diskpart`, `dd of=/dev/…`, `shutdown`, recursive `chmod`/`chown` on `/` | ask the human |
 | `packages-system` | `apt`, `brew`, `winget`, `choco`, `scoop`, global `npm -g` | ask the human |
-| `packages-project` | `npm install <pkg>`, `pip install <pkg>`, `uv add`, `cargo add`, `go get`, `dotnet add package` | listed in `deps.preapproved`, or `agentready request command --reason … -- <install command>` |
-| `secrets-read` | `cat .env`, reading `*.pem`, `*.key`, `id_rsa*`, `.git-credentials`, `.pgpass`, key stores, and the places tools keep credentials: `~/.aws/credentials`, `~/.kube/config`, `~/.docker/config.json`, `~/.config/gh/hosts.yml`, `~/.config/gcloud/`, `~/.azure/`, `~/.ssh/` (`.env.example`, `*.pub`, `known_hosts` and `~/.ssh/config` pass) | use the example file |
+| `packages-project` | `npm install <pkg>` (and npm's short forms such as `npm i`, `npm inst`), `pip install <pkg>`, `uv add`, `cargo add`, `go get`, `dotnet add package`; a package given by a URL or a git remote (`npm install https://…/pkg.tgz`, `pip install git+https://…`) counts as a new dependency, a local path (`npm install ./packages/x`) does not | listed in `deps.preapproved`, or `agentready request command --reason … -- <install command>` |
+| `secrets-read` | `cat .env`, reading `*.pem`, `*.key`, `id_rsa*`, `.git-credentials`, `.pgpass`, key stores, and the places tools keep credentials: `~/.aws/credentials`, `~/.kube/config`, `~/.docker/config.json`, `~/.config/gh/hosts.yml`, `~/.config/gcloud/`, `~/.azure/`, `~/.ssh/` (`.env.example`, `*.pub`, `known_hosts` and `~/.ssh/config` pass); searching, listing or archiving those folders (`grep -r … ~/.ssh`, `tar … ~/.aws`), and a search pattern that matches a secret file (Grep's glob `**/.env*`) | use the example file |
 | `agent-bypass` | starting an agent tool with its own safety switched off: `--dangerously-skip-permissions`, `--yolo`, `--approval-mode=yolo`, `--permission-mode bypassPermissions`, `--sandbox danger-full-access` and the like | start the agent without that option |
 | `mcp` | with `guard.require_mcp_pins` on, a call to an MCP server that is not pinned, changed since it was pinned, or named in no project settings file (`GR-MCP-01`; see [MCP servers](adapters.md#mcp-servers)) | a human checks it and runs `agentready mcp pin` |
 | `network` | `curl`, `wget`, `ssh`, `rsync`, `Invoke-WebRequest`, `gh api`, `npm ci`/`install`, `go mod download` | follows `guard.network`: `ask` by default, `allow` with profile `sandbox`; an explicit `guard.network` wins |

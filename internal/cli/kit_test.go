@@ -270,3 +270,11 @@ func TestAR_AC_11171_KitExportEqualsTheEmbeddedKit(t *testing.T) {
 	p.r.Must(t, "kit", "export", "--check")
 	testkit.Git(t, p.dir, "diff", "--quiet", "HEAD", "--", ".agentready/kit")
 }
+
+// kit lint --embedded checks the engine's own kit, so it needs no project or vault.
+func TestKitLintEmbeddedRunsOutsideAProject(t *testing.T) {
+	r := &testkit.Runner{Dir: t.TempDir()}
+	if res := r.Run("kit", "lint", "--embedded"); res.Code != 0 || !strings.Contains(res.Stdout, "The embedded kit is clean") {
+		t.Fatalf("%d\n%s\n%s", res.Code, res.Stdout, res.Stderr)
+	}
+}

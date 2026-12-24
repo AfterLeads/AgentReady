@@ -159,6 +159,22 @@ func Stricter(a, b config.Lazy) config.Lazy {
 	return out
 }
 
+// lazyHolds is what applies across the project: config.yaml narrowed by every mandate that holds, key by key. A
+// policy request may widen config.yaml, never a sealed mandate, so the tripwires and the count of unseen merges
+// never loosen past what the person granted.
+func (e *Engine) lazyHolds() config.Lazy {
+	h := e.Cfg.Lazy
+	for _, id := range sortedKeys(e.State.Plans) {
+		if ps := e.State.Plans[id]; ps == nil || ps.Mandate == "" {
+			continue
+		}
+		if mv, err := e.Mandate(id); err == nil && mv.Status == MandateActive && mv.Holds != nil {
+			h = Stricter(*mv.Holds, h)
+		}
+	}
+	return h
+}
+
 // RevokeMandate ends the mandate of a plan: from then on its features ask a person, as under phase-gated. Revoking
 // only takes autonomy away, so anyone may do it, the agent included.
 func (e *Engine) RevokeMandate(planID, reason string) (*MandateView, error) {
@@ -234,7 +250,7 @@ func (e *Engine) MandateCheckpoint(channel string, turnDown []string, note strin
 		down[s.Resolve(id)] = true
 	}
 	up := lazy.UpAfter
-	if l := e.Cfg.Lazy; l.Independence != "family" { // one model may share the builder's blind spots: trust climbs slower
+	if l := e.lazyHolds(); l.Independence != "family" { // one model may share the builder's blind spots: trust climbs slower
 		up = lazy.UpAfterOneModel
 	}
 	ledgers := map[string]lazy.Ledger{}

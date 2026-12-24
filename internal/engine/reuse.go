@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -44,7 +45,11 @@ func (e *Engine) inputsKey(g config.Gate, dir string) string {
 		if !core.GlobAny(g.Inputs, f) {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(f)))
+		b, err := readRegular(filepath.Join(dir, filepath.FromSlash(f)), 0)
+		if errors.Is(err, errNotRegular) { // a link to a pipe or a device has no content to hash, and reading it blocks
+			h.Write([]byte(f + " not a regular file\n"))
+			continue
+		}
 		if err != nil {
 			if os.IsNotExist(err) { // listed by git but deleted in the working tree
 				h.Write([]byte(f + " deleted\n"))

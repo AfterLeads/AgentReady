@@ -115,6 +115,8 @@ When `gate_profiles.release` lists gates, a release is tagged only at a commit w
 branch with a clean working tree, run `agentready verify --profile release`, then tag. Without that passing run the
 tag is refused (`AR-E0997`); with it, `release.tagged` names the run. Put the gates a release needs and a merge does
 not here, such as the end-to-end suite or the build of every platform. An empty list tags without a release run.
+The release gates are part of the approved policy: taking one out of the list, or changing its command, needs an
+approved `request policy` ([requests.md](requests.md#the-approved-policy)).
 
 ## Release notes
 

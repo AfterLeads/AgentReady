@@ -427,6 +427,41 @@ func TestUIInstallsAToolAndRemovesItOnlyWithTheCode(t *testing.T) {
 	run.close()
 }
 
+// TestUITurningOffAnAdaptersGuardPartNeedsTheCode: unticking Codex's hooks and pressing Update takes the guard away
+// from Codex, as removing the adapter does, so it waits for the code typed in the terminal.
+func TestUITurningOffAnAdaptersGuardPartNeedsTheCode(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	r := &testkit.Runner{Dir: dir}
+	r.Must(t, "init", "--json")
+	r.Must(t, "adapter", "install", "codex", "--with", "hooks")
+	hooksFile := filepath.Join(dir, ".codex", "hooks.json")
+
+	refuse := startUI(t, dir, func(string) string { return "" })
+	code, out := refuse.call("POST", "/api/apply", map[string]any{"kind": "install", "tool": "codex", "with": []string{}})
+	if code != 202 || !strings.Contains(mustJSON(t, out), "codex:hooks") {
+		t.Fatalf("turning the hooks off went ahead without the code: %d %v", code, out)
+	}
+	if p := refuse.waitPending(out["id"].(string)); p["state"] != "failed" || !exists(hooksFile) {
+		t.Fatalf("refused in the terminal: %v", p)
+	}
+	refuse.close()
+
+	run := startUI(t, dir, func(code string) string { return code })
+	code, out = run.call("POST", "/api/apply", map[string]any{"kind": "install", "tool": "codex", "with": []string{"hooks"}})
+	if code != 200 || out["done"] != true {
+		t.Fatalf("an update that keeps the hooks needs no code: %d %v", code, out)
+	}
+	code, out = run.call("POST", "/api/apply", map[string]any{"kind": "install", "tool": "codex", "with": []string{}})
+	if code != 202 {
+		t.Fatalf("turning the hooks off: %d %v", code, out)
+	}
+	if p := run.waitPending(out["id"].(string)); p["state"] != "done" || exists(hooksFile) {
+		t.Fatalf("after the code: %v\n%s", p, run.term.text())
+	}
+	run.close()
+}
+
 func TestUIRepairsABrokenConfigFile(t *testing.T) {
 	testkit.Isolate(t)
 	dir := testkit.ExistingProject(t)

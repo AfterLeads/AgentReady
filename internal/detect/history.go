@@ -46,9 +46,10 @@ func AnalyseHistory(root string, now time.Time, windowDays int) (*History, error
 	if _, ok, err := r.RevParse("HEAD"); err != nil || !ok {
 		return h, err
 	}
-	since := now.AddDate(0, 0, -windowDays).UTC().Format(time.RFC3339)
-	// One record per commit: a marker line with date, parents and subject, then the changed files.
-	out, err := r.Run("log", "--no-renames", "--name-only", "--format=%x1e%cI%x1f%P%x1f%s", "HEAD")
+	since := now.AddDate(0, 0, -windowDays)
+	// One record per commit: a marker line with date, parents and subject, then the changed files, written as they are
+	// named (core.quotePath off), not as octal escapes.
+	out, err := r.Run("-c", "core.quotePath=false", "log", "--no-renames", "--name-only", "--format=%x1e%cI%x1f%P%x1f%s", "HEAD")
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +78,9 @@ func AnalyseHistory(root string, now time.Time, windowDays int) (*History, error
 		if m := conventional.FindStringSubmatch(subject); m != nil {
 			types[m[1]]++
 		}
-		inWindow := date >= since
+		// The commit date carries its own offset, so it is compared as a time, not as text.
+		at, terr := time.Parse(time.RFC3339, date)
+		inWindow := terr == nil && !at.Before(since)
 		if inWindow {
 			h.Commits++
 		}

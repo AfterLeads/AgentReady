@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"io/fs"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -130,11 +131,16 @@ type VerifyOptions struct {
 func (e *Engine) ResolveGates(profile string, ids []string) (string, []config.Gate, error) {
 	if len(ids) > 0 {
 		var out []config.Gate
+		seen := map[string]bool{}
 		for _, id := range ids {
 			g, ok := e.Cfg.Gate(id)
 			if !ok {
 				return "", nil, core.M("AR-E0820", "{gate}", id, "{gates}", e.gateIDs())
 			}
+			if seen[g.ID] { // a gate named twice runs once, and counts once towards a run of every gate
+				continue
+			}
+			seen[g.ID] = true
 			out = append(out, g)
 		}
 		if profile == "" {
@@ -153,8 +159,13 @@ func (e *Engine) ResolveGates(profile string, ids []string) (string, []config.Ga
 		return "", nil, core.M("AR-E0821", "{profile}", profile)
 	}
 	out := make([]config.Gate, 0, len(list))
+	seen := map[string]bool{}
 	for _, id := range list {
 		g, _ := e.Cfg.Gate(id)
+		if seen[g.ID] {
+			continue
+		}
+		seen[g.ID] = true
 		out = append(out, g)
 	}
 	return profile, out, nil
@@ -318,6 +329,9 @@ func (e *Engine) Verify(o VerifyOptions) (*VerifyRecord, error) {
 				return err
 			}
 		}
+		if err := e.redactRunDir(rec.Dir); err != nil {
+			return err
+		}
 		if err := e.detectFlaky(tx, rec); err != nil {
 			return err
 		}
@@ -355,6 +369,30 @@ func (e *Engine) Verify(o VerifyOptions) (*VerifyRecord, error) {
 			"{run}", rec.ID, "{dir}", path.Join(brand.VaultDir, rec.Dir)).With("run", rec.ID)
 	}
 	return rec, nil
+}
+
+// redactRunDir redacts the secrets in the text files the gates wrote into the run's folder (their reports, with the
+// output a JUnit file keeps): the folder is committed to the vault's history, like the gate logs.
+func (e *Engine) redactRunDir(dir string) error {
+	root := e.V.Path(filepath.FromSlash(dir))
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		b, rerr := platform.ReadFile(p, reportLimit)
+		if rerr != nil || binary(b) {
+			return nil //nolint:nilerr // a file that cannot be read as a report, or a binary one, holds no text to redact
+		}
+		red := secrets.Redact(string(b))
+		if red == string(b) {
+			return nil
+		}
+		rel, rerr := filepath.Rel(e.V.Dir, p)
+		if rerr != nil {
+			return rerr
+		}
+		return e.V.Write(filepath.ToSlash(rel), []byte(red))
+	})
 }
 
 func runSubject(rec *VerifyRecord) map[string]string {
@@ -490,11 +528,14 @@ func (e *Engine) runGate(g config.Gate, rec *VerifyRecord, reportDir string, pat
 	return res, out
 }
 
+// fail fails a gate for a reason found after its command ended. A gate that failed already keeps what it says (the
+// exit code, the tests) and gets the reason added, so its summary still names why it failed first.
 func (r *GateResult) fail(summary string) {
 	if r.Result == verify.Pass {
-		r.Result = verify.Fail
+		r.Result, r.Summary = verify.Fail, summary
+		return
 	}
-	r.Summary = summary
+	r.Summary += " · " + summary
 }
 
 // readReport finds a report in the run's report directory first, then relative to the repository root.
@@ -571,7 +612,7 @@ func (e *Engine) scanTestFiles(root string, pattern *regexp.Regexp) []string {
 		if !core.GlobAny(e.Cfg.Tests.Globs, f) {
 			continue
 		}
-		if b, err := platform.ReadFile(filepath.Join(root, filepath.FromSlash(f)), 8<<20); err == nil {
+		if b, err := readRegular(filepath.Join(root, filepath.FromSlash(f)), 8<<20); err == nil {
 			contents[f] = b
 		}
 	}
@@ -660,7 +701,7 @@ func (e *Engine) runRecords(match func(*VerifyRecord) bool) []*VerifyRecord {
 			names = append(names, ent.Name())
 		}
 	}
-	sort.Sort(sort.Reverse(sort.StringSlice(names)))
+	newestFirst(names)
 	var out []*VerifyRecord
 	for _, n := range names {
 		var r VerifyRecord
@@ -672,6 +713,17 @@ func (e *Engine) runRecords(match func(*VerifyRecord) bool) []*VerifyRecord {
 		}
 	}
 	return out
+}
+
+// newestFirst orders identifiers of one kind from the newest: by their number, so that AR-RUN-10000 comes before
+// AR-RUN-9999 (the number is zero-padded to four digits, then grows).
+func newestFirst(ids []string) {
+	sort.Slice(ids, func(i, j int) bool {
+		if len(ids[i]) != len(ids[j]) {
+			return len(ids[i]) > len(ids[j])
+		}
+		return ids[i] > ids[j]
+	})
 }
 
 // VerifyRun reads a stored verification run.

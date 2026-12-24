@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -223,5 +225,38 @@ func TestAChangeRequestCanBeCancelled(t *testing.T) {
 	}
 	if st := p.planStatus(t); st["change_request"] != nil || len(st["drift"].([]any)) != 0 {
 		t.Fatalf("after cancel: %v", st)
+	}
+}
+
+// The record of the approved revision lies among the plan's files: rewriting it to match an edited item, or deleting
+// it, must not hide the edit from the drift check.
+func TestABaselineRecordRewrittenOrRemovedDoesNotHideDrift(t *testing.T) {
+	p := newChangeProject(t)
+	p.impl.Must(t, "feature", "start", p.feat)
+	rev := filepath.ToSlash(filepath.Join(filepath.Dir(p.planFile), "revisions", "r0001.json"))
+	fill(t, p.dir, p.taskFile, "title", "Session on sign-in, edited without a change request")
+	b, _ := os.ReadFile(filepath.Join(p.dir, ".agentready", filepath.FromSlash(p.taskFile)))
+	sum := sha256.Sum256(b)
+	var m map[string]any
+	if err := json.Unmarshal([]byte(vaultFile(t, p.dir, rev)), &m); err != nil {
+		t.Fatal(err)
+	}
+	items := m["items"].(map[string]any)
+	if _, ok := items[p.taskFile]; !ok {
+		t.Fatalf("the manifest does not list %s: %v", p.taskFile, items)
+	}
+	items[p.taskFile] = "sha256:" + hex.EncodeToString(sum[:])
+	out, _ := json.Marshal(m)
+	writeVault(t, p.dir, rev, string(out))
+	res := p.impl.Run("task", "start", p.task, "--json")
+	if res.Code == 0 || !strings.Contains(res.Stdout, "drift") {
+		t.Fatalf("a task whose approved item was edited starts once the baseline record is rewritten: exit %d\n%s", res.Code, res.Stdout)
+	}
+	if err := os.Remove(filepath.Join(p.dir, ".agentready", filepath.FromSlash(rev))); err != nil {
+		t.Fatal(err)
+	}
+	res = p.impl.Run("task", "start", p.task, "--json")
+	if res.Code == 0 || !strings.Contains(res.Stdout, "drift") {
+		t.Fatalf("a task whose approved item was edited starts once the baseline record is gone: exit %d\n%s", res.Code, res.Stdout)
 	}
 }

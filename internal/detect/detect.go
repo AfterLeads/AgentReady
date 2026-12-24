@@ -4,6 +4,7 @@ package detect
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -42,10 +43,14 @@ func exists(root, rel string) bool {
 	return platform.Exists(filepath.Join(root, filepath.FromSlash(rel)))
 }
 
-func glob(root, pattern string) bool {
-	m, _ := filepath.Glob(filepath.Join(root, pattern))
-	return len(m) > 0
+// globMatches returns the paths under root, relative and with forward slashes, that pattern matches. Only the pattern
+// is a pattern: a project folder whose name holds [, * or ? is matched as it is written.
+func globMatches(root, pattern string) []string {
+	m, _ := fs.Glob(os.DirFS(root), filepath.ToSlash(pattern))
+	return m
 }
+
+func glob(root, pattern string) bool { return len(globMatches(root, pattern)) > 0 }
 
 func read(root, rel string) string {
 	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))

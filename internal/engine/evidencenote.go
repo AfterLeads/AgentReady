@@ -86,6 +86,11 @@ type EvidenceCheck struct {
 // head must be a parent of the commit, and with pub each note must be signed by that key. It reads git only, so it
 // runs where the vault is not, such as in CI.
 func VerifyEvidence(repo gitx.Repo, rev string, limit int, pub ed25519.PublicKey) ([]EvidenceCheck, error) {
+	if strings.HasPrefix(rev, "-") {
+		// git would read it as an option of git log (such as --output=<file>), not as a revision.
+		return nil, core.M("AR-E0005", "{value}", rev, "{name}", "the revision", "{reason}", "a revision does not start with '-'",
+			"{allowed}", "a commit, a branch or a tag")
+	}
 	out, err := repo.Run("log", "-n", strconv.Itoa(limit), "--format=%H%x1f%P%x1f%(trailers:key="+EvidenceTrailer+",valueonly,separator=%x2C)%x1e", rev, "--")
 	if err != nil {
 		return nil, gitx.Wrap(err)

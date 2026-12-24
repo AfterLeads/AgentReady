@@ -5,7 +5,7 @@
 //   - a call the guard asks you about shows OpenCode's own permission prompt, where this OpenCode has one;
 //   - each model request carries the AgentReady orientation;
 //   - "approve AR-APR-n" or "deny AR-APR-n" typed as a whole message records your decision, where approval.channels
-//     lists prompt-hook;
+//     lists prompt-hook (a subagent's prompt, which an agent writes, never does);
 //   - when the agent ends its turn, the stop gates (gate_profiles.stop) run and their failures go back to the agent,
 //     at most limits.stop_rounds times in a row.
 // Set AGENTREADY_BIN to use another engine binary. The plugin is a plain object of the shape `Plugin.define` takes,
@@ -176,7 +176,10 @@ export default {
     await ctx.session.hook("prompt", async (event: any) => {
       const text = promptText(event);
       if (ours.delete(text)) return;
-      await ask("user-prompt", { cwd: directory, session_id: await rootOf(event?.sessionID), prompt: text }, TIMEOUT_MS, true);
+      // A child session's prompt is the one an agent gave its subagent, never yours: it records no decision.
+      const session = await rootOf(event?.sessionID);
+      if (session !== event?.sessionID) return;
+      await ask("user-prompt", { cwd: directory, session_id: session, prompt: text }, TIMEOUT_MS, true);
     });
 
     /** The stop gates' failures to give the agent, or "" when there is nothing to say. */

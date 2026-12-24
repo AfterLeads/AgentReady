@@ -76,6 +76,11 @@ func (e *Engine) readApproval(id string) (*approval.Record, error) {
 	if !ok {
 		return nil, notFound(id, "approval", "run 'agentready approval list'")
 	}
+	// The seal covers the identifier inside the record, not the file's name: another approval's sealed record copied
+	// over this file is not this approval.
+	if r.ID != id {
+		return nil, core.M("AR-E0928", "{approval}", id)
+	}
 	return &r, nil
 }
 
@@ -96,6 +101,11 @@ func (e *Engine) sealed(r *approval.Record) bool {
 func (e *Engine) approvalProblem(s *items.Set, r *approval.Record) (string, string) {
 	if r.Request != nil && r.Request.RanAt != "" {
 		return "", "" // carried out; it waits only for the commit that uses it up
+	}
+	if r.Request != nil && r.Status == approval.Approved && (r.Request.Kind == request.Scope || r.Request.Kind == request.Dependency) {
+		// A standing record: the expiry bounds the wait for the decision; once approved, a scope extension lasts while
+		// its feature is open and a dependency record stays valid (docs/requests.md).
+		return "", ""
 	}
 	if approval.IsExpired(r, e.Now()) {
 		return approval.Expired, "it expired at " + r.ExpiresAt
@@ -439,7 +449,7 @@ func (e *Engine) mergeRequest(s *items.Set, id string) (*approval.Record, error)
 		return nil, err
 	}
 	target := e.targetOf(fs)
-	base, err := e.Work.MergeBase(target, fs.Branch)
+	base, err := e.Work.MergeBase("refs/heads/"+target, "refs/heads/"+fs.Branch)
 	if err != nil {
 		return nil, err
 	}
@@ -954,10 +964,11 @@ func (e *Engine) EscalationCard(id string) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "AgentReady decision needed — %s (%s)\n", x.ID, x.Subject)
-	fmt.Fprintf(&b, "%-8s: %s\n", "Cause", x.Cause)
+	// The cause and the detail can carry text an agent wrote (a blocked reviewer's summary): one line each.
+	fmt.Fprintf(&b, "AgentReady decision needed — %s (%s)\n", x.ID, approval.Printable(x.Subject))
+	fmt.Fprintf(&b, "%-8s: %s\n", "Cause", approval.Printable(x.Cause))
 	if x.Detail != "" {
-		fmt.Fprintf(&b, "%-8s: %s\n", "Detail", x.Detail)
+		fmt.Fprintf(&b, "%-8s: %s\n", "Detail", approval.Printable(x.Detail))
 	}
 	fmt.Fprintf(&b, "%-8s: %s\n", "Decide", strings.Join(allowedDecisions(x), " | "))
 	return b.String(), nil

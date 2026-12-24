@@ -3,6 +3,7 @@ package items
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"io/fs"
 	"path"
 	"path/filepath"
 	"sort"
@@ -149,8 +150,13 @@ func Load(dir string) (*Set, error) {
 			return nil
 		}
 		for _, e := range ents {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), suffix) {
+			switch {
+			case !e.IsDir() && strings.HasSuffix(e.Name(), suffix):
 				out = append(out, path.Join(rel, e.Name()))
+			case e.IsDir() && holdsItemFiles(filepath.Join(dir, filepath.FromSlash(rel), e.Name()), suffix),
+				!e.IsDir() && strings.HasPrefix(e.Name(), core.IDPrefix+"-"):
+				// an item in a subfolder or with another extension would otherwise vanish from every check
+				s.diag("ITM-FILE", Warn, path.Join(rel, e.Name()), 0, "", "is not read: items are "+suffix+" files directly in "+rel+"/")
 			}
 		}
 		sort.Strings(out)
@@ -212,6 +218,19 @@ func Load(dir string) (*Set, error) {
 		return s.Diags[i].Line < s.Diags[j].Line
 	})
 	return s, nil
+}
+
+// holdsItemFiles reports whether a folder holds, at any depth, a file that looks like an item.
+func holdsItemFiles(folder, suffix string) bool {
+	found := false
+	_ = platform.Walk(folder, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(d.Name(), suffix) {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // fileID checks that the item's identifier is well formed, of the expected kind, and equals the file-name prefix.
@@ -463,6 +482,14 @@ func (s *Set) loadRegisters(dir string, read func(string) ([]byte, bool)) {
 	}
 	has := func(name string) bool {
 		return platform.Exists(filepath.Join(dir, filepath.FromSlash(RegistersDir), name))
+	}
+	known := map[string]bool{QuestionsFile: true, AssumptionsFile: true, RisksFile: true, ParametersFile: true, GlossaryFile: true, InventoryFile: true}
+	ents, _ := platform.ListDir(filepath.Join(dir, filepath.FromSlash(RegistersDir)))
+	for _, e := range ents {
+		if !known[e.Name()] && !strings.HasPrefix(e.Name(), ".") {
+			s.diag("ITM-FILE", Warn, RegistersDir+"/"+e.Name(), 0, "", "is not read: the registers are "+
+				QuestionsFile+", "+AssumptionsFile+", "+RisksFile+", "+ParametersFile+", "+GlossaryFile+" and "+InventoryFile)
+		}
 	}
 	line := func(lines []int, i int) int {
 		if i < len(lines) {

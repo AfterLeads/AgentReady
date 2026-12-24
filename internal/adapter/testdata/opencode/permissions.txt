@@ -117,8 +117,12 @@ shell agentready resolve * deny
 shell agentready uninstall * deny
 shell agentready key * deny
 shell agentready hook * deny
+shell agentready ui * deny
 shell agentready adapter remove * deny
 shell agentready vault import * deny
+shell agentready check accept * deny
+shell agentready evidence key * deny
+shell agentready mcp pin * deny
 shell agentready stop --clear * deny
 shell agentready stop * --clear * deny
 shell agentready hooks install --replace * deny

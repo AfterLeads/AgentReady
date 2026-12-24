@@ -138,7 +138,7 @@ func (e *Engine) hooksDir() (dir, shadowed string, err error) {
 			return abs, "", nil
 		}
 		return "", "", core.M("AR-E0958", "{path}", abs, "{why}", "core.hooksPath points outside this repository; hooks there are shared with other repositories and AgentReady installs nothing there without the human",
-			"{do}", "a human unsets it for this repository (git config --unset core.hooksPath) or sets a repository-local hooks path, then runs 'agentready hooks install'")
+			"{do}", "a human unsets it (git config --unset core.hooksPath, with --global where it is set for every repository) or sets a repository-local hooks path, then runs 'agentready hooks install'; meanwhile 'agentready init --no-hooks' sets the project up without the hooks")
 	}
 	rel, _ := filepath.Rel(e.Repo.Dir, abs)
 	ignored, _ := e.Repo.Ok("check-ignore", "-q", "--no-index", "--", filepath.ToSlash(rel)+"/")

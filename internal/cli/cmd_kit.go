@@ -18,7 +18,7 @@ func init() {
 	}
 	Register(
 		&Command{Path: "kit lint", Summary: "Check the skills and agent roles",
-			Help: "Checks the five skills and three roles in the vault's kit/ (or, with --embedded, the engine's own): names, " +
+			Help: "Checks the five skills and four roles in the vault's kit/ (or, with --embedded, the engine's own): names, " +
 				"descriptions and body limits, that referenced files exist, that every engine command they name exists, the " +
 				"two preflight checks, that the context skill is read-only, and the structure of the plan, start, resume and " +
 				"review skills.",
@@ -38,11 +38,18 @@ func init() {
 }
 
 func runKitLint(c *Ctx) (any, error) {
-	e, err := c.Engine()
-	if err != nil {
-		return nil, err
+	var ps []adapter.Problem
+	var where string
+	var err error
+	if c.Bool("embedded") {
+		ps, where, err = engine.LintEmbeddedKit() // the engine's own kit: no vault needed
+	} else {
+		e, oerr := c.Engine()
+		if oerr != nil {
+			return nil, oerr
+		}
+		ps, where, err = e.KitLint(false)
 	}
-	ps, where, err := e.KitLint(c.Bool("embedded"))
 	for _, p := range ps {
 		loc := p.File
 		if p.Line > 0 {

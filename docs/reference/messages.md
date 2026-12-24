@@ -2,7 +2,7 @@
 
 # Message reference
 
-Every refusal names what happened, why, and what to do. The code is stable; search for it here.
+Every refusal names what happened, why, and what to do. The code is stable; search for it here. Warnings (AR-W) are printed as "warning AR-W…" and never change the exit code.
 
 | Code | Exit | What | Why | Do |
 |---|---|---|---|---|
@@ -38,7 +38,7 @@ Every refusal names what happened, why, and what to do. The code is stable; sear
 | AR-E0303 | 4 | this folder is not inside a git repository | the command needs a git repository | run it inside your project, or run 'agentready init' to create one |
 | AR-E0304 | 4 | git failed: {cmd} | {reason} | fix the git problem named above and run the command again |
 | AR-E0305 | 4 | git has no identity for the first commit | the root commit of a new project uses your git identity | run: git config --global user.name "Your Name" and git config --global user.email you@example.com |
-| AR-E0306 | 5 | the folder has files but no commit yet | AgentReady never commits your own files | make the first commit yourself (git add -A && git commit -m "initial commit"), then run 'agentready init' again |
+| AR-E0306 | 5 | the folder has files but no commit yet | AgentReady never commits your own files | make the first commit yourself (git init first if the folder is not a repository yet, then git add -A && git commit -m "initial commit"), then run 'agentready init' again |
 | AR-E0307 | 2 | the project looks {detected}, not {asked} | --mode asserts the expected mode and detection disagrees | run 'agentready init' without --mode, or with --mode {detected} |
 | AR-E0308 | 2 | no branch to protect could be determined | the head is detached and none of the usual branches exists | check out the branch to protect (for example: git switch main), then run the command again |
 | AR-E0309 | 7 | the working tree has uncommitted changes | {reason} | commit or stash them first (git status shows them) |
@@ -116,7 +116,7 @@ Every refusal names what happened, why, and what to do. The code is stable; sear
 | AR-E0836 | 1 | {criterion} is verified by a test | a criterion with method test is covered only by a passing test named after it | write or fix a test whose name contains {criterion}, then run 'agentready verify' |
 | AR-E0837 | 1 | the working tree is on {current}, not on {branch} | {cmd} runs on the feature branch | switch with 'git switch {branch}', then run the command again |
 | AR-E0838 | 3 | {commit} is not a commit of {branch} | a task can only be given commits made on its feature branch after {base} | pass a commit listed by 'git log {base}..{branch}' |
-| AR-E0839 | 3 | {file} could not be read as {parser} | {reason} | check the file and pass the parser that wrote it (--parser junit, go-test-json or tap) |
+| AR-E0839 | 3 | {file} could not be read as {parser} | {reason} | check the file and pass the parser that wrote it (--parser junit, gotest or tap) |
 | AR-E0840 | 2 | {what} needs {need} | {why} | {do} |
 | AR-E0841 | 1 | {plan} has an approved baseline (revision {rev}); a new revision needs a change request | after approval a plan changes only through a change request, which carries the diff, the checks and the impact (AR-REQ-0207) | {do} |
 | AR-E0842 | 1 | {unit} rests on items under change in {pcr} | {files} changed under the open change request; work on them waits for its decision | wait for the decision ('agentready pcr show {pcr}'), or work on a task that does not depend on them ('agentready next') |
@@ -140,6 +140,7 @@ Every refusal names what happened, why, and what to do. The code is stable; sear
 | AR-E0860 | 1 | {feature} is not merged: there is nothing to roll back | a rollback reverts the merge commit that brought the feature into its target | check 'agentready feature status {feature}'; an unmerged feature is changed on its own branch |
 | AR-E0861 | 1 | the rollback is staged on a feature branch, not on {branch} | {why} | switch to a feature branch that contains {commit} (start one from the target), then run 'agentready request run {request}' again |
 | AR-E0862 | 7 | the revert of {commit} conflicts on {branch}: {files} | later changes touch the same lines; nothing was staged and the branch is as it was | revert by hand on the branch (git revert -m 1 {commit}), resolve the conflicts and commit with the task trailer |
+| AR-E0863 | 3 | the record of revision {rev} of {plan} is not the one AgentReady wrote | {file} does not match the hash the worklog recorded for that revision; drift, change requests and approvals are measured against it | restore the file from the vault tag {tag} ('agentready vault log' shows its history); a person investigates who changed it |
 | AR-E0900 | 1 | {feature} is not ready for review | {conditions} | {do} |
 | AR-E0901 | 1 | {review} of {subject} is still open (round {round}, {status}) | a subject has one open review at a time | finish it with 'agentready review submit', then request the next round |
 | AR-E0902 | 5 | {subject} reached the review round limit of {limit} | {rounds} rounds ended without PASS; escalation {escalation} is open | ask the human to decide on {escalation} ('agentready resolve {escalation} --decision extend:<n>\|replan\|takeover\|cancel') |
@@ -248,3 +249,11 @@ Every refusal names what happened, why, and what to do. The code is stable; sear
 | AR-E1203 | 4 | the settings page could not start: {reason} | it listens only on 127.0.0.1, on a free port or the one passed with --port | close the program using the port, or run 'agentready ui --port 0' to pick a free one |
 | AR-E1204 | 8 | the confirmation was not given | {why} | make the change again in the settings page and type the code shown in the terminal |
 | AR-E1205 | 2 | {what} is not a setting the page can change | {why} | reload the settings page and use the controls it shows |
+| AR-E9998 | 10 | unknown message code {code} | the message catalog has no entry for this code | report this as a bug |
+| AR-E9999 | 10 | an unexpected internal error occurred | {reason} | run the command again with -v and report the output as an issue of the project |
+| AR-W0201 | 0 | config.yaml does not validate | config explain lists every key with its default, but cannot read the effective values from a file that does not parse or validate | run 'agentready config validate' and fix what it names |
+| AR-W0610 | 0 | untriaged notes in the memory inbox | the session ended while notes it or another session took are neither promoted to memory nor discarded | run 'agentready memory candidates', then promote or discard each note |
+| AR-W0830 | 0 | a task exceeded a budget | the task used more files, lines, commands or minutes than budgets.* allows; with budgets.mode warn the work goes on | split the remaining work into another task, or raise the budget in config.yaml if the estimate was wrong |
+| AR-W0950 | 0 | core.hooksPath points the git hooks elsewhere | git runs the hooks in that folder, not the shims AgentReady installed, so its checks do not run | add the lines 'agentready hooks status' prints to the hook manager's hooks |
+| AR-W0951 | 0 | a hook could not record the commit | a hook that never blocks failed to write its record; the commit itself went through | run 'agentready doctor' to find the cause; the commit stays in git as it is |
+| AR-W0967 | 0 | an exception of the repository checks has ended | the checks.exceptions entry's until date has passed, so its findings count again | fix the findings, or renew the entry with a new until date and reason in config.yaml |

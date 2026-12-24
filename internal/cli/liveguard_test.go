@@ -116,7 +116,9 @@ func TestAR_AC_01302_OpenCodePluginIsWrittenOnlyWhenItsSelfTestPasses(t *testing
 	if exists(plugin) {
 		t.Fatal("a plugin whose self-test fails is taken out")
 	}
-	r.Must(t, "adapter", "install", "opencode", "--with", "none")
+	if res := r.RunHuman("adapter", "install", "opencode", "--with", "none"); res.Code != 0 {
+		t.Fatalf("--with none by a human: %d %s", res.Code, res.Stderr)
+	}
 	if st := data(t, r.Must(t, "adapter", "status", "opencode", "--json"))["tools"].([]any)[0].(map[string]any); st["plugin"] != nil {
 		t.Fatalf("the plugin is off: %v", st)
 	}

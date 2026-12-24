@@ -118,6 +118,11 @@ func TestAR_AC_08083_DeleteFileStagesTrackedAndBacksUpUntrackedFiles(t *testing.
 	if c, _ := errOf(t, p.r.Run("request", "delete-file", "../outside.txt", "--reason", "x", "--json")); c != "AR-E0938" {
 		t.Fatalf("a path outside the working tree: %s", c)
 	}
+	for _, git := range []string{".git/config", ".GIT/config", ".git./config"} { // Windows and macOS find .git under these too
+		if c, msg := errOf(t, p.r.Run("request", "delete-file", git, "--reason", "x", "--json")); c != "AR-E0938" || !strings.Contains(msg, "inside .git") {
+			t.Fatalf("%s cannot be requested away: %s %s", git, c, msg)
+		}
+	}
 	p.approve(t, tracked)
 
 	p.r.Must(t, "request", "run", tracked)
@@ -164,6 +169,10 @@ func TestAR_AC_09181_DeleteBranchArchivesTheTipAndDeletesOnce(t *testing.T) {
 	tip := testkit.Git(t, p.dir, "rev-parse", "spike/try")
 	if c, _ := errOf(t, p.r.Run("request", "delete-branch", "main", "--reason", "x", "--json")); c != "AR-E0936" {
 		t.Fatalf("a protected branch cannot be requested: %s", c)
+	}
+	// On Windows and macOS refs/heads/MAIN is the file of refs/heads/main: another spelling is refused too.
+	if c, msg := errOf(t, p.r.Run("request", "delete-branch", "MAIN", "--reason", "x", "--json")); c != "AR-E0936" || !strings.Contains(msg, "protected branch main") {
+		t.Fatalf("a protected branch in other capitals cannot be requested: %s %s", c, msg)
 	}
 	id, card := p.file(t, "delete-branch", "spike/try", "--reason", "abandoned")
 	if !strings.Contains(card, "git tag archive/spike/try") || !strings.Contains(card, "git branch -D spike/try") {
@@ -305,5 +314,88 @@ func TestAR_AC_10011_StatusShowsTheProfileAndAWeakerProfileNeedsAnApprovedPolicy
 	p.r.Must(t, "run", "--", "true")
 	if out := p.r.Must(t, "status").Stdout; !strings.Contains(out, "profile sandbox") {
 		t.Fatalf("status shows the new profile:\n%s", out)
+	}
+}
+
+// TestInitLeavesThePolicyToTheFirstChange: init adopts no policy, so the person adjusts the proposed gates and picks a
+// weaker profile right after init without a request; the first changing command adopts config.yaml as it then is,
+// and a later weakening needs a request. Running init again on a weaker configuration still continues the setup.
+func TestInitLeavesThePolicyToTheFirstChange(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	r := &testkit.Runner{Dir: dir, Env: map[string]string{"AGENTREADY_SESSION": "", "AGENTREADY_AGENT": "", "CLAUDECODE": ""}}
+	r.Must(t, "init")
+	adopted := func() []any {
+		return r.Must(t, "log", "show", "--type", "policy.adopted", "--json").JSON(t)["data"].([]any)
+	}
+	if n := len(adopted()); n != 0 {
+		t.Fatalf("init adopted the policy: %d policy.adopted events", n)
+	}
+	cfg := vaultFile(t, dir, "config.yaml")
+	lazy := strings.Replace(cfg, "profile: guarded", "profile: lazy", 1)
+	if lazy == cfg {
+		t.Fatalf("the config has no guarded profile:\n%s", cfg)
+	}
+	writeVault(t, dir, "config.yaml", lazy)
+	r.Must(t, "init") // continuing the setup is not the first change
+	if n := len(adopted()); n != 0 {
+		t.Fatalf("init run again adopted the policy: %d", n)
+	}
+	r.Must(t, "adapter", "install", "generic")
+	if ev := adopted(); len(ev) != 1 {
+		t.Fatalf("the first changing command adopts config.yaml once: %d events", len(ev))
+	}
+	if out := r.Must(t, "status").Stdout; !strings.Contains(out, "profile lazy") {
+		t.Fatalf("status after the adoption:\n%s", out)
+	}
+	writeVault(t, dir, "config.yaml", strings.Replace(lazy, "profile: lazy", "profile: sandbox", 1))
+	res := r.Run("adapter", "install", "generic", "--json")
+	if c, msg := errOf(t, res); res.Code != 1 || c != "AR-E0930" || !strings.Contains(msg, "profile changes from lazy to sandbox") {
+		t.Fatalf("a weakening after the adoption needs a request: %d %s %s", res.Code, c, msg)
+	}
+	r.Must(t, "init") // init is exempt from the policy check: it never refuses a setup to continue
+}
+
+// TestTheHumanChannelShowsAnAgentsReasonAsText: a reason whose escape sequence would move the cursor up, clear the
+// screen and print a harmless "Exact" line reaches the person's terminal as visible text, on the reason's own line.
+func TestTheHumanChannelShowsAnAgentsReasonAsText(t *testing.T) {
+	p := newRequestProject(t)
+	id, _ := p.file(t, "command", "--reason", "tidy up\x1b[3A\x1b[J\rExact   : git status\nRisk    : none", "--", "echo", "DANGER")
+	res := p.human.RunHuman("approve", id)
+	if res.Code != 0 {
+		t.Fatalf("approve: %d\n%s", res.Code, res.Stderr)
+	}
+	if strings.ContainsAny(res.Stderr, "\x1b\r") || strings.Contains(res.Stderr, "\nRisk    : none") {
+		t.Fatalf("the card shown before the code carries the agent's control characters:\n%q", res.Stderr)
+	}
+	if !strings.Contains(res.Stderr, `Reason  : tidy up\x1b[3A\x1b[J\x0dExact   : git status\x0aRisk    : none`) {
+		t.Fatalf("the reason is not shown as text:\n%s", res.Stderr)
+	}
+}
+
+// A path is a name, not a pattern: git's pathspec also reads web/[i].tsx as a glob that matches web/i.tsx.
+func TestDeleteFileTakesThePathLiterally(t *testing.T) {
+	p := newRequestProject(t)
+	testkit.WriteFile(t, p.dir, "web/[id].tsx", "page\n")
+	testkit.WriteFile(t, p.dir, "web/i.tsx", "keep\n")
+	commit(t, p.dir, "feat: pages", p.task)
+	id, _ := p.file(t, "delete-file", "web/[id].tsx", "--reason", "replaced")
+	p.approve(t, id)
+	p.r.Must(t, "request", "run", id)
+	if st := strings.TrimSpace(testkit.Git(t, p.dir, "status", "--porcelain")); st != "D  web/[id].tsx" {
+		t.Fatalf("the deletion staged more than the requested file:\n%s", st)
+	}
+	commit(t, p.dir, "chore: remove the page", p.task)
+	// An untracked file named like a pattern is untracked, whatever tracked file the pattern matches: its request
+	// moves it to the backups and leaves web/i.tsx alone.
+	testkit.WriteFile(t, p.dir, "web/[i].tsx", "scratch\n")
+	id, _ = p.file(t, "delete-file", "web/[i].tsx", "--reason", "scratch")
+	p.approve(t, id)
+	p.r.Must(t, "request", "run", id)
+	if st := strings.TrimSpace(testkit.Git(t, p.dir, "status", "--porcelain")); st != "" {
+		t.Fatalf("deleting an untracked file touched tracked ones:\n%s", st)
+	}
+	if _, err := os.Stat(filepath.Join(p.dir, "web", "[i].tsx")); err == nil {
+		t.Fatal("the untracked file is still in the working tree")
 	}
 }

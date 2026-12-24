@@ -112,10 +112,11 @@ func Internal(err error) *Error {
 	}
 	return &Error{
 		Code: "AR-E9999", Category: CatInternal,
-		What:  "an unexpected internal error occurred",
-		Why:   err.Error(),
-		Do:    "run the command again with -v and report the output as an issue of the project",
-		cause: err,
+		What:    "an unexpected internal error occurred",
+		Why:     err.Error(),
+		Do:      "run the command again with -v and report the output as an issue of the project",
+		Details: map[string]any{"reason": err.Error()},
+		cause:   err,
 	}
 }
 

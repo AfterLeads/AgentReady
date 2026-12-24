@@ -23,7 +23,7 @@ func codexCall(name string, in map[string]any) guard.Call {
 	c := guard.Call{Name: name, Kind: guard.KindOther}
 	switch name {
 	case "Bash", "shell", "exec_command", "local_shell":
-		c.Kind, c.Command, c.Dialect = guard.KindShell, shellCommand(in), guard.POSIX
+		c.Kind, c.Command, c.Dialect, c.Cwd = guard.KindShell, shellCommand(in), guard.POSIX, shellDir(in)
 	case "apply_patch":
 		c.Kind = guard.KindPatch
 		c.Paths, c.Deletes = patchFiles(firstStr(in, "command", "input", "patch"))
@@ -33,9 +33,10 @@ func codexCall(name string, in map[string]any) guard.Call {
 	return c
 }
 
-// shellCommand reads a shell call's command, given as a string or as an argument list.
+// shellCommand reads a shell call's command, given as a string ("command", or "cmd" as Codex's exec_command names it)
+// or as an argument list.
 func shellCommand(in map[string]any) string {
-	if s := str(in, "command"); s != "" {
+	if s := firstStr(in, "command", "cmd"); s != "" {
 		return s
 	}
 	if xs, ok := in["command"].([]any); ok {
@@ -45,13 +46,46 @@ func shellCommand(in map[string]any) string {
 				parts = append(parts, s)
 			}
 		}
-		// ["bash", "-lc", "<script>"] runs the script: the script is the command.
-		if len(parts) == 3 && (parts[1] == "-lc" || parts[1] == "-c") {
+		// ["bash", "-lc", "<script>"] runs the script: the script is the command. Only a shell takes it as one
+		// (["python3", "-c", "<code>"] runs Python).
+		if len(parts) == 3 && (parts[1] == "-lc" || parts[1] == "-c") && posixShell(parts[0]) {
 			return parts[2]
+		}
+		// Each element is one argument: quoted, so that its spaces and ";" stay inside it, as they do when it runs.
+		for i, p := range parts {
+			parts[i] = shellQuote(p)
 		}
 		return strings.Join(parts, " ")
 	}
 	return ""
+}
+
+// posixShell reports whether a program, by its path or name, is a POSIX shell.
+func posixShell(p string) bool {
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
+		p = p[i+1:]
+	}
+	switch strings.TrimSuffix(strings.ToLower(p), ".exe") {
+	case "sh", "bash", "zsh", "dash", "ksh":
+		return true
+	}
+	return false
+}
+
+// shellQuote writes one argument as a POSIX shell word.
+func shellQuote(s string) string {
+	if s != "" && strings.IndexFunc(s, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("_./:=@%+,-", r)
+	}) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// shellDir is the folder a shell call runs in when the tool names one ("workdir", "dir_path", "directory"),
+// relative to the session's folder; "" when it names none.
+func shellDir(in map[string]any) string {
+	return firstStr(in, "workdir", "dir_path", "directory", "cwd")
 }
 
 // patchFiles lists the files an apply_patch envelope changes and the ones it deletes.

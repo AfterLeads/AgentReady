@@ -32,6 +32,9 @@ type Policy struct {
 	Commits           *PolicyCommits  `json:"commits,omitempty"`
 	Docs              *PolicyDocs     `json:"docs,omitempty"`
 	Lazy              *Lazy           `json:"lazy,omitempty"`
+	// MergeMode is "pr" when a merge on GitHub decides instead of a human at the terminal; empty for local merges, so
+	// that a local policy hashes as it did before the mode was part of it.
+	MergeMode string `json:"merge_mode,omitempty"`
 }
 
 // PolicyDocs are the documentation rules builtin:docs applies, in the policy once a gate in a profile runs it.
@@ -70,7 +73,7 @@ type PolicyReview struct {
 func PolicyOf(c Config) Policy {
 	p := Policy{Profile: c.Profile, ProtectedBranches: sorted(c.Git.ProtectedBranches), Gates: map[string]Gate{},
 		GateProfiles: GateProfiles{Task: sorted(c.GateProfiles.Task), Feature: sorted(c.GateProfiles.Feature),
-			Merge: sorted(c.GateProfiles.Merge), Phase: sorted(c.GateProfiles.Phase)},
+			Merge: sorted(c.GateProfiles.Merge), Phase: sorted(c.GateProfiles.Phase), Release: sorted(c.GateProfiles.Release)},
 		Limits:          PolicyLimits{c.Limits.TaskAttempts, c.Limits.ReviewRounds, c.Limits.SameFailureRepeats},
 		Budgets:         c.Budgets,
 		Approval:        c.Approval,
@@ -91,7 +94,7 @@ func PolicyOf(c Config) Policy {
 	p.Guard.ProtectedPaths = sorted(p.Guard.ProtectedPaths)
 	p.Guard.Packs = sorted(p.Guard.Packs)
 	used := map[string]bool{}
-	for _, ids := range [][]string{p.GateProfiles.Task, p.GateProfiles.Feature, p.GateProfiles.Merge, p.GateProfiles.Phase} {
+	for _, ids := range [][]string{p.GateProfiles.Task, p.GateProfiles.Feature, p.GateProfiles.Merge, p.GateProfiles.Phase, p.GateProfiles.Release} {
 		for _, id := range ids {
 			used[id] = true
 		}
@@ -99,8 +102,15 @@ func PolicyOf(c Config) Policy {
 	checks, docs := false, false
 	for _, g := range c.Gates {
 		if used[g.ID] {
+			// The environment and the isolation decide the result too: PATH pointing at a stand-in tool, or a gate that
+			// reads the untracked files of the working tree, passes what the approved gate would fail. Without either the
+			// gate hashes as it did before they were part of the policy.
+			var env map[string]string
+			if len(g.Env) > 0 {
+				env = g.Env
+			}
 			p.Gates[g.ID] = Gate{ID: g.ID, Run: g.Run, Parser: nonEmpty(g.Parser, "none"), Report: g.Report, Coverage: g.Coverage,
-				Paths: sorted(g.Paths), Inputs: sorted(g.Inputs)}
+				Paths: sorted(g.Paths), Inputs: sorted(g.Inputs), Env: env, Isolated: g.Isolated}
 			checks = checks || hasStr(CheckGates, g.Run)
 			docs = docs || g.Run == "builtin:docs"
 		}
@@ -121,6 +131,9 @@ func PolicyOf(c Config) Policy {
 		}
 		d.Coupling, d.Changelog = sorted(d.Coupling), sorted(d.Changelog)
 		p.Docs = d
+	}
+	if c.Git.Merge.Mode == "pr" {
+		p.MergeMode = "pr"
 	}
 	if c.Profile == "lazy" { // the mandate guards the work only under Lazy mode, so other policies keep their hash
 		l := c.Lazy
@@ -200,7 +213,8 @@ func Weakenings(approved, next Policy) []string {
 		name     string
 		from, to []string
 	}{{"task", approved.GateProfiles.Task, next.GateProfiles.Task}, {"feature", approved.GateProfiles.Feature, next.GateProfiles.Feature},
-		{"merge", approved.GateProfiles.Merge, next.GateProfiles.Merge}, {"phase", approved.GateProfiles.Phase, next.GateProfiles.Phase}} {
+		{"merge", approved.GateProfiles.Merge, next.GateProfiles.Merge}, {"phase", approved.GateProfiles.Phase, next.GateProfiles.Phase},
+		{"release", approved.GateProfiles.Release, next.GateProfiles.Release}} {
 		removed("gate_profiles."+gp.name, gp.from, gp.to)
 	}
 	for _, id := range sortedKeys(approved.Gates) {
@@ -221,7 +235,13 @@ func Weakenings(approved, next Policy) []string {
 		}
 		if old.Coverage.Format != "" && g.Coverage.Format == "" {
 			add("gate %s no longer reads coverage", id)
+		} else if old.Coverage.Format != "" && (g.Coverage.Format != old.Coverage.Format || g.Coverage.Report != old.Coverage.Report) {
+			add("gate %s reads coverage from elsewhere (%s %s)", id, g.Coverage.Format, strconv.Quote(g.Coverage.Report))
 		}
+		for _, k := range changedEnv(old.Env, g.Env) {
+			add("gate %s runs with another %s", id, k)
+		}
+		flagOff("gate "+id+" isolated", old.Isolated, g.Isolated)
 		if len(g.Inputs) > 0 && len(old.Inputs) == 0 {
 			add("gate %s now reuses a passing result while its inputs are unchanged", id)
 		} else if len(old.Inputs) > 0 && len(g.Inputs) > 0 { // fewer inputs reuse a result more often
@@ -237,6 +257,9 @@ func Weakenings(approved, next Policy) []string {
 	budget("budgets.changed_files", approved.Budgets.ChangedFiles, next.Budgets.ChangedFiles)
 	budget("budgets.changed_lines", approved.Budgets.ChangedLines, next.Budgets.ChangedLines)
 	weaker("approval.granularity", []string{"phase", "feature"}, approved.Approval.Granularity, next.Approval.Granularity)
+	if approved.MergeMode != "pr" && next.MergeMode == "pr" {
+		add("git.merge.mode changes from local to pr: a merge of the pull request on GitHub decides instead of a human at the terminal")
+	}
 	if !hasStr(approved.Approval.Channels, "auto") { // after automatic approval every human channel is stricter
 		added("approval.channels", approved.Approval.Channels, next.Approval.Channels)
 	}
@@ -344,6 +367,22 @@ func Weakenings(approved, next Policy) []string {
 		removed("triggers", approved.Triggers, next.Triggers)
 	}
 	return w
+}
+
+// changedEnv lists, sorted, the environment variables of a gate that were added, removed or given another value.
+func changedEnv(old, next map[string]string) []string {
+	var out []string
+	for k, v := range next {
+		if was, ok := old[k]; !ok || was != v {
+			out = append(out, k)
+		}
+	}
+	for k := range old {
+		if _, ok := next[k]; !ok {
+			out = append(out, k)
+		}
+	}
+	return sorted(out)
 }
 
 // exceptionKeys names each check exception with what it excuses and until when: a later date or another path is

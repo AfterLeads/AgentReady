@@ -579,12 +579,12 @@ agentready evidence add --exit AR-PHASE-0001#2 --note "CI run 41 built from a cl
 
 Store a test report produced elsewhere as a run
 
-Reads a JUnit XML, go test -json or TAP report made by another system (CI, a staging environment) and stores it as a run with the criteria its passing tests name. Imported runs are labelled with their environment, test level and the commit they tested, and count toward the levels and environments a phase requires; task done and feature verify still run the gates themselves.
+Reads a JUnit XML, go test -json or TAP report made by another system (CI, a staging environment) and stores it as a run with the criteria its passing tests name. A report in which no test passed or failed is refused. Imported runs are labelled with their environment, test level and the commit they tested, and count toward the levels and environments a phase requires; task done and feature verify still run the gates themselves.
 
 ```sh
 agentready evidence import ci/junit.xml --environment ci
 agentready evidence import e2e.xml --environment windows --level e2e --head 3f2a91c
-agentready evidence import results.json --parser go-test-json --gate unit --task AR-TASK-0001
+agentready evidence import results.json --parser gotest --gate unit --task AR-TASK-0001
 ```
 
 ## `evidence key`
@@ -834,7 +834,7 @@ agentready interview settle errors --feature AR-FEAT-0002 --by answer --note "a 
 
 Show the coverage map of the Lazy mode interview
 
-Lists every area of the product (users and roles, data kept, personal data, money, integrations, scale, where it runs, laws and regions, languages, look and feel, budget, what it must never do) and, for each feature, its happy path, errors, limits, permissions, empty and first use, and examples, with how each was settled. There is no cap on questions: the interview is done when no area is open and the last full round of the question hunt found nothing new. Under profile lazy a plan cannot be proposed before that.
+Lists every area of the product (users and roles, data kept, personal data, money, integrations, scale, where it runs, laws and regions, languages, look and feel, budget, what it must never do) and, for each feature, its happy path, errors, limits, permissions, empty and first use, and examples, with how each was settled. There is no cap on questions: the interview is done when no area is open and the last full round of the question hunt, run after the last area was settled, found nothing new. Under profile lazy a plan cannot be proposed before that.
 
 ```sh
 agentready interview status
@@ -867,7 +867,7 @@ agentready kit export --check --json
 
 Check the skills and agent roles
 
-Checks the five skills and three roles in the vault's kit/ (or, with --embedded, the engine's own): names, descriptions and body limits, that referenced files exist, that every engine command they name exists, the two preflight checks, that the context skill is read-only, and the structure of the plan, start, resume and review skills.
+Checks the five skills and four roles in the vault's kit/ (or, with --embedded, the engine's own): names, descriptions and body limits, that referenced files exist, that every engine command they name exists, the two preflight checks, that the context skill is read-only, and the structure of the plan, start, resume and review skills.
 
 ```sh
 agentready kit lint
@@ -922,7 +922,7 @@ agentready lazy rescue --hint "the test needs the TZ variable set to UTC"
 
 Run the Lazy mode steps with your agent tool until one needs you
 
-Repeats 'lazy next': each agent or reviewer step runs in a fresh session of the tool, started with its fixed headless command (claude -p, opencode run, codex exec) and never with the tool's own safety switched off; the guard checks the command first, and an agent cannot start the driver. The run stops at the first step that needs you, when the plan is done, after --max-steps, or when a step makes no progress twice in a row. --tool generic runs --command through the shell with the step's prompt on standard input. --dry-run prints the next command without running it.
+Repeats 'lazy next': each agent or reviewer step runs in a fresh session of the tool, started with its fixed headless command (claude -p, opencode run, codex exec -) and never with the tool's own safety switched off; the step's instructions go on the tool's standard input, never on its command line. The guard checks the command first, and an agent cannot start the driver. The run stops at the first step that needs you, when the plan is done, after --max-steps, or when a step makes no progress twice in a row. --tool generic runs --command through the shell, with the instructions on standard input too. --dry-run prints the next command without running it.
 
 ```sh
 agentready lazy run --tool claude-code
@@ -999,7 +999,7 @@ agentready mandate show --plan AR-PLAN-0001 --json
 
 List the MCP servers the project's agent tools start, and whether each is pinned
 
-Reads the MCP settings of the project's agent tools (.mcp.json, .cursor/mcp.json, .roo/mcp.json, .gemini/settings.json, .vscode/mcp.json, opencode.json and .codex/config.toml) and lists each server with how it starts, a fingerprint of that, and its pin: pinned, changed since it was pinned, or not pinned. Only the names of environment variables are shown; credential values never count toward the fingerprint. No server is started.
+Reads the MCP settings of the project's agent tools (.mcp.json, .cursor/mcp.json, .roo/mcp.json, .gemini/settings.json, .vscode/mcp.json, opencode.json, .opencode/opencode.json and .codex/config.toml) and lists each server with how it starts, a fingerprint of that, and its pin: pinned, changed since it was pinned, or not pinned. Only the names of environment variables are shown; credential values never count toward the fingerprint. No server is started.
 
 ```sh
 agentready mcp list
@@ -1430,7 +1430,7 @@ agentready plan stage orient --plan AR-PLAN-0002 --json
 
 Show a plan's lifecycle status, revisions and drift
 
-The lifecycle status (draft, proposed, approved, active, paused, completed), the approved baseline, the revision awaiting a decision, every revision with its reason, and the files that changed since the baseline was approved (drift). Exit 1 when there is drift.
+The lifecycle status (draft, proposed, approved, active, paused, completed), the approved baseline, the revision awaiting a decision, every revision with its reason, and the files that changed since the baseline was approved (drift). Exit 1 when there is drift and no newer revision is proposed.
 
 ```sh
 agentready plan status
@@ -1496,7 +1496,7 @@ agentready pr sync AR-FEAT-0001 --json
 
 Record what the product handles, from the interview
 
-Six plain questions pick the production bar: will people sign in, does it keep personal data, does money move through it, is it reachable from the internet, do several customers share it, can people upload files. Every answer is required, yes or no.
+Six plain questions pick the production bar: will people sign in, does it keep personal data, does money move through it, is it reachable from the internet, do several customers share it, can people upload files. Every answer is required, yes or no. Changing an earlier yes to no takes items off the bar, so only a person does it, in their own terminal.
 
 ```sh
 agentready production answers --accounts yes --personal-data yes --payments no --public yes --multi-tenant no --uploads no
@@ -1862,7 +1862,7 @@ agentready resolve AR-ESC-0002 --decision replan --note "split the feature"
 
 Check consistency and report where every task in progress stands
 
-Runs the consistency check (C1 to C13) over git, the worklog, the snapshot, the baseline and the files, then reports every task in progress: its class (clean, dirty, diverged, orphaned, corrupt), the step to continue with, the uncommitted files compared with the last checkpoint, the commits since it, what passed and what failed last, the last commands and one recommended command. It first takes a checkpoint and repairs only what is mechanical and safe (a stale lock, an interrupted worklog line, the snapshot, an interrupted merge). It never discards work. An integrity violation (a commit on a protected branch that was not accounted for, a linked commit that left its branch) opens an escalation that stops all work until a human restores the repository or accepts the state. --check stops after the check, repairs nothing, works while work is stopped and exits 1 unless everything is consistent.
+Runs the consistency check (C1 to C13) over git, the worklog, the snapshot, the baseline and the files, then reports every task in progress: its class (clean, dirty, diverged, orphaned, corrupt), the step to continue with, the uncommitted files compared with the last checkpoint, the commits since it, what passed and what failed last, the last commands and one recommended command. It first takes a checkpoint and repairs only what is mechanical and safe (a stale lock, an interrupted worklog line, the snapshot while the worklog chain is intact, an interrupted merge). It never discards work. An integrity violation (a commit on a protected branch that was not accounted for, a linked commit that left its branch) opens an escalation that stops all work until a human restores the repository or accepts the state. --check stops after the check, repairs nothing, works while work is stopped and exits 1 unless everything is consistent.
 
 ```sh
 agentready resume
@@ -1896,7 +1896,7 @@ agentready review finding add --severity minor --lens completeness --item AR-FEA
 
 Confirm, reopen or withdraw a finding
 
-The reviewer of a round confirms a resolution the implementer recorded, reopens it when the fix is not right, or withdraws a finding that was wrong. --severity changes the severity.
+The reviewer of a round confirms a resolution the implementer recorded, reopens it when the fix is not right, or withdraws a finding that was wrong. --severity changes the severity. A finding of the human lens, a human's denial, is never withdrawn or lowered: only a fix the reviewer confirms closes it.
 
 ```sh
 agentready review finding update AR-FND-0001 --status confirmed --note "the boundary test is there and passes"
@@ -2073,7 +2073,7 @@ agentready session show AR-SES-0001 --json
 
 Start a session and print the orientation
 
-Every agent session names its tool, model and role (implementer, reviewer or explorer). One live session per worktree; a session whose lease expired is taken over.
+Every agent session names its tool, model and role (implementer, reviewer, explorer or tester). One live implementer session per worktree, beside which sessions of the other roles name themselves with --session; an implementer whose lease expired is taken over.
 
 ```sh
 agentready session start --tool claude-code --model opus --role implementer
@@ -2117,7 +2117,7 @@ agentready spec score AR-PLAN-0001 --json
 
 Rebuild the snapshot from the worklog
 
-The snapshot is a cache of the worklog; rebuilding it is always safe.
+The snapshot is a cache of the worklog, so rebuilding it loses nothing. A worklog whose hash chain is broken is refused (exit 3) and the snapshot is kept: a human restores the worklog first.
 
 ```sh
 agentready state rebuild
@@ -2284,7 +2284,7 @@ agentready ui --port 8765 --no-open
 
 Reverse the engine's last change that can be undone
 
-Changes that record their inverse can be undone while nothing has changed since: a 'feature update' (the branch goes back to where it was; the review and approval it made stale stay stale) and an import into config.yaml (the earlier file comes back; a person confirms). Without an entry the newest change that is not undone yet is reversed, so running undo again steps further back. Each undo is an entry of its own: undoing it does the change again. --list shows the recent changes and whether each can be undone now. A branch that moved afterwards is never moved back, so later work is never thrown away.
+Changes that record their inverse can be undone while nothing has changed since: a 'feature update' (the branch goes back to where it was; the review and approval it made stale stay stale), an import into config.yaml or a save of the settings page (the earlier file comes back; a person confirms) and a checkpoint restore (the files it replaced come back). Without an entry the newest change that is not undone yet is reversed, so running undo again steps further back. Each undo is an entry of its own: undoing it does the change again. --list shows the recent changes and whether each can be undone now. A branch that moved afterwards is never moved back, so later work is never thrown away.
 
 ```sh
 agentready undo --list

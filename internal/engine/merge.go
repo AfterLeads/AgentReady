@@ -511,13 +511,20 @@ func (e *Engine) verifyIn(r gitx.Repo, o VerifyOptions) (*VerifyRecord, error) {
 	return e.Verify(o)
 }
 
-// unmerged lists the files with conflicts of a merge in progress.
+// unmerged lists the files with conflicts of a merge in progress, each name whole (a name may hold spaces) and as
+// it is written, without git's quoting.
 func unmerged(r gitx.Repo) []string {
-	out, err := r.Run("diff", "--name-only", "--diff-filter=U")
+	out, err := r.Run("diff", "--name-only", "-z", "--diff-filter=U")
 	if err != nil {
 		return nil
 	}
-	return strings.Fields(out)
+	var files []string
+	for _, f := range strings.Split(out, "\x00") {
+		if f != "" && !contains(files, f) {
+			files = append(files, f)
+		}
+	}
+	return files
 }
 
 func errText(err error) string {

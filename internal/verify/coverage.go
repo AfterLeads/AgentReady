@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -14,17 +15,29 @@ import (
 // CoverageFormats lists the coverage report formats.
 var CoverageFormats = []string{"gocover", "lcov", "cobertura"}
 
-// ParseCoverage returns the line or statement coverage of a report as a percentage.
+// ParseCoverage returns the line or statement coverage of a report as a percentage. A value that is not a number
+// between 0 and 100 (NaN, an infinity, more lines hit than found) is an error, so a broken report never passes a
+// threshold.
 func ParseCoverage(format string, data []byte) (float64, error) {
+	var v float64
+	var err error
 	switch format {
 	case "gocover":
-		return ParseGoCover(data)
+		v, err = ParseGoCover(data)
 	case "lcov":
-		return ParseLCOV(data)
+		v, err = ParseLCOV(data)
 	case "cobertura":
-		return ParseCobertura(data)
+		v, err = ParseCobertura(data)
+	default:
+		return 0, fmt.Errorf("unknown coverage format %q", format)
 	}
-	return 0, fmt.Errorf("unknown coverage format %q", format)
+	if err != nil {
+		return 0, err
+	}
+	if math.IsNaN(v) || v < 0 || v > 100 {
+		return 0, fmt.Errorf("%s: the coverage %v is not a percentage between 0 and 100", format, v)
+	}
+	return v, nil
 }
 
 // ParseGoCover reads a Go cover profile ("mode:" line, then "file:start,end statements count"). A block listed more
@@ -53,7 +66,7 @@ func ParseGoCover(data []byte) (float64, error) {
 		}
 		stmts, err1 := strconv.Atoi(f[1])
 		count, err2 := strconv.Atoi(f[2])
-		if err1 != nil || err2 != nil {
+		if err1 != nil || err2 != nil || stmts < 0 || count < 0 {
 			return 0, fmt.Errorf("gocover: malformed line %q", line)
 		}
 		b := blocks[f[0]]
@@ -98,14 +111,14 @@ func ParseLCOV(data []byte) (float64, error) {
 			files = true
 		case "LF":
 			n, err := strconv.Atoi(val)
-			if err != nil {
+			if err != nil || n < 0 {
 				return 0, fmt.Errorf("lcov: malformed %q", line)
 			}
 			total += n
 			haveLF = true
 		case "LH":
 			n, err := strconv.Atoi(val)
-			if err != nil {
+			if err != nil || n < 0 {
 				return 0, fmt.Errorf("lcov: malformed %q", line)
 			}
 			hit += n
@@ -146,14 +159,14 @@ func ParseCobertura(data []byte) (float64, error) {
 	if err := xml.Unmarshal(append(bytes.TrimSuffix(root, []byte(">")), []byte("/>")...), &el); err != nil {
 		return 0, fmt.Errorf("cobertura: %w", err)
 	}
-	if c, err1 := strconv.Atoi(el.LinesCovered); err1 == nil {
-		if v, err2 := strconv.Atoi(el.LinesValid); err2 == nil {
+	if c, err1 := strconv.Atoi(el.LinesCovered); err1 == nil && c >= 0 {
+		if v, err2 := strconv.Atoi(el.LinesValid); err2 == nil && v >= 0 {
 			return ratio(c, v), nil
 		}
 	}
 	r, err := strconv.ParseFloat(el.LineRate, 64)
-	if err != nil {
-		return 0, errors.New("cobertura: no line-rate or lines-covered and lines-valid")
+	if err != nil || math.IsNaN(r) || math.IsInf(r, 0) || r < 0 || r > 1 {
+		return 0, errors.New("cobertura: no line-rate between 0 and 1, and no lines-covered and lines-valid")
 	}
 	return r * 100, nil
 }

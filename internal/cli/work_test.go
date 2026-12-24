@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -473,5 +474,18 @@ func TestAR_AC_04091_RunRecordsCommandAndReturnsExitCode(t *testing.T) {
 	}
 	if res := p.r.Must(t, "run", "--json", "--", "git", "--version"); data(t, res)["exit_code"].(float64) != 0 {
 		t.Fatal(res.Stdout)
+	}
+}
+
+// A command a signal ends has no exit code of its own; run must not report it as a timeout (124).
+func TestRunReportsACommandEndedByASignalAsAFailureNotATimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("signals end processes on Unix only")
+	}
+	p := newProject(t, true)
+	p.session(t)
+	res := p.r.Run("run", "--", "sh", "-c", "kill -9 $$")
+	if res.Code != 1 {
+		t.Fatalf("a command ended by a signal: exit %d, want 1\n%s", res.Code, res.Stderr)
 	}
 }

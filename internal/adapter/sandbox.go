@@ -1,12 +1,16 @@
 package adapter
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // SandboxInput is what the sandbox guidance depends on.
 type SandboxInput struct {
 	Profile  string // profile: guarded, phase-gated or sandbox
 	Network  string // guard.network: allow or ask
 	VaultDir string // the vault directory relative to the project
+	KeyDir   string // AgentReady's user directory, which holds the approval key ("~/" for the home folder)
 }
 
 // sandboxTools are the tools with sandbox guidance, in the order shown.
@@ -20,6 +24,9 @@ func SandboxTools() []string { return append([]string{}, sandboxTools...) }
 func SandboxGuidance(tool string, in SandboxInput) (string, bool) {
 	if in.VaultDir == "" {
 		in.VaultDir = ".agentready"
+	}
+	if in.KeyDir == "" {
+		in.KeyDir = "~/.local/share/agentready" // the user directory on Linux and WSL2, where the sandbox runs
 	}
 	open := in.Network == "allow"
 	auto := in.Profile == "sandbox"
@@ -47,7 +54,7 @@ func SandboxGuidance(tool string, in SandboxInput) (string, bool) {
 		} else {
 			w(`    "autoAllowBashIfSandboxed": false,`)
 		}
-		w(`    "allowUnsandboxedCommands": false,`, `    "filesystem": { "denyRead": ["~/.ssh", "~/.aws/credentials", "~/.config/agentready/keys"] },`)
+		w(`    "allowUnsandboxedCommands": false,`, `    "filesystem": { "denyRead": ["~/.ssh", "~/.aws/credentials", `+jsonQuote(in.KeyDir)+`] },`)
 		if open {
 			w(`    "network": { "allowedDomains": ["github.com", "*.githubusercontent.com", "proxy.golang.org", "registry.npmjs.org", "pypi.org", "files.pythonhosted.org"] }`)
 		} else {
@@ -120,4 +127,9 @@ func orDefault(s, d string) string {
 		return d
 	}
 	return s
+}
+
+func jsonQuote(s string) string {
+	q, _ := json.Marshal(s)
+	return string(q)
 }

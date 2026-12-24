@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/afterleads/agentready/internal/config"
 )
@@ -67,13 +69,15 @@ func (p Policy) HumanTestOK(steps int, none string) bool {
 // Card renders the approval card.
 func Card(r *Record) string {
 	var b strings.Builder
-	line := func(label, text string) { fmt.Fprintf(&b, "%-8s: %s\n", label, text) }
-	fmt.Fprintf(&b, "AgentReady approval needed — %s (%s)\n", r.ID, Headline(r))
+	// Every value goes through Printable: much of the card is text an agent wrote (a reason, a title, test steps),
+	// and a line break or an escape sequence in it could add lines to the card or draw over the ones above it.
+	line := func(label, text string) { fmt.Fprintf(&b, "%-8s: %s\n", label, Printable(text)) }
+	fmt.Fprintf(&b, "AgentReady approval needed — %s (%s)\n", Printable(r.ID), Printable(Headline(r)))
 	if r.Summary.Sandbox {
 		b.WriteString("SANDBOX: no human approval — this project approves automatically after a PASS review\n")
 	}
 	if d := r.Decision; d != nil && d.Channel == "mandate" {
-		b.WriteString("LAZY MODE: approved without a person under the mandate of " + strings.TrimPrefix(d.By, "mandate ") + ": " + d.Note + "\n")
+		b.WriteString("LAZY MODE: approved without a person under the mandate of " + Printable(strings.TrimPrefix(d.By, "mandate ")+": "+d.Note) + "\n")
 	}
 	s := r.Subject
 	switch {
@@ -273,4 +277,43 @@ func shortHash(h string) string {
 		return h[:keep]
 	}
 	return h
+}
+
+// Printable makes text safe to show on one line of a terminal: control characters (line breaks, tabs, carriage
+// returns, escape sequences) and the Unicode characters that reorder text or break lines are shown as \x.. or \u....
+// escapes, and so are bytes that are not UTF-8. Text an agent wrote then cannot add lines to a card, draw over the
+// lines above it or show itself in another order than it is stored.
+func Printable(s string) string {
+	clean := true
+	for _, r := range s {
+		if r == utf8.RuneError || unicode.IsControl(r) || reorders(r) {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && n <= 1:
+			fmt.Fprintf(&b, "\\x%02x", s[i])
+		case unicode.IsControl(r) && r < 0x100:
+			fmt.Fprintf(&b, "\\x%02x", r)
+		case unicode.IsControl(r) || reorders(r):
+			fmt.Fprintf(&b, "\\u%04x", r)
+		default:
+			b.WriteString(s[i : i+n])
+		}
+		i += n
+	}
+	return b.String()
+}
+
+// reorders reports the bidirectional embedding, override and isolate controls, the Arabic letter mark and the line
+// and paragraph separators: characters that change how a terminal lays out the text around them.
+func reorders(r rune) bool {
+	return r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 || r == 0x061c || r == 0x2028 || r == 0x2029
 }

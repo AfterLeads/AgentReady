@@ -91,3 +91,17 @@ func TestHumanChannelAcceptsTheTypedCode(t *testing.T) {
 		t.Fatal("stop not cleared")
 	}
 }
+
+// TestConfigExplainWarnsWhenConfigYamlIsBroken: explain still lists the keys of a config.yaml that does not validate
+// (the refusal of every other command points to it), but says that the values it shows are the defaults.
+func TestConfigExplainWarnsWhenConfigYamlIsBroken(t *testing.T) {
+	testkit.Isolate(t)
+	dir := t.TempDir()
+	r := &testkit.Runner{Dir: dir}
+	r.Must(t, "init")
+	testkit.WriteFile(t, dir, ".agentready/config.yaml", "schema_version: 1\nprofile: lazy\nbogus_key: 1\n")
+	res := r.Must(t, "config", "explain", "profile")
+	if !strings.Contains(res.Stdout, "profile") || !strings.Contains(res.Stderr, "AR-W0201") || !strings.Contains(res.Stderr, "bogus_key") {
+		t.Fatalf("explain of a broken config.yaml:\n%s%s", res.Stdout, res.Stderr)
+	}
+}

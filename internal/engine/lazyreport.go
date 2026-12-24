@@ -37,7 +37,7 @@ type LazyReport struct {
 
 // LazyReport builds the checkpoint report from the worklog. It reads only.
 func (e *Engine) LazyReport() (*LazyReport, error) {
-	r := &LazyReport{Merges: []*LazyMerge{}, Max: e.Cfg.Lazy.MaxUnseenMerges, Areas: map[string]*state.LazyArea{}}
+	r := &LazyReport{Merges: []*LazyMerge{}, Max: e.lazyHolds().MaxUnseenMerges, Areas: map[string]*state.LazyArea{}}
 	type done struct{ commit, before string }
 	merged := map[string]done{}
 	err := e.Log.Each(func(ev eventlog.Event) error {
@@ -127,7 +127,7 @@ func (e *Engine) LazyInbox(planID string) ([]*InboxItem, error) {
 		out = append(out, &InboxItem{What: what, Command: cmd, Why: why, Blocks: blocks})
 	}
 	if n := len(e.State.LazyUnseen); n > 0 {
-		max := e.Cfg.Lazy.MaxUnseenMerges
+		max := e.lazyHolds().MaxUnseenMerges
 		why := "the mandate waits for you after " + itoa(max)
 		if n >= max {
 			why = itoa(n) + " merges since your last look: the mandate approves nothing more until you look"

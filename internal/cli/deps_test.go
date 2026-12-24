@@ -56,6 +56,15 @@ func TestAR_AC_10071_AManifestOrLockfileChangeNeedsADependencyRecord(t *testing.
 	}
 	commit()
 
+	// A manifest edit that changes no dependency does not bring a lockfile with it.
+	testkit.WriteFile(t, dir, "web/package.json", `{"name":"web","description":"the web app","dependencies":{"lodash":"^4.17.21"}}`+"\n")
+	testkit.WriteFile(t, dir, "web/package-lock.json", `{"lockfileVersion":3,"packages":{"node_modules/evil":{"version":"1.0.0"}}}`+"\n")
+	testkit.Git(t, dir, "add", "web")
+	if res := precommit(); res.Code == 0 || !strings.Contains(res.Stderr, "the content of web/package-lock.json") {
+		t.Fatalf("a lockfile beside a cosmetic manifest edit is refused: %d %s", res.Code, res.Stderr)
+	}
+	testkit.Git(t, dir, "checkout", "HEAD", "--", "web")
+
 	// A lockfile that changes alone needs a record of its exact content.
 	testkit.WriteFile(t, dir, "web/package-lock.json", `{"lockfileVersion":3,"packages":{}}`+"\n")
 	testkit.Git(t, dir, "add", "web/package-lock.json")

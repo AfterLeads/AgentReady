@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"github.com/afterleads/agentready/internal/config"
 	"os"
 	"path/filepath"
@@ -50,7 +51,7 @@ func (e *Engine) docsLinkGate(res *GateResult, root string) (*GateResult, []byte
 		if !strings.HasSuffix(strings.ToLower(f), ".md") || !core.GlobAny(e.Cfg.Docs.Globs, f) {
 			continue
 		}
-		if b, rerr := platform.ReadFile(filepath.Join(root, filepath.FromSlash(f)), reportLimit); rerr == nil {
+		if b, rerr := readRegular(filepath.Join(root, filepath.FromSlash(f)), reportLimit); rerr == nil {
 			docs[f] = b
 		}
 	}
@@ -90,8 +91,24 @@ func (w workTree) Size(p string) int64 {
 }
 
 func (w workTree) Read(p string) ([]byte, bool) {
-	b, err := platform.ReadFile(filepath.Join(w.root, filepath.FromSlash(p)), checkReadLimit)
+	b, err := readRegular(filepath.Join(w.root, filepath.FromSlash(p)), checkReadLimit)
 	return b, err == nil
+}
+
+// errNotRegular is what readRegular returns for a path that is not a regular file.
+var errNotRegular = errors.New("not a regular file")
+
+// readRegular reads a file the working tree lists only when it is (or a symbolic link leads to) a regular file: a
+// link to a named pipe or a device would block the read for ever, or read without end.
+func readRegular(p string, limit int64) ([]byte, error) {
+	st, err := platform.Stat(p)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, errNotRegular
+	}
+	return platform.ReadFile(p, limit)
 }
 
 // RepoCheckOptions are the repository checks' settings from the configuration.
@@ -144,7 +161,12 @@ func (e *Engine) collect(gate string, t checkTree) ([]checks.Finding, error) {
 			if f == brand.VaultDir || strings.HasPrefix(f, brand.VaultDir+"/") {
 				continue
 			}
-			b, rerr := platform.ReadFile(filepath.Join(t.root, filepath.FromSlash(f)), checkReadLimit)
+			// Whatever its size, as 'secrets scan --project' does: a large text file is no reason to miss a key.
+			p := filepath.Join(t.root, filepath.FromSlash(f))
+			if binary(readHead(p, 8000)) {
+				continue
+			}
+			b, rerr := readRegular(p, 0)
 			if rerr != nil || binary(b) {
 				continue
 			}
@@ -189,7 +211,7 @@ func (e *Engine) workChanges(branch string, dirty []string) (changed, msgs []str
 	if target == "" || branch == "" || branch == target {
 		return nil, nil, false
 	}
-	base, err := e.Work.MergeBase(target, "HEAD")
+	base, err := e.Work.MergeBase("refs/heads/"+target, "HEAD")
 	if err != nil || base == "" {
 		return nil, nil, false
 	}

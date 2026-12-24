@@ -57,7 +57,9 @@ against a database that was not read. With no database set, `deps check` checks 
 ## Reviewing lockfile changes
 
 `agentready deps review` compares the lockfiles at `--base` (by default where the work left its target branch) with
-the working tree and lists every package added, removed, upgraded or downgraded. It names what deserves a look:
+the working tree and lists every package added, removed, upgraded or downgraded. Each version a lockfile pins counts:
+a second version of a package nested beside the first (as npm does) is listed and checked on its own. It names what
+deserves a look:
 
 | Risk | Fails the review | Meaning |
 |---|---|---|

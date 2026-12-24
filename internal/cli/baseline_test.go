@@ -53,3 +53,15 @@ func TestAR_AC_01374_TheBaselineReportAndTheReleaseGates(t *testing.T) {
 		t.Fatalf("the tag names the release run %v: %v", run["id"], out)
 	}
 }
+
+// TestBaselineFindsALargeCompiledProgram: a compiled program is often larger than a megabyte; its header is read
+// however large it is, so QA-05.01 is not reported met with one committed.
+func TestBaselineFindsALargeCompiledProgram(t *testing.T) {
+	r, dir := verifyProject(t)
+	testkit.WriteFile(t, dir, "bin/tool", "\x7fELF"+strings.Repeat("\x00", 2<<20))
+	commit(t, dir, "chore: add a tool", "")
+	d := data(t, r.Must(t, "report", "baseline", "--json"))
+	if c := control(t, d, "OSPS-QA-05.01"); c["status"] != "not met" || !strings.Contains(toJSON(c["files"]), "bin/tool") {
+		t.Fatalf("a 2 MB compiled program: %v", c)
+	}
+}

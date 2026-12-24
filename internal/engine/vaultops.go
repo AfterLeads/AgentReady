@@ -211,11 +211,14 @@ func RestoreVault(env Env, file string) (*ImportResult, error) {
 	if err := vault.VerifyBundle(file, root); err != nil {
 		return nil, err
 	}
-	if _, err := (gitx.Repo{Dir: root}).Run("clone", "-q", "--no-hardlinks", "--branch", "main", file, dir); err != nil {
+	v := &vault.Vault{Root: root, Dir: dir, Clock: env.Clock}
+	// The checkout takes the engine's settings, not the user's: with core.autocrlf on (Git for Windows' default) every
+	// file would come back with CRLF line endings, unlike the vault that was exported, and the next command would
+	// commit all of them again.
+	if _, err := (gitx.Repo{Dir: root}).Run(v.EngineArgs("clone", "-q", "--no-hardlinks", "--branch", "main", file, dir)...); err != nil {
 		_ = platform.RemoveAll(dir)
 		return nil, gitx.Wrap(err)
 	}
-	v := &vault.Vault{Root: root, Dir: dir, Clock: env.Clock}
 	_, _ = v.Repo().Run("remote", "remove", "origin") // the vault keeps no link to the file it came from
 	for _, d := range vault.Dirs {                    // empty directories do not travel in a bundle
 		if err := platform.MkdirAll(v.Path(filepath.FromSlash(d))); err != nil {

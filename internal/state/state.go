@@ -85,6 +85,9 @@ type Interview struct {
 	Project  map[string]*Settled            `json:"project,omitempty"`
 	Features map[string]map[string]*Settled `json:"features,omitempty"`
 	Rounds   []int                          `json:"rounds,omitempty"`
+	// SettledSinceRound is true when an area was settled after the last round of the question hunt: that round did
+	// not read it, so another round must.
+	SettledSinceRound bool `json:"settled_since_round,omitempty"`
 	// Questions are the questions asked outside the areas: by the question hunt, or by an agent during the build
 	// instead of guessing. Each open one waits for the person.
 	Questions []*Question `json:"questions,omitempty"`

@@ -11,7 +11,7 @@ not write it), or turn it on with `/sandbox`:
     "enabled": true,
     "autoAllowBashIfSandboxed": false,
     "allowUnsandboxedCommands": false,
-    "filesystem": { "denyRead": ["~/.ssh", "~/.aws/credentials", "~/.config/agentready/keys"] },
+    "filesystem": { "denyRead": ["~/.ssh", "~/.aws/credentials", "~/.local/share/agentready"] },
     "network": { "allowedDomains": [] }
   }
 }

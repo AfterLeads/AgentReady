@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -52,8 +53,10 @@ func (r *SealRecord) mac(key []byte) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// sealHash is the hash of a sealed file with its line endings made plain: a visible file is sealed from the working
+// tree and checked in the commit, and on Windows with core.autocrlf the two differ in their line endings only.
 func sealHash(b []byte) string {
-	s := sha256.Sum256(b)
+	s := sha256.Sum256(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")))
 	return hex.EncodeToString(s[:])
 }
 
@@ -174,7 +177,7 @@ func (e *Engine) TestsSeal(feature string, paths []string, hidden bool) (*SealVi
 		if !byPath[p].Hidden {
 			continue
 		}
-		if ok, _ := e.Work.Ok("ls-files", "--error-unmatch", "--", p); ok {
+		if ok, _ := e.Work.Ok("--literal-pathspecs", "ls-files", "--error-unmatch", "--", p); ok {
 			continue
 		}
 		if _, abs, err := e.workPath(p); err == nil && os.Remove(abs) == nil {

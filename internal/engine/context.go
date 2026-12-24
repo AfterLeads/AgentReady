@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/memory"
+	"github.com/afterleads/agentready/internal/platform"
 )
 
 // ContextInput names what the reading list is for. Task or Feature may be combined with Role and
@@ -113,7 +115,15 @@ func (e *Engine) Context(in ContextInput) (*ContextReport, error) {
 	for _, rd := range memory.Resolve(rules, memory.Subject{Role: sub.Role, Activity: sub.Activity, Components: sub.Components, Tags: sub.Tags}) {
 		cr := ContextRead{File: rd.File, Section: rd.Section, Why: rd.Why}
 		listed[rd.File] = true
-		data, err := os.ReadFile(filepath.Join(e.memoryDir(), filepath.FromSlash(rd.File)))
+		// The map and the component names that fill it are text an agent may write: a place outside memory/ (an
+		// absolute path, "..", a link that leads out) is never read, so the reading list cannot print a file the guard
+		// keeps from the agent.
+		p := filepath.Join(e.memoryDir(), filepath.FromSlash(rd.File))
+		var data []byte
+		err := errOutsideMemory
+		if !filepath.IsAbs(filepath.FromSlash(rd.File)) && filepath.VolumeName(rd.File) == "" && platform.Within(e.memoryDir(), p) {
+			data, err = os.ReadFile(p)
+		}
 		if err == nil {
 			data = e.dropExpired(rd.File, data, today, r)
 			text, ok := memory.Section(data, rd.Section)
@@ -155,6 +165,8 @@ func (e *Engine) Context(in ContextInput) (*ContextReport, error) {
 	sort.Strings(r.Expired)
 	return r, nil
 }
+
+var errOutsideMemory = errors.New("the place is outside memory/")
 
 func sectionSuffix(s string) string {
 	if s == "" {

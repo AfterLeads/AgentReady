@@ -130,6 +130,20 @@ func TestAR_AC_04281_APhaseNeedsEvidenceForEachRequiredLevelAndEnvironment(t *te
 	if res := m.impl.Run("evidence", "import", junit, "--level", "smoke"); res.Code != 2 {
 		t.Fatalf("an unknown level: %d %s", res.Code, res.Stderr)
 	}
+	// A report in which no test ran, or one read by no parser, shows nothing and is not stored as evidence.
+	empty := filepath.Join(t.TempDir(), "empty.xml")
+	if err := os.WriteFile(empty, []byte(`<testsuite name="e2e"><testcase name="TestLater"><skipped/></testcase></testsuite>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{empty}, {junit, "--parser", "none"}} {
+		if res := m.impl.Run(append(append([]string{"evidence", "import"}, args...), "--environment", "windows", "--level", "e2e", "--head", "main")...); res.Code == 0 ||
+			!strings.Contains(res.Stderr, "AR-E0839") {
+			t.Fatalf("%v is refused: %d %s", args, res.Code, res.Stderr)
+		}
+	}
+	if _, c = dod(t, m.r); passes(c["P2"]) {
+		t.Fatalf("P2 with an empty report: %v", c["P2"])
+	}
 	m.impl.Must(t, "evidence", "import", junit, "--environment", "windows", "--level", "e2e", "--head", "main")
 	if _, c = dod(t, m.r); !passes(c["P2"]) {
 		t.Fatalf("P2 with every level and environment: %v", c["P2"])

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/afterleads/agentready/internal/testkit"
 )
@@ -72,7 +73,7 @@ func TestAR_AC_10082_AScopeRequestWidensTheScopeForTheGuardAndTheCommitCheck(t *
 		t.Fatalf("the commit check agrees with the guard: %d %s", res.Code, res.Stderr)
 	}
 	// Patterns are checked when filed.
-	for _, bad := range []string{"**", "../x", "/abs/path", ".agentready/x"} {
+	for _, bad := range []string{"**", "../x", "/abs/path", ".agentready/x", "**/*", "*/**", "**/**", ".AgentReady/x", ".GIT/hooks/x"} {
 		if res := r.Run("request", "scope", bad, "--reason", "x"); res.Code != 3 {
 			t.Fatalf("%s is refused: %d %s", bad, res.Code, res.Stderr)
 		}
@@ -104,5 +105,26 @@ func TestAR_AC_10082_AScopeRequestWidensTheScopeForTheGuardAndTheCommitCheck(t *
 	setTop(t, dir, "scope", "scope:\n    enforcement: warn")
 	if res := r.Run("hook", "pre-commit"); res.Code != 0 {
 		t.Fatalf("warn mode: %d %s", res.Code, res.Stderr)
+	}
+}
+
+// TestAnApprovedScopeRequestOutlivesTheApprovalExpiry: the expiry bounds how long a request waits for the human;
+// once approved, a scope extension lasts while the feature is open (docs/requests.md), so a later changing command
+// does not end it.
+func TestAnApprovedScopeRequestOutlivesTheApprovalExpiry(t *testing.T) {
+	p := newRequestProject(t)
+	r, dir := p.r, p.dir
+	setTop(t, dir, "scope", "scope:\n    enforcement: block")
+	id, _ := p.file(t, "scope", "internal/report/**", "--reason", "the export needs a report module")
+	p.approve(t, id)
+	p.clock.Advance(100 * time.Hour) // past approval.expiry_hours (72)
+	r.Must(t, "run", "--", "true")   // a changing command sweeps the approvals
+	if st := p.status(t, id); st != "approved" {
+		t.Fatalf("the approved scope request ended: %s", st)
+	}
+	testkit.WriteFile(t, dir, "internal/report/report.go", "package report\n")
+	testkit.Git(t, dir, "add", "internal/report/report.go")
+	if res := r.Run("hook", "pre-commit"); res.Code != 0 {
+		t.Fatalf("the extension still holds for the commit check: %d %s", res.Code, res.Stderr)
 	}
 }

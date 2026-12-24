@@ -42,7 +42,10 @@ Deny    : in your own terminal →  agentready deny AR-APR-0007 --note "what you
 Expires : 2026-12-14 09:00 UTC — any new commit on the branch cancels this request
 ```
 
-"Test it" comes from the feature's `human_test` steps (at most ten are shown). With
+"Test it" comes from the feature's `human_test` steps (at most ten are shown). Text that an agent wrote — a title, a
+reason, a test step — always stays on its own line: line breaks, escape sequences and other control characters in it,
+and the Unicode controls that reorder text, are shown as `\x..` or `\u....` escapes, on the card and in every
+question the human channel asks, so that nothing can draw over the lines you decide on. With
 `approval.require_human_test: true`, a feature needs either steps or `human_test: {none: "<reason>"}`; the reason is
 shown instead of steps.
 

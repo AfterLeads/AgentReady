@@ -64,7 +64,7 @@ func (e *Engine) FeatureMutate(id string) (*MutationView, error) {
 	if err != nil || !ok {
 		return nil, notFound(fs.Branch, "feature branch", "the branch of "+f.ID+" is gone")
 	}
-	base, err := e.Repo.MergeBase(e.targetOf(fs), head)
+	base, err := e.Repo.MergeBase("refs/heads/"+e.targetOf(fs), head)
 	if err != nil {
 		return nil, gitx.Wrap(err)
 	}
@@ -174,30 +174,15 @@ func (e *Engine) mutantGate(g config.Gate, dir string) string {
 
 // addedSourceLines lists the lines added from base to head in files that are neither tests nor documentation.
 func (e *Engine) addedSourceLines(base, head string) ([]lazy.Line, error) {
-	out, err := e.Repo.Run("-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-renames", "--no-ext-diff", base, head, "--")
+	out, err := e.Repo.RunBytes(nil, "-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-renames", "--no-ext-diff", base, head, "--")
 	if err != nil {
 		return nil, gitx.Wrap(err)
 	}
 	rules := lazy.Rules{TestGlobs: e.Cfg.Tests.Globs, DocGlobs: e.Cfg.Docs.Globs}
 	var lines []lazy.Line
-	path, num := "", 0
-	for _, l := range strings.Split(out, "\n") {
-		switch {
-		case strings.HasPrefix(l, "+++ "):
-			path = strings.TrimPrefix(strings.TrimPrefix(l, "+++ "), "b/")
-			if path == "/dev/null" || rules.IsTest(path) || rules.IsDoc(path) {
-				path = ""
-			}
-		case strings.HasPrefix(l, "@@ "):
-			// @@ -a,b +c,d @@: the new side starts at c.
-			if f := strings.Fields(l); len(f) >= 3 {
-				c := strings.TrimPrefix(f[2], "+")
-				c, _, _ = strings.Cut(c, ",")
-				num, _ = strconv.Atoi(c)
-			}
-		case strings.HasPrefix(l, "+") && path != "":
-			lines = append(lines, lazy.Line{Path: path, Num: num, Text: l[1:]})
-			num++
+	for _, a := range gitx.ParseAddedLines(out) {
+		if !rules.IsTest(a.Path) && !rules.IsDoc(a.Path) {
+			lines = append(lines, lazy.Line{Path: a.Path, Num: a.Line, Text: a.Text})
 		}
 	}
 	return lines, nil

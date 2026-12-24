@@ -76,6 +76,7 @@ func Run(c Cmd) (Result, error) {
 		cmd.Stderr = io.MultiWriter(errb, c.Stderr)
 	}
 	setProcessGroup(cmd)
+	cmdLine(cmd, c.Args)
 	tree := &procTree{}
 	cmd.Cancel = func() error { return tree.kill(cmd) }
 	cmd.WaitDelay = 5 * time.Second

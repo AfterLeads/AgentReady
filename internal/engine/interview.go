@@ -44,7 +44,7 @@ func interviewFeatures(s *items.Set, planID string) []string {
 
 // Interview returns the coverage map of a plan's interview: every project area and every area of each feature,
 // settled or open. There is no cap on questions: it is done when no area is open and the last full round of the
-// question hunt found nothing new.
+// question hunt, run after the last area was settled, found nothing new.
 func (e *Engine) Interview(planID string) (*InterviewView, error) {
 	s, err := e.LoadItems()
 	if err != nil {
@@ -114,7 +114,8 @@ func (e *Engine) interviewOf(s *items.Set, planID string) *InterviewView {
 			open = append(open, "#"+strconv.Itoa(q.N)+" "+q.Text)
 		}
 	}
-	if v.Open > 0 {
+	stale := iv != nil && iv.SettledSinceRound
+	if v.Open > 0 || stale {
 		v.Done = false
 	}
 	switch {
@@ -124,6 +125,8 @@ func (e *Engine) interviewOf(s *items.Set, planID string) *InterviewView {
 		v.Why = core.Count(len(v.Gaps), "area") + " still open: " + strings.Join(firstN(v.Gaps, 6), "; ")
 	case len(v.Rounds) == 0:
 		v.Why = "no full round of the question hunt is recorded yet"
+	case stale:
+		v.Why = "areas were settled after the last round of the question hunt, which did not read them; run another round"
 	case !v.Done:
 		v.Why = "the last round found " + strconv.Itoa(v.Rounds[len(v.Rounds)-1]) + " new questions; ask them, then run another round"
 	}

@@ -370,8 +370,11 @@ func (e *Engine) prSyncOne(fid string) (*PRSyncItem, error) {
 		}
 		parents, err := e.Repo.Run("rev-list", "--parents", "-n", "1", it.Commit)
 		p := strings.Fields(parents)
+		// The merge commit must be on the remote's target, not merely in this repository: a commit made here with
+		// plumbing is no merge on GitHub.
+		onRemote, _ := e.Repo.IsAncestor(it.Commit, "refs/remotes/"+remote+"/"+it.Target)
 		switch {
-		case err != nil:
+		case err != nil || !onRemote:
 			cause = "the merge commit " + gitx.ShortOid(it.Commit) + " of pull request #" + strconv.Itoa(fs.PR) + " is not on " + remote + "/" + it.Target
 		case len(p) != 3 || p[2] != fs.PRHead:
 			cause = "pull request #" + strconv.Itoa(fs.PR) + " of " + fid + " was not merged with a merge commit of the reviewed head (squash or rebase)"

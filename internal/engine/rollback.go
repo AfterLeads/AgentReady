@@ -125,9 +125,8 @@ func (e *Engine) runRollback(tx *Tx, r *approval.Record) error {
 		return core.M("AR-E0804", "{cmd}", "request run "+r.ID, "{files}", strings.Join(dirty, ", ")).With("files", dirty)
 	}
 	if _, err := e.Work.Run(q.Argv...); err != nil {
-		conflicts, _ := e.Work.Run("diff", "--name-only", "--diff-filter=U")
+		files := unmerged(e.Work)
 		_, _ = e.Work.Run("revert", "--abort")
-		files := strings.Fields(conflicts)
 		if len(files) == 0 {
 			files = []string{firstLine(err.Error())}
 		}

@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"sort"
 	"strconv"
 	"strings"
 
@@ -54,7 +53,7 @@ func (e *Engine) gateViews() []GateView {
 			runs = append(runs, n.Name())
 		}
 	}
-	sort.Sort(sort.Reverse(sort.StringSlice(runs)))
+	newestFirst(runs)
 	left := len(out)
 	for i := 0; i < len(runs) && i < runsScanned && left > 0; i++ {
 		var r VerifyRecord

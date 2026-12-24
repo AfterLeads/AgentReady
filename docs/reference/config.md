@@ -72,7 +72,7 @@
 | `git.merge.after_merge` | `"keep"` | what happens to a merged branch: keep it, or archive it with a tag and a delete request |
 | `git.merge.mode` | `"local"` | how features merge: locally with --no-ff, or through a pull request |
 | `git.protected_branches` | `["auto"]` | branches no agent may commit to directly; auto means the default branch |
-| `git.push` | `"auto"` | whether push runs (auto), waits for a human (manual) or never runs |
+| `git.push` | `"auto"` | when branches are pushed: after task done and a merge (auto), only by 'agentready push' (manual), or never |
 | `git.remote` | `"origin"` | the remote that push and fetch use |
 | `git.tags.phase` | `"phase-{nn}-done"` | the name of the tag that marks a closed phase; {nn}, {phase} and {plan} are filled in |
 | `git.tags.release` | `"^v\\d+\\.\\d+\\.\\d+$"` | the pattern a release tag name must match |

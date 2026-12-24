@@ -68,7 +68,7 @@ puts back the file as it was before that save.
 ## Changes that loosen protection
 
 Some changes make the project less protected: turning a check off, allowing an agent's network use, removing an
-adapter, lowering an approval step. The page marks these settings with the word "protection". When a save loosens protection, the
+adapter or turning off one of its optional parts (Codex's hooks, OpenCode's plugin), lowering an approval step. The page marks these settings with the word "protection". When a save loosens protection, the
 page does not write it straight away: your terminal shows what loosens and a four-letter code. Type the code there
 and press Enter to confirm, or press Enter alone to refuse. Changes that only make the project stricter need no code.
 

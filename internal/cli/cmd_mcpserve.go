@@ -255,7 +255,15 @@ func (c *Ctx) mcpRun(args []string) (string, int) {
 	var out, errb bytes.Buffer
 	io := IO{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb, IsTTY: func() bool { return false },
 		Getenv: c.IO.Getenv, Cwd: c.IO.Cwd, Clock: c.IO.Clock}
-	code := Main(append([]string{"--json"}, args...), io)
+	// The server's own --vault and --session hold for every command it runs.
+	global := []string{"--json"}
+	if c.G.Vault != "" {
+		global = append(global, "--vault", c.G.Vault)
+	}
+	if c.G.Session != "" {
+		global = append(global, "--session", c.G.Session)
+	}
+	code := Main(append(global, args...), io)
 	text := strings.TrimSpace(out.String())
 	if text == "" {
 		text = strings.TrimSpace(errb.String())

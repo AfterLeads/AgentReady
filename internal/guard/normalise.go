@@ -1,6 +1,9 @@
 package guard
 
-import "strings"
+import (
+	"path"
+	"strings"
+)
 
 // gitGlobalValue lists git's global options that take a value.
 var gitGlobalValue = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true,
@@ -26,7 +29,58 @@ var gitValue = map[string]map[string]bool{
 	"branch":   set("--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--format", "--sort"),
 	"worktree": set("--reason"),
 	"switch":   set("-c", "--create"),
-	"checkout": set("-b"),
+	"checkout": set("-b", "--orphan"),
+}
+
+// gitLong lists, per git subcommand, the long options the rule table names. Git accepts any unambiguous prefix of a
+// long option ("--no-verif", "--har", "--delet"), so a prefix of one of these is read as the option itself. A prefix
+// that fits several of them is read as all of them: git refuses an ambiguous prefix, so that can only judge a command
+// that will not run.
+var gitLong = map[string][]string{
+	"":         {"--no-verify"},
+	"reset":    {"--hard", "--merge", "--keep", "--soft", "--mixed"},
+	"checkout": {"--force"},
+	"restore":  {"--staged", "--worktree", "--source"},
+	"clean":    {"--dry-run", "--force"},
+	"branch": {"--delete", "--force", "--move", "--copy", "--set-upstream-to", "--unset-upstream", "--edit-description",
+		"--list", "--all", "--remotes"},
+	"tag":    {"--delete", "--force", "--annotate", "--sign", "--list"},
+	"rebase": {"--abort", "--quit", "--continue", "--skip"},
+	"commit": {"--amend"},
+	"gc":     {"--prune"},
+	"switch": {"--force-create", "--force", "--discard-changes", "--create"},
+	"config": {"--unset", "--unset-all", "--remove-section", "--rename-section", "--get", "--get-all", "--get-regexp",
+		"--list", "--show-origin"},
+	"push": {"--force", "--force-with-lease", "--force-if-includes", "--mirror", "--delete", "--dry-run", "--all",
+		"--branches"},
+	"merge": {"--abort"},
+	"rm":    {"--cached"},
+}
+
+// gitExpand returns the long options a git argument abbreviates (with its "=value"), or the argument itself.
+func gitExpand(sub, a string) []string {
+	name, val, hasVal := strings.Cut(a, "=")
+	if !strings.HasPrefix(name, "--") || len(name) < 3 {
+		return []string{a}
+	}
+	var out []string
+	for _, opts := range [][]string{gitLong[""], gitLong[sub]} {
+		for _, o := range opts {
+			if o == name {
+				return []string{a}
+			}
+			if strings.HasPrefix(o, name) {
+				if hasVal {
+					o += "=" + val
+				}
+				out = append(out, o)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return []string{a}
+	}
+	return out
 }
 
 // toolValue lists options that take a value for other programs, so that the value is not taken for a positional word.
@@ -55,6 +109,9 @@ func set(xs ...string) map[string]bool {
 	return m
 }
 
+// gitEnvValue marks the value of a "--config-env key=VAR" option, which git reads from the variable VAR.
+const gitEnvValue = "@env:"
+
 // normaliseGit strips git's global options (keeping "-c key=value" as a flag-shaped "-c=key=value" argument), expands
 // clusters of short options and moves free-text option values out of the arguments.
 func normaliseGit(s *Segment) {
@@ -68,16 +125,34 @@ func normaliseGit(s *Segment) {
 		name, val, hasVal := strings.Cut(a, "=")
 		switch {
 		case name == "-c" || name == "--config-env":
-			if hasVal {
-				args = append(args, "-c="+val)
-			} else if i+1 < len(s.Args) {
-				args = append(args, "-c="+s.Args[i+1])
+			v := val
+			if !hasVal && i+1 < len(s.Args) {
+				v = s.Args[i+1]
 				i++
+			} else if !hasVal {
+				break
 			}
+			if name == "--config-env" {
+				// The value is read from an environment variable the guard cannot see: marked so that no rule
+				// takes the variable's name for the value.
+				if k, env, ok := strings.Cut(v, "="); ok {
+					v = k + "=" + gitEnvValue + env
+				}
+			}
+			args = append(args, "-c="+v)
 		case strings.HasPrefix(a, "-c") && len(a) > 2 && !strings.HasPrefix(a, "--"):
 			args = append(args, "-c="+a[2:])
-		case gitGlobalValue[name] && !hasVal:
-			i++
+		case gitGlobalValue[name]:
+			v := val
+			if !hasVal && i+1 < len(s.Args) {
+				v = s.Args[i+1]
+			}
+			if name == "-C" || name == "--git-dir" || name == "--work-tree" {
+				s.gitDirs = append(s.gitDirs, gitDir{name, v})
+			}
+			if !hasVal {
+				i++
+			}
 		}
 		i++
 	}
@@ -87,6 +162,17 @@ func normaliseGit(s *Segment) {
 		sub = rest[0]
 	}
 	vf := gitValue[sub]
+	if len(rest) > 1 {
+		expanded := []string{rest[0]}
+		for j, a := range rest[1:] {
+			if a == "--" {
+				expanded = append(expanded, rest[1+j:]...)
+				break
+			}
+			expanded = append(expanded, gitExpand(sub, a)...)
+		}
+		rest = expanded
+	}
 	out := []string{}
 	if sub != "" {
 		out = append(out, sub)
@@ -176,11 +262,39 @@ func writesOf(s Segment) []string {
 	switch s.Program {
 	case "tee", "tee-object", "touch", "mkdir", "truncate", "new-item", "md":
 		return pos
-	case "cp", "copy", "copy-item", "install", "ln", "xcopy", "robocopy", "rsync":
+	case "cp", "install", "ln", "rsync", "mv":
+		// The target may be a folder: each source then lands in it under its own name.
+		var dst string
+		var srcs []string
+		for i, a := range s.Args {
+			if (a == "-t" || a == "--target-directory") && i+1 < len(s.Args) {
+				dst = s.Args[i+1]
+			} else if v, ok := strings.CutPrefix(a, "--target-directory="); ok {
+				dst = v
+			}
+		}
+		if dst != "" {
+			srcs = nil
+			for _, p := range pos {
+				if p != dst {
+					srcs = append(srcs, p)
+				}
+			}
+		} else if len(pos) >= 2 {
+			dst, srcs = pos[len(pos)-1], pos[:len(pos)-1]
+		} else {
+			break
+		}
+		out := []string{dst}
+		if s.Program == "mv" {
+			out = append(out, srcs...)
+		}
+		return out
+	case "copy", "copy-item", "xcopy", "robocopy":
 		if len(pos) >= 2 {
 			return pos[len(pos)-1:]
 		}
-	case "mv", "move", "move-item", "rename", "ren", "rename-item":
+	case "move", "move-item", "rename", "ren", "rename-item":
 		return pos
 	case "set-content", "add-content", "out-file", "clear-content":
 		if p := valueOfFold(s.Args, "-path", "-filepath", "-literalpath"); p != "" {
@@ -219,6 +333,43 @@ func writesOf(s Segment) []string {
 		}
 	}
 	return nil
+}
+
+// intoOf returns where the sources of a copy, move or link land when its target is a folder: the target joined with
+// each source's name. The guard cannot tell whether the target is a folder, so these paths are checked for the
+// engine's files and protected paths, never for the scope.
+func intoOf(s Segment) []string {
+	switch s.Program {
+	case "cp", "install", "ln", "rsync", "mv":
+	default:
+		return nil
+	}
+	pos := s.Positional()
+	dst, srcs := "", pos
+	for i, a := range s.Args {
+		if (a == "-t" || a == "--target-directory") && i+1 < len(s.Args) {
+			dst = s.Args[i+1]
+		} else if v, ok := strings.CutPrefix(a, "--target-directory="); ok {
+			dst = v
+		}
+	}
+	if dst != "" {
+		srcs = nil
+		for _, p := range pos {
+			if p != dst {
+				srcs = append(srcs, p)
+			}
+		}
+	} else if len(pos) >= 2 {
+		dst, srcs = pos[len(pos)-1], pos[:len(pos)-1]
+	}
+	var out []string
+	for _, src := range srcs {
+		if b := path.Base(strings.ReplaceAll(src, `\`, "/")); b != "." && b != "/" && b != ".." {
+			out = append(out, strings.TrimSuffix(strings.ReplaceAll(dst, `\`, "/"), "/")+"/"+b)
+		}
+	}
+	return out
 }
 
 // readsOf returns the files a command reads that matter to the guard (sourcing a file).

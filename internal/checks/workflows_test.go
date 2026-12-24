@@ -86,3 +86,23 @@ func findingsText(fs []Finding) string {
 	}
 	return strings.Join(out, "\n")
 }
+
+// TestWorkflowsFindsTheWholeEventAndIndexedFields: the whole event in a script (toJSON(github.event)) and fields read
+// with an index (github.event['issue']['title']) are as untrusted as a dotted field; event_name and numbers are not.
+func TestWorkflowsFindsTheWholeEventAndIndexedFields(t *testing.T) {
+	for expr, want := range map[string]bool{
+		"toJSON(github.event)":                   true,
+		"github.event['issue']['title']":         true,
+		`github.event["comment"]["body"]`:        true,
+		"github.event.issue.title":               true,
+		"github.event_name":                      false,
+		"github.event_path":                      false,
+		"github.event.pull_request.number":       false,
+		"github.event.pull_request.head.sha":     false,
+		"github.event.number == 1 && github.sha": false,
+	} {
+		if got := untrusted(expr); got != want {
+			t.Errorf("untrusted(%q) = %v, want %v", expr, got, want)
+		}
+	}
+}

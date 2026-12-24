@@ -297,7 +297,7 @@ func (e *Engine) TaskDone(id, note string, progress func(config.Gate, *GateResul
 		}
 		if len(failures) > 0 {
 			r := &DoneRefusal{Group: g, Condition: dodConditions[g], Failures: failures, Counted: g <= 7, Run: rec.ID}
-			return res, e.refuse(t, f, l, r, note, fmt.Sprintf("D%d:%s", g, strings.Join(failures, "|")), res)
+			return res, e.refuse(t, f, l, r, note, refusalSignature(g, failures, rec.ID), res)
 		}
 	}
 	res.Docs = "done"
@@ -338,6 +338,23 @@ func (e *Engine) TaskDone(id, note string, progress func(config.Gate, *GateResul
 		}
 	}
 	return res, e.WriteProgress()
+}
+
+// shortOidNote is the "(3f2a91c)" a D7 failure ends with: the commit that added the line.
+var shortOidNote = regexp.MustCompile(` \([0-9a-f]{7}\)$`)
+
+// refusalSignature identifies a refusal of groups 6 to 10 across attempts: the failures without the run they were
+// judged in and the commit that added a line, both of which change at every attempt, so that the same failure
+// repeated is seen as one (limits.same_failure_repeats).
+func refusalSignature(group int, failures []string, run string) string {
+	parts := make([]string, 0, len(failures))
+	for _, f := range failures {
+		if run != "" {
+			f = strings.ReplaceAll(f, run, "the run")
+		}
+		parts = append(parts, shortOidNote.ReplaceAllString(f, ""))
+	}
+	return fmt.Sprintf("D%d:%s", group, strings.Join(parts, "|"))
 }
 
 func orEmpty(l []string) []string {
@@ -529,7 +546,7 @@ func (e *Engine) note(kind, ref, task string) *state.Note {
 }
 
 // skipPatterns recognise a test being skipped in the common test frameworks.
-var skipPatterns = regexp.MustCompile(`\bt\.Skip(Now|f)?\(|@pytest\.mark\.skip|\bpytest\.skip\(|@unittest\.skip|\b(it|test|describe|context)\.skip\(|\bx(it|describe|test)\(|@Disabled\b|@Ignore\b|\[(Fact|Theory)\(Skip\s*=|#\[ignore\]|\bskip\s*\(\s*["']`)
+var skipPatterns = regexp.MustCompile(`\bt\.Skip(Now|f)?\(|@pytest\.mark\.skip|\bpytest\.skip\(|@unittest\.skip|\b(it|test|describe|context|suite)\.skip(\.each)?\s*[(\x60]|\bx(it|describe|test)(\.each)?\s*[(\x60]|\bthis\.skip\(|@Disabled\b|@Ignore\b|\[(Fact|Theory)\(Skip\s*=|\[Ignore\b|#\[ignore\b|\bskip\s*\(\s*["']`)
 
 // forbiddenAdditions scans the lines the task's commits added for placeholders and newly skipped tests (D7).
 func (e *Engine) forbiddenAdditions(t *items.Task, l *Linked) ([]string, error) {

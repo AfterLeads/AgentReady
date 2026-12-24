@@ -243,6 +243,8 @@ func TestAR_AC_10151_RoleMatrix(t *testing.T) {
 		{"approve AR-APR-0001", ""}, {"deny AR-APR-0001 --note x", ""}, {"resolve E --decision x", ""}, {"stop --clear", ""},
 		{"uninstall", ""}, {"key rotate", ""}, {"hooks install --replace", ""}, {"adapter remove claude-code", ""},
 		{"vault import x", ""}, {"hook agent --tool claude-code --event pre-tool", ""},
+		{"check accept", ""}, {"evidence key", ""}, {"mcp pin github", ""}, {"ui --no-open", ""},
+		{"evidence list", "IRE"}, {"mcp list", "IRE"},
 	}
 	roles := map[byte]string{'I': guard.Implementer, 'R': guard.Reviewer, 'E': guard.Explorer}
 	for _, m := range matrix {

@@ -166,7 +166,7 @@ func (e *Engine) ReleaseTag(name, branch, message string) (*ReleaseTagged, error
 		message = "Release " + name
 	}
 	err = e.Mutate("release tag", func(t *Tx) error {
-		if _, err := e.Repo.Run("tag", "-a", "-m", message+"\n\nAgentReady-Release: "+name+" on "+branch, name, commit); err != nil {
+		if _, err := e.Repo.Run("tag", "-a", "-m", message+"\n\nAgentReady-Release: "+name+" on "+branch, "--", name, commit); err != nil {
 			return gitx.Wrap(err)
 		}
 		data := map[string]any{"tag": name, "branch": branch, "commit": commit}

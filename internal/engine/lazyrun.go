@@ -87,22 +87,19 @@ func (e *Engine) lazyNext(planID string) (*LazyStep, error) {
 	if ps == nil || ps.Baseline == 0 {
 		return e.lazyPlanStep(s, p, st)
 	}
+	// Without a mandate (revoked, lapsed, or never granted) the run goes on and every merge asks the person, as under
+	// phase-gated: the feature's verdict is human and its step asks for their approval.
 	mv, err := e.Mandate(p.ID)
 	if err != nil {
 		return nil, err
-	}
-	if mv.Status != MandateActive {
-		return step(StepPerson, "decide how to go on: no mandate holds", "agentready mandate show", mv.Reason)
 	}
 	if iv := e.interviewOf(s, p.ID); iv.Open > 0 { // a question from the build: the agent asked instead of guessing
 		return step(StepPerson, "answer the open questions", "agentready interview answer <n> \"…\"", iv.Why)
 	}
 	if bar := e.Production(); !bar.Answered {
-		return step(StepAgent, "ask the person what the product handles and record it",
-			"agentready production answers --accounts yes|no --personal-data yes|no --payments yes|no --public yes|no --multi-tenant yes|no --uploads yes|no",
-			"the production bar depends on the answers")
+		return step(StepPerson, lazyAnswersWhat, lazyAnswersCommand, "the production bar depends on the answers")
 	}
-	if n := len(e.State.LazyUnseen); n >= mv.Holds.MaxUnseenMerges {
+	if n := len(e.State.LazyUnseen); mv.Status == MandateActive && n >= mv.Holds.MaxUnseenMerges {
 		return step(StepPerson, "look at the merges approved for you", "agentready mandate checkpoint",
 			itoa(n)+" merges since your last look; the mandate waits for you")
 	}
@@ -111,8 +108,15 @@ func (e *Engine) lazyNext(planID string) (*LazyStep, error) {
 			return next, err
 		}
 	}
-	return step(StepDone, "every phase of "+p.ID+" is closed", "agentready release", "the plan is complete")
+	return step(StepDone, "every phase of "+p.ID+" is closed", "agentready release tag <version>", "the plan is complete; tag a release when you want one")
 }
+
+// The six production questions are the person's: an agent session the driver starts has no one to ask, and an
+// answer it guessed could take items off the production bar.
+const (
+	lazyAnswersWhat    = "say what the product handles: answer the six production questions in your own terminal, or to your agent in its plan command (/agentready-plan)"
+	lazyAnswersCommand = "agentready production answers --accounts yes|no --personal-data yes|no --payments yes|no --public yes|no --multi-tenant yes|no --uploads yes|no"
+)
 
 // lazyPlanStep is the next step before the plan has an approved baseline.
 func (e *Engine) lazyPlanStep(s *items.Set, p *items.Plan, st *LazyStep) (*LazyStep, error) {
@@ -131,6 +135,9 @@ func (e *Engine) lazyPlanStep(s *items.Set, p *items.Plan, st *LazyStep) (*LazyS
 			"agentready interview round --found <n>", iv.Why)
 	}
 	ps := e.State.Plans[p.ID]
+	if bar := e.Production(); !bar.Answered && (ps == nil || ps.Proposed == 0) {
+		return step(StepPerson, lazyAnswersWhat, lazyAnswersCommand, "the production bar on the plan card depends on the answers")
+	}
 	if ps == nil || ps.Proposed == 0 {
 		return step(StepAgent, "propose the plan", "agentready plan propose "+p.ID+" --reason \"first complete plan\"", "the interview is done")
 	}
@@ -145,7 +152,7 @@ func (e *Engine) lazyPlanStep(s *items.Set, p *items.Plan, st *LazyStep) (*LazyS
 		return step(StepAgent, "ask for the plan review", "agentready review request --plan "+p.ID, "every plan revision is reviewed before approval")
 	case strings.HasPrefix(last, "submitted pass"):
 	case strings.HasPrefix(last, "submitted"):
-		return step(StepAgent, "revise the plan from the review's findings, then propose again", "agentready review show --plan "+p.ID, "the plan review did not pass")
+		return step(StepAgent, "revise the plan from the review's findings, then propose again", "agentready review show "+p.ID, "the plan review did not pass")
 	default:
 		return step(StepReviewer, "review the plan in a fresh reviewer session: start the session with the role reviewer first, on its own",
 			"agentready review start "+e.openReview(review.KindPlan, p.ID), "the plan review is "+last)
@@ -224,11 +231,16 @@ func (e *Engine) lazyPhaseStep(s *items.Set, p *items.Plan, phase string, st *La
 		}
 		if l := v.Lazy; l != nil {
 			why := strings.Join(l.Why, "; ")
-			switch l.Decision {
-			case string(lazy.Auto), string(lazy.Checkpoint):
+			switch {
+			case l.Decision == string(lazy.Auto), l.Decision == string(lazy.Checkpoint):
 				return step(StepAgent, "merge "+fid+" into the phase branch (the mandate approved it, "+l.Tier+")", "agentready merge "+fid, why)
+			case l.Decision != string(lazy.NotReady) && pre["F4"].Pass: // the person approved what the mandate left to them
+				return step(StepAgent, "merge "+fid+" into the phase branch (the person approved it)", "agentready merge "+fid, strings.Join(pre["F4"].Detail, "; "))
+			}
+			switch l.Decision {
 			case string(lazy.Stop):
-				return step(StepPerson, "look at "+fid+": the mandate stopped it", "agentready feature status "+fid, why)
+				return step(StepPerson, "look at "+fid+": the mandate stopped it; if the change is right, approve the merge yourself ('agentready approval request --feature "+
+					fid+"', then 'agentready approve <id>'), otherwise tell your agent what to put back", "agentready feature status "+fid, why)
 			case string(lazy.NotReady):
 				return step(StepAgent, "make "+fid+" ready", "agentready feature status "+fid, why)
 			}
@@ -259,6 +271,15 @@ func (e *Engine) lazyPhaseStep(s *items.Set, p *items.Plan, phase string, st *La
 			case lazy.WantsReviewer(l.Why):
 				return step(StepAgent, "ask for a second opinion from another fresh reviewer session", "agentready review request "+fid, why)
 			}
+			for _, id := range sortedKeys(e.State.Approvals) {
+				if a := e.State.Approvals[id]; a.Kind == "merge" && a.Feature == fid && a.Status == "pending" {
+					return step(StepPerson, "read the card of "+fid+" and decide", "agentready approve "+id, why)
+				}
+			}
+			return step(StepAgent, "ask the person to approve "+fid, "agentready approval request --feature "+fid, why)
+		}
+		if f4 := pre["F4"]; !f4.Pass { // Lazy mode does not decide here (approval.channels lacks mandate): the person does
+			why := strings.Join(f4.Detail, "; ")
 			for _, id := range sortedKeys(e.State.Approvals) {
 				if a := e.State.Approvals[id]; a.Kind == "merge" && a.Feature == fid && a.Status == "pending" {
 					return step(StepPerson, "read the card of "+fid+" and decide", "agentready approve "+id, why)
@@ -325,11 +346,14 @@ func (e *Engine) lazyPhaseStep(s *items.Set, p *items.Plan, phase string, st *La
 }
 
 // LazyTools are the agent tools the driver can run, each with its fixed headless command. None of them starts the
-// tool with its own safety switched off, and the guard checks the composed command before it runs.
+// tool with its own safety switched off, and the guard checks the composed command before it runs. Each one reads
+// the step's instructions from standard input (codex exec reads them there when its prompt is "-"), so the
+// instructions are never part of the command line: on Windows an npm-installed tool is a .cmd file that cmd.exe
+// runs, and cmd.exe would cut an argument at its first line break and read characters such as & and | in it.
 var LazyTools = map[string][]string{
 	"claude-code": {"claude", "-p"},
 	"opencode":    {"opencode", "run"},
-	"codex":       {"codex", "exec"},
+	"codex":       {"codex", "exec", "-"},
 }
 
 // lazyRoleArgs pick the tool's own agent for a step where the tool tells the guard which agent makes each call:
@@ -377,8 +401,10 @@ func LazyPrompt(st *LazyStep) string {
 	return b.String()
 }
 
-// LazyToolArgv is the command line that runs one step with a tool. generic runs command through the shell with the
-// prompt on standard input. The guard decides the line first, as it would for an agent's own command.
+// LazyToolArgv is the command line that runs one step with a tool, and the step's instructions, which go on the
+// tool's standard input for every tool. generic runs command through the shell. The command line holds only fixed
+// words, never text from the plan or the person. The guard decides the line first, as it would for an agent's own
+// command.
 func (e *Engine) LazyToolArgv(tool, command string, st *LazyStep) ([]string, string, error) {
 	prompt := LazyPrompt(st)
 	var argv []string
@@ -389,8 +415,7 @@ func (e *Engine) LazyToolArgv(tool, command string, st *LazyStep) ([]string, str
 		}
 		argv = platform.ShellArgs(command)
 	case LazyTools[tool] != nil:
-		argv = append(append(append([]string{}, LazyTools[tool]...), lazyRoleArgs[tool][st.Who]...), prompt)
-		prompt = ""
+		argv = append(append([]string{}, LazyTools[tool]...), lazyRoleArgs[tool][st.Who]...)
 	default:
 		return nil, "", core.M("AR-E0005", "{value}", tool, "{name}", "--tool", "{reason}", "the driver runs only tools with a fixed headless command",
 			"{allowed}", "claude-code, opencode, codex, generic")

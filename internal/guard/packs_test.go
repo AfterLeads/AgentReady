@@ -111,6 +111,33 @@ func TestAR_AC_01307_CredentialFilesAreNotRead(t *testing.T) {
 	}
 }
 
+// TestCredentialFoldersAndSecretPatternsAreNotSearched: a search or listing of a folder that holds credentials, and
+// a search pattern that matches a secret file (Grep's glob, rg -g), read the secrets too; other folders and patterns
+// pass.
+func TestCredentialFoldersAndSecretPatternsAreNotSearched(t *testing.T) {
+	g := newGuard(t)
+	read := func(paths ...string) guard.Decision {
+		return g.Decide(baseContext(), guard.Call{Kind: guard.KindRead, Name: "Grep", Paths: paths, Cwd: "/work/proj"})
+	}
+	for _, p := range [][]string{{"/home/me/.ssh"}, {"/home/me/.aws/"}, {"/home/me/.gnupg"}, {"/home/me/.config/gcloud"},
+		{"/work/proj", "**/.env*"}, {"/work/proj", "*.pem"}, {"/work/proj", "config/*.key"}} {
+		if d := read(p...); d.Decision != guard.Deny || d.Category != "secrets-read" {
+			t.Errorf("search %v: got %s %s", p, d.Decision, d.Rule)
+		}
+	}
+	for _, p := range [][]string{{"/work/proj"}, {"/work/proj", "*.go"}, {"/work/proj", "**/*.{ts,tsx}"}, {"/home/me/.config"},
+		{"/work/proj", ".env.example"}} {
+		if d := read(p...); d.Decision != guard.Allow {
+			t.Errorf("search %v: got %s %s", p, d.Decision, d.Rule)
+		}
+	}
+	for _, cmd := range []string{"grep -r BEGIN ~/.ssh", "rg PRIVATE /home/me/.ssh/", "tar czf /tmp/k.tgz ~/.aws", "zip -r k.zip ~/.gnupg"} {
+		if d := g.Decide(baseContext(), shell(cmd, guard.POSIX)); d.Decision != guard.Deny {
+			t.Errorf("%q: got %s %s", cmd, d.Decision, d.Rule)
+		}
+	}
+}
+
 // TestAR_AC_01308_UnknownPackIsRejected: a rule table that names a pack the guard does not know fails to load.
 func TestAR_AC_01308_UnknownPackIsRejected(t *testing.T) {
 	_, err := guard.LoadRules([]byte("version: 1\nrules:\n  - id: X-1\n    category: x\n    pack: space\n    match: {program: [rm]}\n    decision: deny\n    reason: r\n"))
@@ -148,5 +175,26 @@ func TestAR_AC_01309_LookalikePackagesAreDenied(t *testing.T) {
 	ctx.LookalikeProtect = []string{"acme-widgets"}
 	if d := g.Decide(ctx, shell("npm add acme-widget", guard.POSIX)); d.Rule != "GR-DEP-02" {
 		t.Errorf("a protected name is guarded too: %+v", d)
+	}
+}
+
+// TestAgentreadyRunIsJudgedAsItsCommand: "agentready run" runs its command itself, so the command is judged as if it
+// were run directly, and a role that may not record a run still may not.
+func TestAgentreadyRunIsJudgedAsItsCommand(t *testing.T) {
+	g := newGuard(t)
+	for _, c := range []struct {
+		cmd, role, want string
+	}{
+		{"agentready run -- rm -rf build", guard.Implementer, guard.Deny},
+		{"agentready run -- go test ./...", guard.Implementer, guard.Allow},
+		{"agentready run -- go test ./...", guard.Reviewer, guard.Allow},
+		{"agentready run -- touch x", guard.Reviewer, guard.Deny},
+		{"agentready run -- go test ./...", guard.Explorer, guard.Deny},
+	} {
+		ctx := baseContext()
+		ctx.Role = c.role
+		if d := g.Decide(ctx, shell(c.cmd, guard.POSIX)); d.Decision != c.want {
+			t.Errorf("%s %q: got %s %s, want %s", c.role, c.cmd, d.Decision, d.Rule, c.want)
+		}
 	}
 }

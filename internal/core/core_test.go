@@ -49,11 +49,27 @@ func catalogProblems(cat map[string]Msg) []string {
 		if strings.TrimSpace(m.What) == "" || strings.TrimSpace(m.Why) == "" || strings.TrimSpace(m.Do) == "" {
 			out = append(out, code+": every entry needs What, Why and Do")
 		}
-		if m.Category == CatOK || m.Category.ExitCode() == 10 && m.Category != CatInternal {
+		warning := strings.HasPrefix(code, "AR-W")
+		switch {
+		case warning && m.Category != CatOK:
+			out = append(out, code+": a warning never changes the exit code, so its category is ok, not "+string(m.Category))
+		case !warning && m.Category == CatOK, m.Category.ExitCode() == 10 && m.Category != CatInternal:
 			out = append(out, code+": invalid category "+string(m.Category))
 		}
 	}
 	return out
+}
+
+// TestTheCatalogLintTiesWarningsToCategoryOK: a warning (AR-W) has category ok, a refusal (AR-E) never has.
+func TestTheCatalogLintTiesWarningsToCategoryOK(t *testing.T) {
+	if p := catalogProblems(map[string]Msg{"AR-W0001": {Category: CatOK, What: "w", Why: "y", Do: "d"}}); len(p) != 0 {
+		t.Fatalf("a warning with category ok was refused: %v", p)
+	}
+	for code, cat := range map[string]Category{"AR-W0001": CatBlocked, "AR-E0001": CatOK} {
+		if p := catalogProblems(map[string]Msg{code: {Category: cat, What: "w", Why: "y", Do: "d"}}); len(p) != 1 {
+			t.Errorf("%s with %s: %v", code, cat, p)
+		}
+	}
 }
 
 func TestAR_AC_00151_TheCatalogLintFailsForAnEntryWithoutTheThreeParts(t *testing.T) {

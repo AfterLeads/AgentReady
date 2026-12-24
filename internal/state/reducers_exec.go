@@ -83,6 +83,12 @@ func init() {
 		}
 		f.Mutation = &Mutation{Head: e.Str("head"), Planted: e.Int("planted"), Caught: e.Int("caught"), Missed: e.Strs("missed"), At: e.TS}
 	})
+	On("tests.sealed", func(s *Snapshot, e eventlog.Event) {
+		// A new seal may add or change a hidden test that the last run never saw: it has to run again at the head.
+		if f := s.Features[e.Subject["feature"]]; f != nil {
+			f.SealedRun = nil
+		}
+	})
 	On("tests.sealed.ran", func(s *Snapshot, e eventlog.Event) {
 		if f := s.Features[e.Subject["feature"]]; f != nil {
 			passed, _ := e.Data["passed"].(bool)
@@ -108,6 +114,7 @@ func init() {
 	}
 	On("interview.settled", func(s *Snapshot, e eventlog.Event) {
 		iv := interview(s, e.Subject["plan"])
+		iv.SettledSinceRound = len(iv.Rounds) > 0
 		st := &Settled{By: e.Str("by"), Note: e.Str("note"), At: e.TS}
 		if f := e.Subject["feature"]; f != "" {
 			if iv.Features[f] == nil {
@@ -135,6 +142,7 @@ func init() {
 	On("interview.round", func(s *Snapshot, e eventlog.Event) {
 		iv := interview(s, e.Subject["plan"])
 		iv.Rounds = append(iv.Rounds, e.Int("found"))
+		iv.SettledSinceRound = false
 	})
 	production := func(s *Snapshot) *Production {
 		if s.Production == nil {

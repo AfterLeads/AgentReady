@@ -16,8 +16,9 @@ import (
 const RescueAfter = 3
 
 // attemptsFile counts the runs of each step that changed nothing, outside the worklog: a run that changes nothing
-// leaves no event, so the count cannot live there.
-const attemptsFile = "tmp/lazy-attempts.json"
+// leaves no event, so the count cannot live there. It is in the vault's untracked cache, which only the engine
+// writes, so that an agent cannot reset the count that hands its step to the person.
+const attemptsFile = "state/cache/lazy-attempts.json"
 
 // tailMax caps the end of the tool's output kept for the diagnosis.
 const tailMax = 2000
@@ -44,7 +45,7 @@ func (e *Engine) lazyAttempts() map[string]*Attempt {
 
 func (e *Engine) writeAttempts(m map[string]*Attempt) {
 	if b, err := json.Marshal(m); err == nil {
-		_ = platform.MkdirAll(e.V.Path("tmp"))
+		_ = platform.MkdirAll(filepath.Dir(e.V.Path(filepath.FromSlash(attemptsFile))))
 		_ = platform.WriteFile(e.V.Path(filepath.FromSlash(attemptsFile)), b, 0o644)
 	}
 }

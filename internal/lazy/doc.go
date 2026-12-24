@@ -2,6 +2,6 @@
 // assurance verdict that decides, from evidence the engine can check, whether a feature may merge into the phase's
 // staging branch without a person, must wait for the person's checkpoint, needs the person now, or stops the run.
 //
-// Prototype: nothing here is wired into the engine yet. Every function is pure, so the rules can be tested and
-// replayed over real history before they decide anything.
+// The engine gathers the evidence and applies these rules (internal/engine/lazy.go). Every function here is pure, so
+// the rules can be tested and replayed over real history.
 package lazy

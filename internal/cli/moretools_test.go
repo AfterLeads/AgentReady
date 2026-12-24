@@ -258,4 +258,21 @@ func TestAR_AC_01312_MCPServersArePinnedByAHuman(t *testing.T) {
 	if !found {
 		t.Fatalf("doctor: %v", checks)
 	}
+	// A tool name carries the server's name with "." and the like written as "_", and a server's name may hold "__".
+	writeFile(t, dir, ".mcp.json", `{"mcpServers": {"a": {"command": "a-mcp"}, "a__b": {"command": "b-mcp"}, "team.tracker": {"url": "https://t.example/mcp"}}}`)
+	if res := r.RunHuman("mcp", "pin", "a", "team.tracker"); res.Code != 0 {
+		t.Fatalf("pin: %d %s", res.Code, res.Stderr)
+	}
+	if a := call("mcp__a__b__run"); !denied(a) {
+		t.Fatalf("the server a__b is not pinned, though a is: %v", a)
+	}
+	if a := call("mcp__a__run"); denied(a) {
+		t.Fatalf("a pinned server a: %v", a)
+	}
+	if a := call("mcp__team_tracker__list"); denied(a) {
+		t.Fatalf("a pinned server whose name has a dot: %v", a)
+	}
+	if a := call("mcp__team.tracker__list"); denied(a) {
+		t.Fatalf("a pinned server named as Cline names it: %v", a)
+	}
 }

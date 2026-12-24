@@ -96,7 +96,11 @@ func (e *Engine) SecretsScan(scope string) (*SecretsReport, error) {
 	}
 	sort.Strings(files)
 	for _, f := range files {
-		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+		p := filepath.Join(root, filepath.FromSlash(f))
+		if binary(readHead(p, 8000)) { // a large binary file is not read whole only to be skipped
+			continue
+		}
+		b, err := readRegular(p, 0)
 		if err != nil || binary(b) {
 			continue
 		}

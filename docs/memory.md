@@ -98,7 +98,9 @@ agentready memory search stripe webhook --tag integration:stripe --conf verified
 - `context` evaluates the loading map at the top of `memory/INDEX.md` in order. A task contributes its `components`
   and its own and its feature's `tags`; a feature contributes those of all its tasks. `{component}` and `{name}` in a
   path are filled in (`integration:stripe` → `integrations/stripe.md`), each place is listed once, and a place the map
-  names that does not exist yet is shown as not written yet.
+  names that does not exist yet is shown as not written yet. Only files under `memory/` are read: a place outside it
+  (an absolute path, or one that climbs out with `..`) is never read and is shown as not written yet, so an edited map
+  cannot print a file the guard keeps from agents.
 - After the map come related entries from other files whose tags meet the task's components or tags
   (`component:auth`, `integration:stripe`), most tags in common first.
 - Expired entries are dropped from the text and named. The list stops at `memory.context_budget_lines` (400 by

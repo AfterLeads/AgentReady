@@ -149,3 +149,32 @@ func TestAR_AC_09151_HistoryAnalysisReportsHotspotsActivityAndConventions(t *tes
 	golden(t, "history.golden.json", append(b, '\n'))
 	golden(t, "history.golden.txt", []byte(FormatHistory(h)))
 }
+
+// TestHistoryWindowComparesTimesAndNamesFilesAsTheyAre: a commit date written with a far offset is in or out of the
+// window by its instant, not by its text, and a file name outside ASCII is listed as it is, not as octal escapes.
+func TestHistoryWindowComparesTimesAndNamesFilesAsTheyAre(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	since := now.AddDate(0, 0, -90)
+	gitAt(t, dir, since.AddDate(0, 0, -10), "init", "-q", "-b", "main")
+	commit := func(at time.Time, msg string, files map[string]string) {
+		t.Helper()
+		write(t, dir, files)
+		gitAt(t, dir, at, "add", "-A")
+		gitAt(t, dir, at, "commit", "-q", "-m", msg)
+	}
+	// An hour before the window, written at +14:00 (its text sorts after the window's start).
+	commit(since.Add(-time.Hour).In(time.FixedZone("east", 14*3600)), "chore: before", map[string]string{"old.txt": "x"})
+	// An hour into the window, written at -12:00 (its text sorts before the window's start).
+	commit(since.Add(time.Hour).In(time.FixedZone("west", -12*3600)), "feat: inside", map[string]string{"données.txt": "x"})
+	h, err := AnalyseHistory(dir, now, 90)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Commits != 1 || len(h.Hotspots) != 1 || h.Hotspots[0].Path != "données.txt" {
+		t.Fatalf("commits in the window %d, hotspots %v", h.Commits, h.Hotspots)
+	}
+}

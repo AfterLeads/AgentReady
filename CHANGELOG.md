@@ -183,6 +183,80 @@ projects, everyday commands, messages in Arabic, signed merge evidence and GitHu
   it.
 
 ### Fixed
+- `agentready init` adopted `config.yaml` as the approved policy itself, though the documentation says the first
+  changing command after it does. So confirming the proposed gates or choosing `profile: lazy` right after `init`
+  needed a `policy` request. `init` now leaves the policy alone, also when it runs again to continue a setup.
+- `agentready lazy run` passed a step's instructions to the agent tool as the last word of its command line. On
+  Windows an agent tool installed with npm is a `.cmd` file that `cmd.exe` runs, and `cmd.exe` cuts a word at its
+  first line break and reads characters such as `&` and `|` in it, so the tool got only the first line and text
+  from the plan could reach the shell. The instructions now go on the tool's standard input for every tool
+  (`codex exec -` reads them there), the command line holds only fixed words, and `--dry-run` shows the two apart.
+- A full review of every command, document and message (December 2026) fixed the following.
+  - **The guard.** `agentready run -- <command>` now has its command judged; before, anything passed through it.
+    The guard follows `cd`, `~` and variables in shell paths; decodes bash `$'…'` escapes; reads `>(…)`
+    substitutions (no more endless analysis) and here-strings (`<<<`); sees through piped scripts, shell options,
+    functions, PowerShell assignments (`$a = Remove-Item x`), `<# … #>` comments, computed programs (`& $x …`) and
+    cmd forms that hid the command; reads Windows names without trailing dots, spaces and stream suffixes; reads a
+    prefix of a git long option as the option; judges a merge or push on the branch the line switched to; checks
+    where a copy into a folder lands and the files a grep reads; judges `git -c core.pager=…` as the program it
+    runs, and finds the program of `Start-Process` after a flag with a value such as `-WorkingDirectory`. It now denies: git settings that run programs or skip the hooks (also from `--config-env`), git changes
+    to the vault's repository and path checkouts, every human-channel command, shell reads, searches and archives
+    of the key directory, credential folders (`~/.ssh`, `~/.aws`) and secret file patterns (`**/.env*`), a file
+    call that names no file, and `export -n`, `printf -v` and the like on `AGENTREADY_*` variables or the agent
+    marker. It asks before an agent changes its tool's own settings and about a cmd program named by `!X!`.
+    Installing from a URL or git remote, or with npm's short forms (`npm inst`), counts as a new dependency.
+  - **Agent tools.** Argument lists stay whole and shell calls are judged in their own folder; OpenCode plugins
+    take no approval from a subagent's prompt; `mcp serve` runs its tools on the vault and session it was given;
+    `mcp list` reads Codex's MCP tables whole, so a changed server loses its pin, and matches a tool call to every
+    server whose name it can carry; the Codex tester names the project's `tests.globs`; the Claude Code sandbox
+    guidance denies reads of the real key folder; turning off an adapter's guard part needs the human channel.
+  - **Approvals, requests and the policy.** A gate's `env`, `isolated` and coverage report, `git.merge.mode` and
+    `gate_profiles.release` are part of the approved policy, so changing them needs a policy request. `phase close`
+    checks the policy before it merges into a protected branch. Approval cards and every human-channel question
+    show control characters in agent-written text as escapes, so they cannot redraw the card. A sealed approval
+    copied under another approval's identifier, a plan revision record changed or deleted outside AgentReady
+    (AR-E0863, reported as drift) and a tag named like a feature branch or its target no longer count. A reviewer
+    cannot withdraw or soften the finding a human's denial creates. `pr sync` records a merge only when its merge
+    commit is on the remote's target. `request delete-branch` refuses a protected branch in other capitals,
+    `request delete-file` refuses `.GIT` and `.git.` and takes paths literally (`web/[i].tsx`), `request scope`
+    refuses patterns that cover the whole project in any spelling and the vault or `.git` in any case, and approved
+    scope and dependency records no longer expire. A phase tag name that starts with a dash and a branch name like
+    `@{-1}` are refused.
+  - **Verification and evidence.** A gate fails on coverage values that are not a percentage, a go package that
+    failed without a failing test, a TAP bail-out or short plan; keeps its exit code in the summary; runs once when
+    named twice. `evidence import` refuses a report in which no test ran; `evidence verify` refuses a revision that
+    git would read as an option. Secrets are redacted in `agentready run`'s stored record and in gate and imported
+    reports kept in the vault. An added line starting with `++ ` no longer hides later lines from the secrets scan,
+    the skipped-test check or the planted-fault check. The skipped-test check sees table-driven, Mocha, Rust and
+    NUnit skips; a repeated D6 or D7 failure counts as a repeat. `builtin:secrets` reads text files over 8 MB; the
+    checks pass over links to named pipes and devices; the baseline report finds compiled programs over 1 MB; the
+    workflows check sees `toJSON(github.event)` and indexed event fields; `deps review` checks every version a
+    lockfile pins, and a lockfile rides along with its manifest only when the manifest's dependencies change. On
+    Windows a gate's command line reaches `cmd.exe` as written. Runs past AR-RUN-9999 sort by number. `agentready
+    run` exits 1, not 124, when a signal ends the command. `production cell` refuses a test name with a line break.
+    `check accept` counts the reason's length in characters.
+  - **Lazy mode.** `lazy next` names only commands that exist, goes on when no mandate holds, and merges a feature
+    the person approved. The production answers are the person's step. Agent tool settings, MCP server files and
+    names in another case are T3, the tier reads every changed path as written, and the mandate never approves
+    deleting a secrets file. A new seal asks for a new run of the hidden tests; a visible sealed test sealed on
+    Windows is not seen as changed. Tripwires and the unseen-merge count hold the sealed mandate, the question hunt
+    must follow the last settled area, and an agent can no longer reset its denial tripwire or its rescue count.
+  - **The vault and setup.** `doctor --fix`, `resume` and `state rebuild` never rebuild the snapshot from a
+    worklog whose hash chain is broken (`state rebuild` refuses with AR-E1001). Only one writer takes over a dead
+    holder's lock, and `resume` removes a stale merge lock only while it names the dead holder. Checkpoint restore
+    and a restored vault keep line endings under `core.autocrlf`. An import right after `init` adopts the rules it
+    writes. `context` never reads a file outside `.agentready/memory/`. `detect` works in a folder whose name holds
+    `[`, `*` or `?`, and `detect --history` compares times across time zones. `config explain` warns (AR-W0201)
+    when config.yaml does not validate. `init` asks you to add checks when it proposed none.
+  - **Planning and memory.** `memory add`, `promote`, `supersede` and `seed` never reuse an AR-MEM identifier
+    already in the memory files. New items keep `<`, `>` and `&` as typed. `lint` warns (ITM-FILE) about item files
+    it would otherwise ignore. Progress views count approved tasks as approved.
+  - **The command line.** `agentready help` lists every command (Lazy mode, interview, production, ci, remote and
+    tests were missing). A group run alone (`agentready log`) names the missing subcommand; `help <unknown>` and a
+    flag before any command are usage errors. `explain` covers the warning codes, the internal error and the rules
+    of memory lint, kit lint and secrets scan. `-v` adds a refusal's values and the build facts. A human-channel
+    refusal names the command with its flags. `kit lint --embedded` runs outside a project. Help and docs text that
+    named missing commands, flags or the wrong number of roles is corrected.
 - On Windows the same folder can reach AgentReady under two names: short 8.3 names (`C:\Users\RUNNER~1`) in the
   working directory or `%TEMP%`, long ones from git. Paths were compared as written, so a project under a short-named
   folder failed eight checks on the Windows release runner: `request delete-file` called its own files outside the

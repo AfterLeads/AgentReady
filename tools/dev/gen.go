@@ -123,7 +123,7 @@ func genCommands() string {
 func genMessages() string {
 	var b strings.Builder
 	b.WriteString("# Message reference\n\nEvery refusal names what happened, why, and what to do. The code is stable; " +
-		"search for it here.\n\n| Code | Exit | What | Why | Do |\n|---|---|---|---|---|\n")
+		"search for it here. Warnings (AR-W) are printed as \"warning AR-W…\" and never change the exit code.\n\n| Code | Exit | What | Why | Do |\n|---|---|---|---|---|\n")
 	cat := core.Catalog()
 	for _, code := range core.CatalogCodes() {
 		m := cat[code]

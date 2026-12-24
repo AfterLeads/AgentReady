@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"unicode/utf16"
@@ -21,6 +22,16 @@ import (
 // job object before it runs any code or starts any child.
 func setProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP | windows.CREATE_SUSPENDED}
+}
+
+// cmdLine hands cmd.exe the command line of "cmd /C <line>" as written. Go would quote <line> for a program that
+// reads its arguments as the C runtime does, escaping each quote with a backslash, which cmd.exe does not read: a
+// gate such as go test -run "TestA|TestB" ./... would reach it broken. With /S cmd.exe runs the text between the
+// outer quotes unchanged.
+func cmdLine(cmd *exec.Cmd, argv []string) {
+	if len(argv) == 3 && strings.EqualFold(argv[0], "cmd") && strings.EqualFold(argv[1], "/C") {
+		cmd.SysProcAttr.CmdLine = syscall.EscapeArg(cmd.Path) + ` /S /C "` + argv[2] + `"`
+	}
 }
 
 // scriptShell returns the shell that runs p when p names a "#!" script by its path. Windows starts only programs

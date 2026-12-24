@@ -82,7 +82,7 @@ func TestAR_AC_00102_CanarySecretsNeverReachLogsEventsViewsOrErrors(t *testing.T
 	// A gate that prints a token: the run is stored, with the value redacted in its log.
 	t.Setenv("CANARY_TOKEN", canaryGitHub)
 	setTop(t, p.dir, "gates", `gates:
-    - {id: unit, run: 'echo "token: $CANARY_TOKEN"', tags: [unit]}`)
+    - {id: unit, run: 'echo "token: $CANARY_TOKEN"; echo "<out>$CANARY_TOKEN</out>" > "$AGENTREADY_REPORT_DIR/report.xml"', tags: [unit]}`)
 	setTop(t, p.dir, "gate_profiles", "gate_profiles:\n    task: [unit]")
 	testkit.AcceptPolicy(t, p.dir, p.clock)
 	out["verify"] = p.r.Must(t, "verify", "--json")
@@ -92,6 +92,16 @@ func TestAR_AC_00102_CanarySecretsNeverReachLogsEventsViewsOrErrors(t *testing.T
 	}
 	if b, _ := os.ReadFile(logs[0]); !strings.Contains(string(b), "token: [redacted SEC-GITHUB-TOKEN]") {
 		t.Fatalf("gate log: %s", b)
+	}
+
+	// A recorded command with a token in its arguments and its output: the output passes through to the terminal
+	// (not checked here), the record and the log in the vault keep the value redacted.
+	p.r.Must(t, "run", "--", "sh", "-c", "echo token "+canaryGitHub)
+	// An imported report keeps the test output; its copy in the vault is redacted.
+	testkit.WriteFile(t, p.dir, "ci.xml", `<testsuite><testcase name="TestX"><system-out>token `+canaryGitHub+`</system-out></testcase></testsuite>`)
+	out["import"] = p.r.Must(t, "evidence", "import", "ci.xml", "--json")
+	if err := os.Remove(filepath.Join(p.dir, "ci.xml")); err != nil {
+		t.Fatal(err)
 	}
 
 	// Refusals that quote what was passed.

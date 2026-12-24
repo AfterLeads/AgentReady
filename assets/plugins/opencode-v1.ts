@@ -5,7 +5,7 @@
 //     OpenCode 1.x plugins cannot ask you, so a call the guard would ask you about is blocked with the reason;
 //   - each model request carries the AgentReady orientation, and a compaction keeps it;
 //   - "approve AR-APR-n" or "deny AR-APR-n" typed as a whole message records your decision, where approval.channels
-//     lists prompt-hook;
+//     lists prompt-hook (a subagent's prompt, which an agent writes, never does);
 //   - when the agent ends its turn, the stop gates (gate_profiles.stop) run and their failures go back to the agent,
 //     at most limits.stop_rounds times in a row.
 // Set AGENTREADY_BIN to use another engine binary.
@@ -127,7 +127,10 @@ export const AgentReady = async ({ client, directory }: { client: any; directory
     "chat.message": async (input: any, output: any) => {
       const text = textOf(output?.parts);
       if (ours.delete(text)) return;
-      await ask("user-prompt", { cwd: directory, session_id: await rootOf(input?.sessionID), prompt: text }, TIMEOUT_MS, true);
+      // A child session's message is the prompt an agent gave its subagent, never yours: it records no decision.
+      const session = await rootOf(input?.sessionID);
+      if (session !== input?.sessionID) return;
+      await ask("user-prompt", { cwd: directory, session_id: session, prompt: text }, TIMEOUT_MS, true);
     },
     event: async ({ event }: { event: any }) => {
       if (event?.type === "vcs.branch.updated") orientations.clear();

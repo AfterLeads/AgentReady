@@ -82,14 +82,14 @@ func init() {
 			Run:      runEvidenceList},
 		&Command{Path: "evidence import", Args: "<file>", Summary: "Store a test report produced elsewhere as a run",
 			Help: "Reads a JUnit XML, go test -json or TAP report made by another system (CI, a staging environment) and stores it " +
-				"as a run with the criteria its passing tests name. Imported runs are labelled with their environment, test level and " +
+				"as a run with the criteria its passing tests name. A report in which no test passed or failed is refused. Imported runs are labelled with their environment, test level and " +
 				"the commit they tested, and count toward the levels and environments a phase requires; task done and feature " +
 				"verify still run the gates themselves.",
 			Examples: []string{"agentready evidence import ci/junit.xml --environment ci",
-				"agentready evidence import e2e.xml --environment windows --level e2e --head 3f2a91c", "agentready evidence import results.json --parser go-test-json --gate unit --task AR-TASK-0001"},
+				"agentready evidence import e2e.xml --environment windows --level e2e --head 3f2a91c", "agentready evidence import results.json --parser gotest --gate unit --task AR-TASK-0001"},
 			Who: WhoBoth, Mutates: true,
 			Flags: func(fs *flag.FlagSet, c *Ctx) {
-				c.StrFlag(fs, "parser", "junit", "junit, go-test-json or tap")
+				c.StrFlag(fs, "parser", "junit", "junit, gotest (go test -json) or tap")
 				c.StrFlag(fs, "gate", "imported", "the gate the report belongs to")
 				c.StrFlag(fs, "environment", "", "where it ran, for example ci or staging")
 				c.StrFlag(fs, "task", "", "task the run is evidence for")

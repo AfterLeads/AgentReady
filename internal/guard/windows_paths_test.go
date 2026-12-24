@@ -43,6 +43,11 @@ func TestWindowsPaths(t *testing.T) {
 		{"git hooks in other case", guard.KindWrite, `.GIT\Hooks\pre-commit`, guard.Deny},
 		{"engine file in other case", guard.KindWrite, `.AgentReady\Config.YAML`, guard.Deny},
 		{"protected path in other case", guard.KindWrite, `DB\Migrations\001.sql`, guard.Deny},
+		{"engine file with a trailing dot", guard.KindWrite, `.agentready\config.yaml.`, guard.Deny},
+		{"engine file with trailing spaces and dots", guard.KindWrite, `.agentready\config.yaml . .`, guard.Deny},
+		{"engine file by its data stream", guard.KindWrite, `.agentready\config.yaml::$DATA`, guard.Deny},
+		{"git hooks folder with a trailing dot", guard.KindWrite, `.git.\hooks\pre-commit`, guard.Deny},
+		{"secret file by its data stream", guard.KindRead, `.env::$DATA`, guard.Deny},
 	} {
 		expect(t, c.what, g.Decide(ctx(), call(c.kind, c.path)), c.want)
 	}

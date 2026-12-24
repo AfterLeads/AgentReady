@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/afterleads/agentready/internal/testkit"
 )
 
 // contextProject is a project whose task touches the auth component and the Stripe integration, with memory for both,
@@ -113,5 +115,26 @@ func TestMemorySearchCommand(t *testing.T) {
 	}
 	if !strings.Contains(p.r.Must(t, "memory", "search", "nonexistentword").Stdout, "No entry matches") {
 		t.Fatal("no hits says so")
+	}
+}
+
+// TestOrientNamesCommandsThatExist: every 'agentready …' command the overview of a fresh project names is a command,
+// not a group: the overview once named 'plan new', which does not exist.
+func TestOrientNamesCommandsThatExist(t *testing.T) {
+	testkit.Isolate(t)
+	r := &testkit.Runner{Dir: t.TempDir()}
+	r.Must(t, "init")
+	out := r.Must(t, "context", "--orient").Stdout
+	n := 0
+	for _, m := range regexp.MustCompile(`agentready((?: [a-z][a-z-]*)+)`).FindAllStringSubmatch(out, -1) {
+		n++
+		res := r.Run(append(strings.Fields(m[1]), "-h")...)
+		first, _, _ := strings.Cut(res.Stdout, "\n")
+		if res.Code != 0 || strings.Contains(first, "<command>") {
+			t.Errorf("the overview names %q, which is no command: %s", "agentready"+m[1], first)
+		}
+	}
+	if n < 3 {
+		t.Fatalf("only %d commands found in the overview:\n%s", n, out)
 	}
 }

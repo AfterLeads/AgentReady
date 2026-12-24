@@ -37,11 +37,10 @@ instead. A gate passes when its check finds nothing; otherwise it fails and its 
 | | `trailing-space` | Spaces or tabs at the end of a line (the first such line is reported). Markdown is left alone, where two spaces are a line break |
 | | `final-newline` | A last line with no newline |
 | | `mixed-indent` | Some lines indented with tabs and others with spaces. Go, Markdown and makefiles are left alone, where tabs have a meaning of their own |
-
 | `builtin:workflows` | `permissions` | A job of a GitHub Actions workflow with no `permissions`, in the job or the workflow, so it gets the repository's default token rights |
 | | `write-all` | `permissions: write-all` on a workflow or a job |
 | | `unpinned-action` | An action or reusable workflow not pinned to a full commit hash (with `checks.workflows.pin_actions`); local actions and digest-pinned Docker images are fine |
-| | `script-injection` | A `run` script, or an `actions/github-script` script, that expands a value an outsider chooses, such as `${{ github.event.issue.title }}` or `${{ github.head_ref }}`. Numbers, ids and hashes are safe; pass the rest through `env:` |
+| | `script-injection` | A `run` script, or an `actions/github-script` script, that expands a value an outsider chooses, such as `${{ github.event.issue.title }}`, `${{ github.event['comment']['body'] }}`, the whole `${{ toJSON(github.event) }}` or `${{ github.head_ref }}`. Numbers, ids and hashes are safe; pass the rest through `env:` |
 | | `untrusted-checkout` | A `pull_request_target` or `workflow_run` workflow that checks out or fetches the pull request's code, which then runs with the workflow's secrets |
 | | `persist-credentials` | `actions/checkout` without `persist-credentials: false`, which leaves the token in `.git/config` for every later step |
 | | `unreadable` | A workflow file that is not valid YAML |
@@ -123,7 +122,7 @@ they wait to be fixed:
 ```yaml
 checks:
     exceptions:
-        - {check: "builtin:files", rule: size, paths: ["assets/video/**"], until: "2027-03-31", reason: "moving to LFS"}
+        - {check: "builtin:files", rule: large, paths: ["assets/video/**"], until: "2027-03-31", reason: "moving to LFS"}
 ```
 
 A gate's summary counts what the baseline and the exceptions covered, so nothing is hidden. Adding an exception is a

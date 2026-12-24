@@ -122,6 +122,9 @@ func TestTesterWritesTestFilesOnly(t *testing.T) {
 		!strings.Contains(oc, "agentready tests seal *") || strings.Contains(oc, "agentready review *") {
 		t.Fatalf("the OpenCode tester:\n%s", oc)
 	}
+	if cx := render(t, r, adapter.ToolCodex, adapter.RoleOptions{TestGlobs: []string{"spec/**/*_spec.rb"}}); !strings.Contains(cx, "`spec/**/*_spec.rb`") {
+		t.Fatalf("the Codex tester names the project's test files (tests.globs):\n%s", cx)
+	}
 	cc := render(t, r, adapter.ToolClaude, adapter.RoleOptions{})
 	if !strings.Contains(cc, "tools: Read, Grep, Glob, Bash, Write, Edit") || !strings.Contains(cc, "You may create and edit test files only") {
 		t.Fatalf("the Claude Code tester:\n%s", cc)

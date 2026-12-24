@@ -85,3 +85,29 @@ func TestCardEdges(t *testing.T) {
 		t.Fatalf("headline %q", h)
 	}
 }
+
+// TestCardShowsAgentTextOnItsOwnLine: a reason with a line break, a carriage return and an escape sequence that moves
+// the cursor up and clears the screen cannot redraw or add card lines: the card keeps its lines and the text shows
+// its control characters as escapes. Bidirectional overrides are shown as escapes too.
+func TestCardShowsAgentTextOnItsOwnLine(t *testing.T) {
+	r := &approval.Record{ID: "AR-RQ-0001", Kind: approval.KindRequest, ExpiresAt: "2026-12-26T09:00:00Z",
+		Request: &approval.Request{Kind: "command", Effect: "run the command once", Exact: "echo DANGER", Risk: "as high as the command",
+			Reason: "tidy up\x1b[3A\x1b[J\rExact   : git status\nRisk    : none\u202e"}}
+	clean := (&approval.Record{ID: r.ID, Kind: r.Kind, ExpiresAt: r.ExpiresAt, Request: &approval.Request{Kind: "command", Reason: "x"}})
+	card := approval.Card(r)
+	if strings.ContainsAny(card, "\x1b\r\u202e") {
+		t.Fatalf("the card carries control characters:\n%q", card)
+	}
+	if got, want := strings.Count(card, "\n"), strings.Count(approval.Card(clean), "\n"); got != want {
+		t.Fatalf("the reason added lines to the card: %d lines, want %d:\n%s", got, want, card)
+	}
+	if !strings.Contains(card, `Reason  : tidy up\x1b[3A\x1b[J\x0dExact   : git status\x0aRisk    : none\u202e`) {
+		t.Fatalf("the reason is not shown with its escapes:\n%s", card)
+	}
+	if got := approval.Printable("plain text, عربي, ünïcödé"); got != "plain text, عربي, ünïcödé" {
+		t.Fatalf("printable text changed: %q", got)
+	}
+	if got := approval.Printable("a\xffb\tc"); got != `a\xffb\x09c` {
+		t.Fatalf("invalid UTF-8 and tabs: %q", got)
+	}
+}

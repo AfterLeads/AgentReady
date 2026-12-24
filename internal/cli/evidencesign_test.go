@@ -128,3 +128,19 @@ func TestAR_AC_01371_EvidenceVerifyFindsMissingAlteredAndUnsignedNotesWithoutAVa
 		t.Fatalf("an unreadable public key is refused: %s", res.Stdout)
 	}
 }
+
+// TestEvidenceVerifyRefusesARevisionThatIsAnOption: a revision starting with '-' would reach git log as an option
+// (--output=<file> writes a file), so it is refused and nothing is written.
+func TestEvidenceVerifyRefusesARevisionThatIsAnOption(t *testing.T) {
+	dir := t.TempDir()
+	testkit.Git(t, dir, "init", "-q")
+	testkit.Git(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init")
+	out := filepath.Join(dir, "written")
+	res := (&testkit.Runner{Dir: dir}).Run("evidence", "verify", "--json", "--", "--output="+out)
+	if c := errCode(t, res); c != "AR-E0005" || res.Code == 0 {
+		t.Fatalf("an option as the revision is refused: %d %s\n%s", res.Code, c, res.Stdout)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Fatal("git log wrote the file the option named")
+	}
+}

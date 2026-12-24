@@ -4,8 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/afterleads/agentready/internal/brand"
+	"github.com/afterleads/agentready/internal/core"
 )
 
 // runCLI runs the command line in-process and returns exit code, stdout and stderr.
@@ -138,5 +144,111 @@ func TestPanicBecomesInternalError(t *testing.T) {
 	code, _, errOut := runCLI(t, nil, "zz", "panic")
 	if code != 10 || !strings.Contains(errOut, "boom") {
 		t.Fatalf("%d %s", code, errOut)
+	}
+}
+
+// A command group run without its subcommand lists its commands and says the subcommand is missing, rather than
+// calling the group an unknown command.
+func TestAGroupWithoutSubcommandNamesTheMissingCommand(t *testing.T) {
+	code, out, errOut := runCLI(t, nil, "log")
+	if code != 2 || !strings.Contains(out, "log verify") || !strings.Contains(errOut, "AR-E0002") ||
+		!strings.Contains(errOut, "missing argument <command>") || strings.Contains(errOut, "unknown command") {
+		t.Fatalf("%d\n%s\n%s", code, out, errOut)
+	}
+	code, out, _ = runCLI(t, nil, "--json", "review", "finding")
+	var env Envelope
+	if err := json.Unmarshal([]byte(out), &env); err != nil || code != 2 || env.Error == nil || env.Error.Code != "AR-E0002" {
+		t.Fatalf("json: %d %s", code, out)
+	}
+	// a word that is no subcommand of the group stays an unknown command
+	if code, _, errOut := runCLI(t, nil, "log", "bogus"); code != 2 || !strings.Contains(errOut, "unknown command log bogus") {
+		t.Fatalf("log bogus: %d %s", code, errOut)
+	}
+}
+
+// A flag before any command names that flag instead of an empty command.
+func TestAFlagWithoutACommandIsNamed(t *testing.T) {
+	code, _, errOut := runCLI(t, nil, "--version")
+	if code != 2 || !strings.Contains(errOut, "unknown command --version") {
+		t.Fatalf("%d %s", code, errOut)
+	}
+}
+
+// help with a name that is no command or group is a usage error, not the overview.
+func TestHelpRefusesAnUnknownCommand(t *testing.T) {
+	for _, args := range [][]string{{"help", "nosuch"}, {"help", "task", "bogus"}} {
+		code, out, errOut := runCLI(t, nil, args...)
+		if code != 2 || !strings.Contains(errOut, "AR-E0001") || strings.Contains(out, "Usage:") {
+			t.Fatalf("%v: %d\n%s\n%s", args, code, out, errOut)
+		}
+	}
+	if code, out, _ := runCLI(t, nil, "help", "log"); code != 0 || !strings.Contains(out, "log show") {
+		t.Fatalf("help log: %d %s", code, out)
+	}
+}
+
+// Every visible command appears in the overview of 'help'.
+func TestHelpOverviewListsEveryCommand(t *testing.T) {
+	_, out, _ := runCLI(t, nil, "help")
+	for _, c := range Commands() {
+		if !c.Hidden && !strings.Contains(out, "\n  "+c.Path+" ") {
+			t.Errorf("%s is missing from the overview", c.Path)
+		}
+	}
+}
+
+// explain covers every code a person can see: the warnings printed as "warning AR-W…" and the internal error.
+func TestExplainKnowsWarningsAndTheInternalError(t *testing.T) {
+	for _, code := range []string{"AR-W0610", "w0830", "AR-W0950", "AR-W0951", "AR-W0967", "AR-E9999", "9998"} {
+		if c, out, errOut := runCLI(t, nil, "explain", code); c != 0 || !strings.Contains(out, "what: ") {
+			t.Errorf("%s: %d %s %s", code, c, out, errOut)
+		}
+	}
+	if _, out, _ := runCLI(t, nil, "explain", "AR-W0610"); !strings.HasPrefix(out, "AR-W0610 · ok (exit 0)") {
+		t.Errorf("a warning gives exit 0: %s", out)
+	}
+	if _, out, _ := runCLI(t, map[string]string{LangEnv: "ar"}, "explain", "AR-W0830"); !strings.Contains(out, "ما حدث:") {
+		t.Errorf("arabic: %s", out)
+	}
+}
+
+// Every warning code the command line emits has a catalog entry.
+func TestEveryWarningCodeIsInTheCatalog(t *testing.T) {
+	cat := core.Catalog()
+	files, _ := filepath.Glob("*.go")
+	more, _ := filepath.Glob("../engine/*.go")
+	re := regexp.MustCompile(`"(AR-W[0-9]{4})"`)
+	for _, f := range append(files, more...) {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+			if _, ok := cat[m[1]]; !ok {
+				t.Errorf("%s: %s has no catalog entry, so 'agentready explain' cannot show it", f, m[1])
+			}
+		}
+	}
+}
+
+// explain names the command behind the rules of memory lint, kit lint and secrets scan too.
+func TestExplainKnowsMemoryKitAndSecretRules(t *testing.T) {
+	for code, cmd := range map[string]string{"MEM-ID": "agentready memory lint", "kit-name": "agentready kit lint", "SEC-AWS-KEY": "agentready secrets scan", "PLC-08": "agentready plan check"} {
+		c, out, errOut := runCLI(t, nil, "explain", code)
+		if c != 0 || !strings.Contains(out, "reported by '"+cmd+"'") || strings.Contains(out, "do:   run '"+cmd+"' again to see the line with its file and line number; \n") {
+			t.Errorf("%s: %d\n%s%s", code, c, out, errOut)
+		}
+	}
+}
+
+// -v, which the internal error asks for, adds the message's values and the build facts to a refusal.
+func TestVerboseAddsDetailsAndBuildFacts(t *testing.T) {
+	_, _, plain := runCLI(t, nil, "explain", "nope")
+	_, _, verbose := runCLI(t, nil, "-v", "explain", "nope")
+	if strings.Contains(plain, "platform") || !strings.Contains(verbose, "value: nope") || !strings.Contains(verbose, "agentready "+brand.Version) {
+		t.Fatalf("plain:\n%s\nverbose:\n%s", plain, verbose)
 	}
 }

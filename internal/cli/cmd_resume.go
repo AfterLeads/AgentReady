@@ -14,7 +14,8 @@ func init() {
 				"reports every task in progress: its class (clean, dirty, diverged, orphaned, corrupt), the step to continue with, " +
 				"the uncommitted files compared with the last checkpoint, the commits since it, what passed and what failed last, " +
 				"the last commands and one recommended command. It first takes a checkpoint and repairs only what is mechanical " +
-				"and safe (a stale lock, an interrupted worklog line, the snapshot, an interrupted merge). It never discards work. " +
+				"and safe (a stale lock, an interrupted worklog line, the snapshot while the worklog chain is intact, an interrupted " +
+				"merge). It never discards work. " +
 				"An integrity violation (a commit on a protected branch that was not accounted for, a linked commit that left its " +
 				"branch) opens an escalation that stops all work until a human restores the repository or accepts the state. " +
 				"--check stops after the check, repairs nothing, works while work is stopped and exits 1 unless everything is " +

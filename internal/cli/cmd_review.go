@@ -86,7 +86,8 @@ func init() {
 			Run: runFindingAdd},
 		&Command{Path: "review finding update", Args: "<finding>", Summary: "Confirm, reopen or withdraw a finding",
 			Help: "The reviewer of a round confirms a resolution the implementer recorded, reopens it when the fix is not right, " +
-				"or withdraws a finding that was wrong. --severity changes the severity.",
+				"or withdraws a finding that was wrong. --severity changes the severity. A finding of the human lens, a human's denial, " +
+				"is never withdrawn or lowered: only a fix the reviewer confirms closes it.",
 			Examples: []string{"agentready review finding update AR-FND-0001 --status confirmed --note \"the boundary test is there and passes\"",
 				"agentready review finding update AR-FND-0002 --status reopened --note \"the test still uses 3599 s\" --json"},
 			Who: WhoReviewer, Mutates: true,

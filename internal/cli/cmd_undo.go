@@ -12,8 +12,9 @@ func init() {
 	Register(
 		&Command{Path: "undo", Args: "[entry]", Summary: "Reverse the engine's last change that can be undone",
 			Help: "Changes that record their inverse can be undone while nothing has changed since: a 'feature update' (the " +
-				"branch goes back to where it was; the review and approval it made stale stay stale) and an import into " +
-				"config.yaml (the earlier file comes back; a person confirms). Without an entry the newest change that is not " +
+				"branch goes back to where it was; the review and approval it made stale stay stale), an import into " +
+				"config.yaml or a save of the settings page (the earlier file comes back; a person confirms) and a checkpoint " +
+				"restore (the files it replaced come back). Without an entry the newest change that is not " +
 				"undone yet is reversed, so running undo again steps further back. Each undo is an entry of its own: undoing it " +
 				"does the change again. --list shows the recent changes and whether each can be undone now. A branch that moved " +
 				"afterwards is never moved back, so later work is never thrown away.",

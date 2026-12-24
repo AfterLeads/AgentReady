@@ -526,3 +526,29 @@ func TestAR_AC_07151_AnImplementerCannotReviewAndNoReviewerCommandApproves(t *te
 		t.Fatal("a reviewer session approved something")
 	}
 }
+
+// A tag named like the feature branch must not stand in for the branch: git resolves a bare name to the tag first,
+// so a tag at the reviewed commit would make an unreviewed head look reviewed and verified.
+func TestFeatureStatusReadsTheBranchNotATagOfTheSameName(t *testing.T) {
+	p := newReviewProject(t, "")
+	p.passReview(t)
+	reviewed := p.git(t, "rev-parse", "refs/heads/"+p.branch)
+	testkit.WriteFile(t, p.dir, "internal/auth/extra.go", "package auth\n\n// Extra was never reviewed.\nfunc Extra() {}\n")
+	commit(t, p.dir, "feat(auth): unreviewed change", p.task)
+	p.git(t, "tag", p.branch, reviewed)
+	for _, id := range []string{"F2", "F3"} {
+		if pr := prereq(t, p.impl, p.feat, id); pr["pass"] == true {
+			t.Fatalf("%s passes for the unreviewed head because the tag %s stands at the reviewed commit: %v", id, p.branch, pr["detail"])
+		}
+	}
+	if res := p.impl.Run("approval", "request", "--feature", p.feat, "--json"); res.Code == 0 {
+		t.Fatalf("an approval was requested for an unreviewed head:\n%s", res.Stdout)
+	}
+	// The same holds for the target: a tag "main" at the feature head would leave the next round nothing to review.
+	p.impl.Must(t, "feature", "verify", p.feat)
+	p.git(t, "tag", "main", "refs/heads/"+p.branch)
+	d := data(t, p.impl.Must(t, "review", "request", p.feat, "--json"))
+	if files := strs(d["files"]); !contains(files, "internal/auth/extra.go") {
+		t.Fatalf("the review range was taken from the tag main: files %v", files)
+	}
+}

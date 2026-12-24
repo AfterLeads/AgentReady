@@ -3,6 +3,7 @@
 package vault
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -236,7 +237,6 @@ func (v *Vault) Acquire(name, command string, wait time.Duration) (*Lock, error)
 	path := v.Path("state", name)
 	me := LockInfo{PID: platform.PID(), Host: platform.Hostname(), At: core.FormatTime(v.Clock.Now()), Command: command}
 	body, _ := json.Marshal(me)
-	var taken *LockInfo
 	var holder LockInfo
 	var lock *Lock
 	// A denied access may be a file another process is deleting (Windows refuses every open of it until the last
@@ -257,7 +257,7 @@ func (v *Vault) Acquire(name, command string, wait time.Duration) (*Lock, error)
 	ok, err := platform.Retry(wait, lockRetry, func() (bool, error) {
 		err := platform.CreateExclusive(path, append(body, '\n'))
 		if err == nil {
-			lock = &Lock{path: path, TakeOver: taken}
+			lock = &Lock{path: path}
 			return true, nil
 		}
 		// On Windows another process that is releasing the lock (its deletion holds the file open) or reading the
@@ -283,12 +283,9 @@ func (v *Vault) Acquire(name, command string, wait time.Duration) (*Lock, error)
 		readable()
 		_ = json.Unmarshal(b, &holder)
 		if holder.Host == me.Host && holder.PID > 0 && holder.PID != me.PID && !platform.ProcessAlive(holder.PID) {
-			h := holder
-			taken = &h
-			_ = platform.Remove(path)
-			err := platform.CreateExclusive(path, append(body, '\n'))
-			if err == nil {
-				lock = &Lock{path: path, TakeOver: taken}
+			if v.takeOver(name, path, b, append(body, '\n'), me) {
+				h := holder
+				lock = &Lock{path: path, TakeOver: &h}
 				return true, nil
 			}
 		}
@@ -308,6 +305,33 @@ func (v *Vault) Acquire(name, command string, wait time.Duration) (*Lock, error)
 	return lock, nil
 }
 
+// takeOver replaces the lock file of a dead holder, whose content was stale, with body. Writers that find the same
+// stale lock at once would otherwise each remove it and create their own, the later removal deleting the lock the
+// earlier writer had just taken, and two of them would hold it: so a takeover runs only while its writer holds a
+// marker file (in state/cache, which the vault repository ignores), and only when the lock still holds the very stale
+// content that was judged. A marker left by a writer that died mid-takeover is removed like a stale lock.
+func (v *Vault) takeOver(name, path string, stale, body []byte, me LockInfo) bool {
+	marker := v.Path("state", "cache", name+".takeover")
+	mine, _ := json.Marshal(me)
+	if err := platform.CreateExclusive(marker, append(mine, '\n')); err != nil {
+		var m LockInfo
+		if mb, rerr := os.ReadFile(marker); errors.Is(err, os.ErrExist) && rerr == nil && json.Unmarshal(mb, &m) == nil &&
+			m.Host == me.Host && m.PID > 0 && m.PID != me.PID && !platform.ProcessAlive(m.PID) {
+			_ = platform.Remove(marker)
+		}
+		return false
+	}
+	defer func() { _ = platform.Remove(marker) }()
+	cur, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(cur, stale) {
+		return false // released, or already taken over by another writer
+	}
+	if err := platform.Remove(path); err != nil {
+		return false
+	}
+	return platform.CreateExclusive(path, body) == nil
+}
+
 // ReadLock returns the current holder of a lock file, if any.
 func (v *Vault) ReadLock(name string) (LockInfo, bool) {
 	var l LockInfo
@@ -317,6 +341,18 @@ func (v *Vault) ReadLock(name string) (LockInfo, bool) {
 	}
 	_ = json.Unmarshal(b, &l)
 	return l, true
+}
+
+// RemoveStaleLock removes a lock file left by a holder that no longer runs, but only while it still names that holder:
+// another process may have taken the lock over since it was read, and its lock stays.
+func (v *Vault) RemoveStaleLock(name string, stale LockInfo) error {
+	if now, held := v.ReadLock(name); !held || now != stale {
+		return nil
+	}
+	if err := platform.Remove(v.Path("state", name)); err != nil {
+		return core.M("AR-E0106", "{path}", v.Path("state", name), "{reason}", err.Error())
+	}
+	return nil
 }
 
 // ---- counters ----

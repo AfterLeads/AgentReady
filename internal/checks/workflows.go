@@ -21,8 +21,10 @@ func isWorkflow(p string) bool {
 var (
 	sha40      = regexp.MustCompile(`@[0-9a-f]{40}$`)
 	expression = regexp.MustCompile(`\$\{\{(.*?)\}\}`)
-	outsider   = regexp.MustCompile(`github\.event\.[A-Za-z0-9_.\-*\[\]']+|github\.head_ref`)
-	headRef    = regexp.MustCompile(`github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref|refs/pull/|github\.event\.workflow_run\.head_(sha|branch)`)
+	// outsider is a read of the event: a field (github.event.issue.title, github.event['issue']['title']) or the
+	// whole event (toJSON(github.event)), but not github.event_name or github.event_path.
+	outsider = regexp.MustCompile(`github\.event(?:[.\[][A-Za-z0-9_.\-*\[\]'"]*|\b)|github\.head_ref`)
+	headRef  = regexp.MustCompile(`github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref|refs/pull/|github\.event\.workflow_run\.head_(sha|branch)`)
 )
 
 // untrusted reports an expression that reads a value an outsider can choose: a branch name, a title, a comment body.

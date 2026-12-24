@@ -9,11 +9,15 @@ allowed when you approved the plan. Anything riskier, or anything the evidence c
 profile: lazy
 ```
 
-> **Status: built in stages on a work branch.** Today the profile, its settings, the sealed mandate, its decision on
-> merges into the phase branch and the planted fault check exist. A T2 change needs two reviewers by default, and a
-> second reviewer per round comes with the examiner role in a later stage: until then the default mandate asks you
-> about T2 merges and says why. [Planned stages](#planned-stages) lists what
-> comes next.
+Set it right after `agentready init`, before any other command that changes something, and it needs no request.
+In a project that is already set up, `lazy` is weaker than `guarded`, so switching needs a `policy` request that you
+approve at your own terminal (`agentready request policy --reason "…"`, then `agentready approve <id>`), or the
+settings page, where you confirm it with the code your terminal shows.
+
+> **Status: built in stages.** The profile and its settings, the sealed mandate and its decision on merges into the
+> phase branch, the interview, the production bar, the planted fault check, sealed tests and the driver (`lazy next`,
+> `lazy run`) exist. A T2 change gets its second reviewer from another fresh reviewer session, which `lazy next`
+> asks for. [Planned stages](#planned-stages) lists what is still to come.
 
 ## One step at a time
 
@@ -29,8 +33,10 @@ agentready lazy run --tool opencode --dry-run   # print the next command only
 ```
 
 `lazy run` repeats `lazy next` and runs each agent or reviewer step in a fresh session of the tool, started with its
-fixed headless command (`claude -p`, `opencode run`, `codex exec`) and never with the tool's own safety switched
-off; the guard checks the command first, and an agent cannot start the driver. It stops at the first step that
+fixed headless command (`claude -p`, `opencode run`, `codex exec -`) and never with the tool's own safety switched
+off; the guard checks the command first, and an agent cannot start the driver. The step's instructions go on the
+tool's standard input, never on its command line, so a tool installed with npm on Windows (a `.cmd` file) gets them
+whole. It stops at the first step that
 needs you, when the plan is done, after `--max-steps` (20), or when a step changed nothing twice in a row.
 
 ## The interview comes first
@@ -41,7 +47,7 @@ profile lazy, `agentready plan propose` refuses (`AR-E0713`) until the interview
 look and feel, budget, what it must never do) and, for every feature, its happy path, errors, limits, permissions,
 empty and first use, and examples. Each area is settled by your answer, by an assumption you were shown, or as not
 applying. There is no cap on questions: the interview ends when no area is open and the last full round of the
-question hunt found nothing new.
+question hunt, run after the last area was settled, found nothing new.
 
 ```sh
 agentready interview status
@@ -79,6 +85,10 @@ agentready production evidence PB-AUTH --note "auth suite: lockout after 5 tries
 agentready production waive PB-PERF --reason "an internal tool for three people"   # a person, at their terminal
 ```
 
+The six answers are yours: `lazy next` asks you for them before the plan is proposed, in your own terminal or to
+your agent in its plan command, because an agent session the driver starts has no one to ask. Changing an earlier
+yes to no takes items off the bar, so only you do it, at your own terminal; a yes may come from anyone.
+
 Some items apply to every project (no secrets in the code, pinned and checked libraries, tests before every merge,
 docs someone new can follow); the others follow from the answers, such as safe sign-in, access only to what each
 person may see, privacy, payments that never charge twice, and backups with a restore tried. Each item is met by
@@ -114,9 +124,11 @@ with `profile: lazy`, as `auto` is only with `sandbox`.
 ## The mandate
 
 Every change gets a risk tier. **T0** changes only tests and documentation. **T1** is ordinary product code inside
-the plan. **T2** is sensitive: security paths, dependencies, migrations, infrastructure, a large change or a feature
-marked medium risk. **T3** waits for you before it goes anywhere: deleting work that existed before the plan,
-changing CI, agent instructions, hooks, the licence or a protected path, or a feature marked high risk.
+the plan. **T2** is sensitive: security paths, dependencies, migrations, infrastructure and build scripts, a large
+change or a feature marked medium risk. **T3** waits for you before it goes anywhere: deleting work that existed
+before the plan, changing CI, an agent tool's instructions or settings (the MCP servers it starts included), hooks,
+the licence or a protected path, or a feature marked high risk. These paths match whatever the case of the name, as
+Windows and macOS read them.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -152,7 +164,8 @@ agentready mandate revoke --reason "I want to see each feature"
 ```
 
 `status` says for each plan whether its mandate holds. Revoking only takes autonomy away, so anyone may do it, an
-agent too; from then on the plan's features ask you, as with `phase-gated`. The worklog records the revocation
+agent too; from then on the plan's features ask you, as with `phase-gated`, and `lazy next` goes on, naming the
+approval each merge waits for. The worklog records the revocation
 (`mandate.revoked`) and `report audit` lists it.
 
 ## What the mandate decides
@@ -166,6 +179,7 @@ recorded itself, never from a model's opinion of the work:
 | auto | every check holds and the change is at or below `lazy.auto_tier` | `agentready merge` merges it into the phase branch |
 | checkpoint | every check holds and the change is at or below `lazy.checkpoint_tier` | it merges, and it is listed for your next look |
 | human | a check is missing, the tier is higher, tests were weakened, or no mandate holds | `agentready approval request --feature` asks you, as without Lazy mode |
+| stop | the implementer changed or removed a visible sealed test | the run stops for you: approve the merge yourself if the change is right, or have the agent put the test back |
 | not ready | another prerequisite fails | the agent fixes that first |
 
 The checks are: every acceptance criterion has a passing named test or evidence, the reviewers are as separate as
@@ -231,7 +245,7 @@ A visible sealed file must be at its path, unchanged, at the feature's head: cha
 mandate for that feature (`stop`), for a person to look at. A hidden one is kept in the vault, outside the working
 tree: sealing takes it out of the working tree when git does not track it, so the implementer never sees it. `tests run-sealed` copies the hidden files into a fresh
 checkout of the head and runs the feature profile's command gates there, and the mandate needs a passing run at
-the head. The seal record is signed with the approval key, so an edited record no longer counts. With one model
+the head since the last seal: sealing again, which may add a hidden test, asks for a new run. The seal record is signed with the approval key, so an edited record no longer counts. With one model
 family (`lazy.independence` other than `family`), sealed tests are required before the mandate approves anything,
 and `lazy next` gives a fresh tester the step: seal the feature's own tests that prove its criteria, then write one
 hidden test per criterion. When a hidden test fails at the head, the implementer's step is to fix the product
@@ -243,7 +257,8 @@ can look at it and seal it again.
 Requests (docs/requests.md) still ask you, with two exceptions the mandate approves because you can always undo
 them: deleting files that the feature's own branch created or that git never tracked (a tracked file stays in git's
 history, an untracked one goes to the vault's backups), and deleting the branch of a feature already merged (its tip
-stays as `archive/<branch>`). A file outside a sensitive, protected, CI or agent path only. Such a request's card
+stays as `archive/<branch>`). A file outside a sensitive, protected, CI or agent path only, and never a secrets file
+such as `.env`, which the backups would keep in the vault. Such a request's card
 starts with `LAZY MODE` and names the mandate. Commands, waivers, scope, dependencies, policy and every other kind
 still wait for you.
 

@@ -48,11 +48,18 @@ func (e *Engine) inFlight() (ids []string, tips map[string]string) {
 
 // changedSince lists the files a commit changes since it left the target: the three-dot diff.
 func (e *Engine) changedSince(target, head string) ([]string, error) {
-	out, err := e.Repo.Run("diff", "--name-only", "--no-renames", "refs/heads/"+target+"..."+head, "--")
+	// -z and core.quotePath=false name each file whole and as it is written, not in git's quoted octal form.
+	out, err := e.Repo.RunBytes(nil, "-c", "core.quotePath=false", "diff", "--name-only", "-z", "--no-renames", "refs/heads/"+target+"..."+head, "--")
 	if err != nil {
 		return nil, gitx.Wrap(err)
 	}
-	return nonEmptyLines(out), nil
+	var files []string
+	for _, f := range strings.Split(string(out), "\x00") {
+		if f != "" {
+			files = append(files, f)
+		}
+	}
+	return files, nil
 }
 
 // featureOverlaps lists the other features in flight that change some of the files fs changes.

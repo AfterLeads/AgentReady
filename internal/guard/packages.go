@@ -6,7 +6,18 @@ import (
 	"github.com/afterleads/agentready/internal/deps"
 )
 
-// packagesOf returns the packages a command adds to the project, with their versions removed.
+// npmInstall are the spellings npm takes for install, its abbreviations and the misspellings it accepts included.
+var npmInstall = map[string]bool{"install": true, "i": true, "in": true, "ins": true, "inst": true, "insta": true, "instal": true,
+	"isnt": true, "isnta": true, "isntal": true, "isntall": true}
+
+// remotePackage reports whether an argument names a package by where it is downloaded from (a URL, a git remote)
+// instead of by its registry name.
+func remotePackage(x string) bool {
+	return strings.Contains(x, "://") || strings.HasPrefix(x, "git+") || strings.HasPrefix(x, "git@")
+}
+
+// packagesOf returns the packages a command adds to the project, with their versions removed. A package given by a
+// URL or a git remote is returned as written: it is a new dependency like any other, from outside the registry.
 func packagesOf(s Segment) []string {
 	pos := s.Positional()
 	if len(pos) == 0 {
@@ -15,8 +26,12 @@ func packagesOf(s Segment) []string {
 	var names []string
 	add := func(xs []string) {
 		for _, x := range xs {
-			if strings.HasPrefix(x, ".") || strings.HasPrefix(x, "/") || strings.Contains(x, "://") || strings.HasPrefix(x, "file:") {
-				continue // a local path or a URL archive is not a registry package
+			if remotePackage(x) {
+				names = append(names, x)
+				continue
+			}
+			if strings.HasPrefix(x, ".") || strings.HasPrefix(x, "/") || strings.HasPrefix(x, "file:") {
+				continue // a local path is part of the project, not a new dependency
 			}
 			if n := pkgName(s.Program, x); n != "" {
 				names = append(names, n)
@@ -25,13 +40,11 @@ func packagesOf(s Segment) []string {
 	}
 	switch s.Program {
 	case "npm", "pnpm", "yarn", "bun":
-		switch pos[0] {
-		case "add":
+		switch {
+		case pos[0] == "add" || pos[0] == "a" && s.Program == "bun":
 			add(pos[1:])
-		case "install", "i", "isntall", "in":
-			if s.Program != "yarn" {
-				add(pos[1:])
-			}
+		case npmInstall[pos[0]] && s.Program != "yarn":
+			add(pos[1:])
 		}
 	case "pip", "pip3":
 		if pos[0] == "install" {

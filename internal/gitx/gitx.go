@@ -295,14 +295,20 @@ func (r Repo) Head() (string, error) {
 
 // Branch returns the checked-out branch name, or "" when HEAD is detached.
 func (r Repo) Branch() (string, error) {
-	out, err := r.Run("symbolic-ref", "--quiet", "--short", "HEAD")
+	return r.headBranch()
+}
+
+// headBranch is the branch HEAD names, without refs/heads/. The full ref is asked for and cut here, because
+// --short would answer "heads/<name>" when a tag of the same name exists.
+func (r Repo) headBranch() (string, error) {
+	out, err := r.Run("symbolic-ref", "--quiet", "HEAD")
 	if err != nil {
 		if _, isGit := err.(*Error); isGit {
 			return "", nil
 		}
 		return "", err
 	}
-	return out, nil
+	return strings.TrimPrefix(out, "refs/heads/"), nil
 }
 
 // RevParse resolves a revision to an object id; ok is false when it does not exist.
@@ -492,14 +498,14 @@ func (r Repo) TreeEmpty(commit string) (bool, error) {
 
 // RemoteHead returns the branch named by refs/remotes/<remote>/HEAD, or "".
 func (r Repo) RemoteHead(remote string) (string, error) {
-	out, err := r.Run("symbolic-ref", "--quiet", "--short", "refs/remotes/"+remote+"/HEAD")
+	out, err := r.Run("symbolic-ref", "--quiet", "refs/remotes/"+remote+"/HEAD")
 	if err != nil {
 		if _, isGit := err.(*Error); isGit {
 			return "", nil
 		}
 		return "", err
 	}
-	return strings.TrimPrefix(out, remote+"/"), nil
+	return strings.TrimPrefix(out, "refs/remotes/"+remote+"/"), nil
 }
 
 // DefaultBranch resolves the branch to protect, first match wins: the remote's HEAD; init.defaultBranch when that
@@ -546,14 +552,7 @@ func (r Repo) DefaultBranch(remote string) (branch string, ok bool, err error) {
 
 // UnbornBranch returns the branch HEAD points to when it has no commit (e.g. right after `git init`).
 func (r Repo) UnbornBranch() (string, error) {
-	out, err := r.Run("symbolic-ref", "--quiet", "--short", "HEAD")
-	if err != nil {
-		if _, isGit := err.(*Error); isGit {
-			return "", nil
-		}
-		return "", err
-	}
-	return out, nil
+	return r.headBranch()
 }
 
 // CommitTree creates a commit object from a tree with the given parents and message, honouring the user's

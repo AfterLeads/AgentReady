@@ -73,7 +73,7 @@ func unknownTool(tool string) error {
 
 // tracked reports whether a project file is tracked by git.
 func (e *Engine) tracked(rel string) bool {
-	ok, err := e.Repo.Ok("ls-files", "--error-unmatch", "--", rel)
+	ok, err := e.Repo.Ok("--literal-pathspecs", "ls-files", "--error-unmatch", "--", rel)
 	return err == nil && ok
 }
 
@@ -212,6 +212,14 @@ func adapterOptions(spec *adapter.Tool, recorded, with []string, setWith bool) [
 	}
 	sort.Strings(out)
 	return out
+}
+
+// withArg spells options as --with takes them.
+func withArg(with []string) string {
+	if len(with) == 0 {
+		return "none"
+	}
+	return strings.Join(with, ",")
 }
 
 func containsString(xs []string, v string) bool {
@@ -542,11 +550,51 @@ func (e *Engine) removeAdapter(t *Tx, tool string) (*AdapterChange, error) {
 	return ch, nil
 }
 
+// AdapterOptionsDropped lists, for each named adapter that is installed, the optional parts an install with these
+// options would turn off ("tool:part", sorted). An optional part such as Codex's hooks or OpenCode's plugin is what
+// sends the tool's calls through the guard, so turning one off takes a protection away like removing the adapter
+// does: it is a human decision. nil options keep the recorded parts and turn nothing off.
+func (e *Engine) AdapterOptionsDropped(tools, with []string) ([]string, error) {
+	if with == nil {
+		return nil, nil
+	}
+	m, err := e.adapterManifest()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, tool := range tools {
+		spec, ok := adapter.LookupTool(tool)
+		rec, had := m.Tools[tool]
+		if !ok || !had {
+			continue
+		}
+		next := adapterOptions(spec, rec.Options, with, true)
+		for _, o := range rec.Options {
+			if !containsString(next, o) {
+				out = append(out, tool+":"+o)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 // AdapterInstall installs or updates adapters. with turns optional parts on (each for the named tools that offer
-// it; "none" turns them off); nil keeps the parts recorded at the last install.
+// it; "none" turns them off); nil keeps the parts recorded at the last install. Turning off a part an installed
+// adapter has needs the human channel (AdapterOptionsDropped).
 func (e *Engine) AdapterInstall(tools, with []string) ([]*AdapterChange, error) {
 	if err := checkOptions(tools, with); err != nil {
 		return nil, err
+	}
+	if !e.Human {
+		dropped, err := e.AdapterOptionsDropped(tools, with)
+		if err != nil {
+			return nil, err
+		}
+		if len(dropped) > 0 {
+			return nil, core.M("AR-E0401", "{cmd}", "adapter install "+strings.Join(tools, " ")+" --with "+withArg(with))
+		}
 	}
 	var out []*AdapterChange
 	err := e.Mutate("adapter install", func(t *Tx) error {

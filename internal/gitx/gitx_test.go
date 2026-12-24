@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -252,5 +253,80 @@ func TestAR_AC_09012_TheDefaultBranchIsResolvedInTheDocumentedOrder(t *testing.T
 	}
 	if b, ok, err := r.DefaultBranch("origin"); err != nil || ok {
 		t.Fatalf("detached with no candidate: %q %v %v", b, ok, err)
+	}
+}
+
+// TestAddedLinesKeepsContentThatLooksLikeAHeader: an added line whose text starts with "++ " shows in the diff as
+// "+++ …"; it is content, not the next file's header, so the lines after it keep their file and numbers.
+func TestAddedLinesKeepsContentThatLooksLikeAHeader(t *testing.T) {
+	testkit.Isolate(t)
+	dir := t.TempDir()
+	testkit.Git(t, dir, "init", "-q")
+	testkit.WriteFile(t, dir, "test_a.py", "x = 1\n++ 1\n@pytest.mark.skip\ndef test_a(): pass\n")
+	testkit.WriteFile(t, dir, "b.txt", "-- not a header\n")
+	testkit.Git(t, dir, "add", "-A")
+	testkit.Git(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "add")
+	lines, err := gitx.Repo{Dir: dir}.AddedLines("HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range lines {
+		got = append(got, l.Path+":"+strconv.Itoa(l.Line)+":"+l.Text)
+	}
+	want := "b.txt:1:-- not a header|test_a.py:1:x = 1|test_a.py:2:++ 1|test_a.py:3:@pytest.mark.skip|test_a.py:4:def test_a(): pass"
+	if strings.Join(got, "|") != want {
+		t.Fatalf("added lines:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.ReplaceAll(want, "|", "\n"))
+	}
+}
+
+// TestParseAddedLinesCountsEachHunk: removals, context lines and a "++ " line inside a hunk do not lose the file or
+// the numbering, and a pure deletion adds nothing.
+func TestParseAddedLinesCountsEachHunk(t *testing.T) {
+	diff := "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -2,2 +2,3 @@\n-old\n--- old header-like\n+++ 1\n+x = 2\n+y = 3\n" +
+		"@@ -9 +10,0 @@\n-gone\n@@ -20,0 +21 @@\n+z\n" +
+		"diff --git a/b.go b/b.go\n--- a/b.go\n+++ b/b.go\n@@ -1,3 +1,3 @@\n keep\n-a\n+b\n keep\n\\ No newline at end of file\n"
+	var got []string
+	for _, l := range gitx.ParseAddedLines([]byte(diff)) {
+		got = append(got, l.Path+":"+strconv.Itoa(l.Line)+":"+l.Text)
+	}
+	if want := "a.py:2:++ 1|a.py:3:x = 2|a.py:4:y = 3|a.py:21:z|b.go:2:b"; strings.Join(got, "|") != want {
+		t.Fatalf("added lines: %s\nwant        %s", strings.Join(got, "|"), want)
+	}
+}
+
+// A tag of the same name makes git shorten a branch to "heads/<name>"; Branch and RemoteHead name the branch itself.
+func TestBranchIsNamedWholeBesideATagOfTheSameName(t *testing.T) {
+	testkit.Isolate(t)
+	dir := t.TempDir()
+	testkit.Git(t, dir, "init", "-q", "-b", "feat/x")
+	testkit.Git(t, dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "root")
+	testkit.Git(t, dir, "tag", "feat/x")
+	testkit.Git(t, dir, "update-ref", "refs/remotes/origin/feat/x", "HEAD")
+	testkit.Git(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feat/x")
+	testkit.Git(t, dir, "tag", "origin/feat/x")
+	r := gitx.Repo{Dir: dir}
+	if b, err := r.Branch(); err != nil || b != "feat/x" {
+		t.Fatalf("Branch = %q %v, want feat/x", b, err)
+	}
+	if b, err := r.RemoteHead("origin"); err != nil || b != "feat/x" {
+		t.Fatalf("RemoteHead = %q %v, want feat/x", b, err)
+	}
+}
+
+// TestCheckRefNameTakesTheNameAsWritten: "@{-1}" names the previous branch for check-ref-format --branch, which then
+// accepts it; as a branch name it is invalid.
+func TestCheckRefNameTakesTheNameAsWritten(t *testing.T) {
+	testkit.Isolate(t)
+	dir := t.TempDir()
+	testkit.Git(t, dir, "init", "-q", "-b", "main")
+	testkit.Git(t, dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "root")
+	testkit.Git(t, dir, "switch", "-q", "-c", "other")
+	testkit.Git(t, dir, "switch", "-q", "main") // @{-1} is now "other"
+	r := gitx.Repo{Dir: dir}
+	for name, want := range map[string]bool{"feat/sign-in": true, "@{-1}": false, "-x": false, "HEAD": false, "a..b": false} {
+		if got := r.CheckRefName(name); got != want {
+			t.Errorf("CheckRefName(%q) = %v, want %v", name, got, want)
+		}
 	}
 }

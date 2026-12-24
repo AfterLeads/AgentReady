@@ -54,3 +54,16 @@ func TestTrustMovesTheAutoTierWithinTheMandate(t *testing.T) {
 		t.Errorf("standard keeps a T2 grant: %s", got)
 	}
 }
+
+// TestSealHashIgnoresLineEndings: a test sealed from a Windows working tree (CRLF with core.autocrlf) matches the
+// same file in the commit (LF); any other change does not.
+func TestSealHashIgnoresLineEndings(t *testing.T) {
+	lf := []byte("package x\n\nfunc TestA(t *testing.T) {}\n")
+	crlf := []byte("package x\r\n\r\nfunc TestA(t *testing.T) {}\r\n")
+	if sealHash(lf) != sealHash(crlf) {
+		t.Fatal("line endings changed the seal")
+	}
+	if sealHash(lf) == sealHash([]byte("package x\n\nfunc TestB(t *testing.T) {}\n")) {
+		t.Fatal("a changed test kept the seal")
+	}
+}

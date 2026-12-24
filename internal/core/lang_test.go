@@ -60,7 +60,7 @@ func TestErrorInFillsTheArabicTextAndKeepsEnglishOtherwise(t *testing.T) {
 	if (*Error)(nil).In("ar") != nil {
 		t.Fatal("nil stays nil")
 	}
-	if _, ok := Translation("ar", "AR-E9999"); ok {
+	if _, ok := Translation("ar", "AR-E9997"); ok {
 		t.Fatal("no text for an unknown code")
 	}
 	if got := parseTranslations("noise\nAR-X\r\n W a\r\n Y b\r\n D c\r\nshort\n"); got["AR-X"].Do != "c" {

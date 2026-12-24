@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -92,5 +93,16 @@ func TestAR_AC_01356_MCPServerAnswersOverStandardIO(t *testing.T) {
 	}
 	if res := srv.Run("mcp", "serve", "extra"); res.Code != 2 {
 		t.Fatalf("an extra argument: %d", res.Code)
+	}
+}
+
+// TestMCPServerKeepsItsVault: 'mcp serve --vault <path>', started outside the project, runs every tool on that vault.
+func TestMCPServerKeepsItsVault(t *testing.T) {
+	r, dir := verifyProject(t)
+	elsewhere := t.TempDir()
+	srv := &testkit.Runner{Dir: elsewhere, Input: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"status","arguments":{}}}` + "\n", Clock: r.Clock}
+	res := srv.Run("--vault", filepath.Join(dir, ".agentready"), "mcp", "serve")
+	if res.Code != 0 || !strings.Contains(res.Stdout, `\"ok\": true`) {
+		t.Fatalf("serve --vault: %d %s %s", res.Code, res.Stdout, res.Stderr)
 	}
 }

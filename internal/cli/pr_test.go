@@ -279,3 +279,24 @@ func TestAR_AC_09221_TheProtectionHelperAppliesSettingsOnlyAfterAnApprovedReques
 		}
 	}
 }
+
+// pr sync trusts a merge only when the merge commit is on the remote's target: a merge commit that exists only in
+// the local repository (made with plumbing, on no branch) is no human merge on GitHub, whatever gh reports.
+func TestPRSyncRefusesAMergeCommitThatIsNotOnTheRemoteTarget(t *testing.T) {
+	p := newPRProject(t)
+	p.passReview(t)
+	head := p.git(t, "rev-parse", p.branch)
+	p.impl.Must(t, "pr", "create", p.feat)
+	main := p.git(t, "rev-parse", "main")
+	tree := p.git(t, "rev-parse", head+"^{tree}")
+	local := strings.TrimSpace(testkit.Git(t, p.dir, "-c", "user.name=Octo Cat", "-c", "user.email=octo@example.invalid",
+		"commit-tree", tree, "-p", main, "-p", head, "-m", "Merge pull request #7"))
+	p.view(t, "MERGED", head, local)
+	res := p.impl.Run("pr", "sync", "--json")
+	if res.Code == 0 || errCode(t, res) != "AR-E0857" {
+		t.Fatalf("a merge commit only in the local repository was accepted: %d %s\n%s", res.Code, errCode(t, res), res.Stdout)
+	}
+	if eventCount(t, p.r, "pr.merged") != 0 {
+		t.Fatal("pr.merged was recorded for a merge commit that is not on the remote")
+	}
+}

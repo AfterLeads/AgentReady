@@ -97,7 +97,7 @@ func (e *Engine) current(r *state.Review) string {
 		}
 		return ""
 	}
-	head, _, _ := e.Work.RevParse(r.Branch)
+	head, _, _ := e.Work.RevParse("refs/heads/" + r.Branch)
 	return head
 }
 
@@ -198,7 +198,7 @@ func (e *Engine) ReviewRequest(id string) (*ReviewView, error) {
 	tasks := e.featureTasks(s, f.ID)
 	var out *state.Review
 	err = e.Mutate("review request", func(tx *Tx) error {
-		head, _, err := e.Work.RevParse(fs.Branch)
+		head, _, err := e.Work.RevParse("refs/heads/" + fs.Branch)
 		if err != nil {
 			return err
 		}
@@ -243,7 +243,7 @@ func (e *Engine) ReviewRequest(id string) (*ReviewView, error) {
 			tx.Commit("escalation " + esc + ": " + cause)
 			return core.M("AR-E0902", "{subject}", f.ID, "{limit}", strconv.Itoa(limit), "{rounds}", strconv.Itoa(n), "{escalation}", esc).With("escalation", esc)
 		}
-		base, err := e.Work.MergeBase(e.targetOf(fs), fs.Branch)
+		base, err := e.Work.MergeBase("refs/heads/"+e.targetOf(fs), "refs/heads/"+fs.Branch)
 		if err != nil {
 			return err
 		}
@@ -973,6 +973,16 @@ func (e *Engine) FindingUpdate(id, status, severity, note, reviewID string) (*st
 		why := "a finding is " + status + " only from " + strings.Join(from, " or ")
 		return nil, core.M("AR-E0912", "{finding}", f.ID, "{from}", f.Status, "{to}", status, "{why}", why, "{do}", "'agentready finding list' shows its status")
 	}
+	// A human's denial (lens human) stands until a fix closes it: the reviewer confirms or reopens the resolution, but
+	// never withdraws it or lowers its severity, which would set the human's decision aside.
+	if f.Lens == "human" && (status == "withdrawn" || (severity != "" && severity != f.Severity)) {
+		to := status
+		if to == "" {
+			to = severity
+		}
+		return nil, core.M("AR-E0912", "{finding}", f.ID, "{from}", f.Status, "{to}", to, "{why}", "it is a human's denial; only a fix the reviewer confirms closes it",
+			"{do}", "the implementer fixes it and records the commit with 'agentready finding resolve "+f.ID+" --commit <commit>'; then confirm or reopen it")
+	}
 	if status == "" && severity == "" {
 		return nil, core.M("AR-E0840", "{what}", "review finding update", "{need}", "--status or --severity", "{why}", "an update changes something", "{do}", "pass --status confirmed|reopened|withdrawn or --severity")
 	}
@@ -1069,7 +1079,7 @@ func (e *Engine) branchCommit(fs *state.Feature, commit string) (string, error) 
 	}
 	onBranch := false
 	if ok {
-		if onBranch, err = e.Work.IsAncestor(oid, fs.Branch); err != nil {
+		if onBranch, err = e.Work.IsAncestor(oid, "refs/heads/"+fs.Branch); err != nil {
 			return "", err
 		}
 		if onBranch && fs.BaseCommit != "" {

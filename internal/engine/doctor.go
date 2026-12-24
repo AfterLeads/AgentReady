@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/afterleads/agentready/internal/brand"
+	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/gitx"
 	"github.com/afterleads/agentready/internal/platform"
 	"github.com/afterleads/agentready/internal/state"
@@ -68,8 +69,9 @@ func (e *Engine) Doctor(fix bool) []Check {
 	}
 	add(Check{Name: "config", Result: "ok", Detail: fmt.Sprintf("profile %s, %d gates", e.Cfg.Profile, len(e.Cfg.Gates))})
 
-	// Worklog: torn tail, then the chain.
+	// Worklog: torn tail, then the chain. A chain that fails its check is not a record to rebuild the snapshot from.
 	v, err := e.Log.Verify()
+	chainBroken := err != nil || (len(v.Problems) > 1 || len(v.Problems) == 1 && !strings.Contains(v.Problems[0].Reason, "incomplete"))
 	switch {
 	case err != nil:
 		add(Check{Name: "worklog", Result: "fail", Detail: err.Error()})
@@ -88,9 +90,13 @@ func (e *Engine) Doctor(fix bool) []Check {
 		add(Check{Name: "worklog", Result: "ok", Detail: fmt.Sprintf("%d events, chain intact", v.Events)})
 	}
 
-	// Snapshot against the log.
+	// Snapshot against the log. While the chain is broken a rebuild would take in whatever was changed in the worklog,
+	// so the snapshot is neither compared with one nor replaced by one: the worklog is restored first.
 	disk := state.New()
-	if ok, _ := e.V.ReadJSON("state/state.json", disk); !ok {
+	if chainBroken {
+		add(Check{Name: "snapshot", Result: "warn", Detail: "not compared with a rebuild: the worklog fails its integrity check, so a rebuild from it is not trusted",
+			Do: "restore the worklog first (see the worklog line), then run 'agentready doctor' again"})
+	} else if ok, _ := e.V.ReadJSON("state/state.json", disk); !ok {
 		c := Check{Name: "snapshot", Result: "warn", Detail: "state/state.json is missing or unreadable", Do: "agentready doctor --fix"}
 		if fix {
 			if s, err := state.Rebuild(e.Log); err == nil {
@@ -195,6 +201,28 @@ func (e *Engine) repairTornTail() (int, error) {
 		return nil
 	})
 	return n, err
+}
+
+// RebuildState rebuilds the snapshot from the worklog and writes it. A worklog whose chain fails its check is refused:
+// the rebuild would take in whatever was changed in it, and the snapshot it replaces may be the last good record.
+func (e *Engine) RebuildState() (*state.Snapshot, error) {
+	var s *state.Snapshot
+	err := e.MutateDuringStop("state rebuild", func(t *Tx) error {
+		v, err := e.Log.Verify()
+		if err != nil {
+			return err
+		}
+		if len(v.Problems) > 0 {
+			p := v.Problems[0]
+			return core.M("AR-E1001", "{seq}", fmt.Sprintf("%d (%s)", p.Seq, p.File), "{reason}", p.Reason+"; the snapshot is kept, since a rebuild would take in the change")
+		}
+		if s, err = state.Rebuild(e.Log); err != nil {
+			return err
+		}
+		e.State = s
+		return e.SaveState()
+	})
+	return s, err
 }
 
 // snapshotMatchesLog rebuilds the state from the worklog and compares it with a snapshot read from disk. The snapshot

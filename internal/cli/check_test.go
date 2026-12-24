@@ -72,6 +72,9 @@ func TestAR_AC_01333_BaselineAndExceptionsQuietKnownFindings(t *testing.T) {
 	if res := r.RunHuman("check", "accept", "--reason", "short"); res.Code != 2 {
 		t.Fatalf("a short reason: %d %s", res.Code, res.Stderr)
 	}
+	if res := r.RunHuman("check", "accept", "--reason", "قصير جدا"); res.Code != 2 { // 8 characters, 15 bytes
+		t.Fatalf("a short reason in Arabic: %d %s", res.Code, res.Stderr)
+	}
 	if res := r.RunHuman("check", "accept", "--reason", "existing whitespace, cleaned up later"); res.Code != 0 || !strings.Contains(res.Stdout, "accepted 1 finding") {
 		t.Fatalf("accept: %d %s %s", res.Code, res.Stdout, res.Stderr)
 	}
@@ -156,5 +159,17 @@ func TestAR_AC_01335_PreCommitChecksJudgeTheStagedFiles(t *testing.T) {
 	setTop(t, dir, "checks", "checks:\n    pre_commit: [nosuch]")
 	if res := r.Run("check"); res.Code == 0 || !strings.Contains(res.Stderr+res.Stdout, "checks.pre_commit") {
 		t.Fatalf("an unknown check: %d %s %s", res.Code, res.Stdout, res.Stderr)
+	}
+}
+
+// TestTheSecretsCheckReadsLargeTextFiles: builtin:secrets reads a text file however large it is, as 'secrets scan
+// --project' does, so a key in a 9 MB file is found.
+func TestTheSecretsCheckReadsLargeTextFiles(t *testing.T) {
+	r, dir := verifyProject(t)
+	token := "gh" + "p_" + strings.Repeat("Q7w", 12)
+	testkit.WriteFile(t, dir, "data/dump.txt", strings.Repeat("plain line of data\n", 500000)+"token "+token+"\n")
+	res := r.Run("check", "secrets", "--json")
+	if res.Code != 1 || !strings.Contains(res.Stdout, "data/dump.txt") {
+		t.Fatalf("a key at the end of a 9 MB file: %d %s", res.Code, res.Stdout)
 	}
 }

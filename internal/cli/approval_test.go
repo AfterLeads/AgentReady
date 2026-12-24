@@ -592,3 +592,61 @@ func TestAR_AC_08021_ADenialBecomesABlockerFindingAndSandboxApprovesAutomaticall
 		t.Fatal("the sandbox approval approves the covered tasks")
 	}
 }
+
+// A sealed record counts only under its own identifier: the record of another approval copied over this one's file
+// carries a valid seal, but it is not this approval and binds nothing of this feature.
+func TestASealedRecordCopiedUnderAnotherIdentifierIsIgnored(t *testing.T) {
+	p := newMergeProject(t)
+	dir := filepath.Join(p.dir, ".agentready", "records", "approvals")
+	var other string
+	entries, _ := os.ReadDir(dir)
+	for _, en := range entries {
+		if id := strings.TrimSuffix(en.Name(), ".json"); id != p.approval && strings.HasSuffix(en.Name(), ".json") {
+			other = id
+		}
+	}
+	if other == "" {
+		t.Fatalf("no other approval record beside %s", p.approval)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, other+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, p.approval+".json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testkit.WriteFile(t, p.dir, "internal/auth/after.go", "package auth\n")
+	commit(t, p.dir, "feat(auth): after the approval", p.task)
+	if f4 := prereq(t, p.impl, p.feat, "F4"); f4["pass"] == true {
+		t.Fatalf("F4 holds through the record of %s copied over %s: %v", other, p.approval, f4["detail"])
+	}
+}
+
+// A human's denial is a blocker finding that only a fix the reviewer confirms closes: a reviewer can neither withdraw
+// it nor lower its severity, as it can for a finding a reviewer raised.
+func TestAReviewerCannotWithdrawOrSoftenAHumanDenial(t *testing.T) {
+	p := newApprovalProject(t, "")
+	if res := p.human().RunHuman("deny", p.approval, "--note", "the error message shows the password"); res.Code != 0 {
+		t.Fatalf("deny: %d %s", res.Code, res.Stderr)
+	}
+	var human string
+	for _, x := range p.r.Must(t, "finding", "list", "--subject", p.feat, "--json").JSON(t)["data"].([]any) {
+		if f := x.(map[string]any); f["lens"] == "human" {
+			human = f["id"].(string)
+		}
+	}
+	if human == "" {
+		t.Fatal("no finding of the human lens after the denial")
+	}
+	testkit.WriteFile(t, p.dir, "internal/auth/message.go", "package auth\n\n// Message hides the password.\nfunc Message() {}\n")
+	commit(t, p.dir, "fix(auth): hide the password", p.task)
+	p.impl.Must(t, "feature", "verify", p.feat)
+	id := p.request(t)
+	start(t, p.rev, id)
+	for _, args := range [][]string{{"--status", "withdrawn"}, {"--severity", "minor"}} {
+		res := p.rev.Run(append([]string{"review", "finding", "update", human, "--note", "not a real problem", "--json"}, args...)...)
+		if c, _ := errOf(t, res); res.Code == 0 || c != "AR-E0912" {
+			t.Fatalf("the reviewer changed the human's finding with %v: exit %d %s\n%s", args, res.Code, c, res.Stdout)
+		}
+	}
+}

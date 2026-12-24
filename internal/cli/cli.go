@@ -65,6 +65,7 @@ type Ctx struct {
 	IO       IO
 	app      *App
 	vals     map[string]any
+	flags    *flag.FlagSet // the command's flags as parsed, so a refusal can name the command as it was typed
 	// ExitCode, when set by a successful command, is the process exit code (run passes its command's code through).
 	ExitCode int
 }
@@ -251,14 +252,23 @@ func Main(args []string, io IO) int {
 	}
 	cmd, pos := lookup(rest)
 	if cmd == nil {
+		words := strings.Join(firstWords(rest), " ")
 		// a command group such as "review": list its commands, so --help finds them as it does for a command
-		if group, subs := groupOf(rest); len(subs) > 0 && !g.JSON {
+		group, subs := groupOf(rest)
+		if len(subs) > 0 && !g.JSON {
 			writeGroupHelp(io.Stdout, group, subs)
 			if g.Help {
 				return 0
 			}
 		}
-		return emit(io, g, "", nil, nil, core.M("AR-E0001", "{cmd}", strings.Join(firstWords(rest), " ")))
+		if len(subs) > 0 && group == words {
+			// the group exists; only its subcommand is missing
+			return emit(io, g, "", nil, nil, core.M("AR-E0002", "{arg}", "<command>", "{cmd}", group))
+		}
+		if words == "" {
+			words = rest[0] // a flag before any command, such as --version
+		}
+		return emit(io, g, "", nil, nil, core.M("AR-E0001", "{cmd}", words))
 	}
 	ctx := &Ctx{G: g, Cmd: cmd, Out: &bytes.Buffer{}, IO: io, vals: map[string]any{}}
 	fs := flag.NewFlagSet(cmd.Path, flag.ContinueOnError)
@@ -271,6 +281,7 @@ func Main(args []string, io IO) int {
 		writeHelp(io.Stdout, cmd, fs)
 		return 0
 	}
+	ctx.flags = fs
 	ctx.Args, err = parseInterspersed(fs, pos)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -466,6 +477,9 @@ func emit(io IO, g Global, path string, data any, warns []core.Warning, err *cor
 				lang = messageLang(io.Getenv(LangEnv))
 			}
 			writeRefusal(io.Stderr, err.In(lang), lang)
+			if g.Verbose {
+				writeVerbose(io.Stderr, err)
+			}
 		}
 	}
 	if err != nil {
@@ -500,6 +514,21 @@ func writeRefusal(w io.Writer, e *core.Error, lang string) {
 		fmt.Fprintf(w, "%s%s\n", do, e.Do)
 	}
 	fmt.Fprintf(w, "      (%s)\n", e.Code)
+}
+
+// writeVerbose adds, under -v, what a bug report needs beyond the refusal: the values the message was built from and
+// the build facts.
+func writeVerbose(w io.Writer, e *core.Error) {
+	keys := make([]string, 0, len(e.Details))
+	for k := range e.Details {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		fmt.Fprintf(w, "      %s: %v\n", k, e.Details[k])
+	}
+	info := versionInfo()
+	fmt.Fprintf(w, "      %s %s, commit %s, %s, %s\n", brand.Binary, info["version"], info["commit"], info["go"], info["platform"])
 }
 
 // redactMessages removes secret values from refusals and warnings: they often quote what the caller passed, and

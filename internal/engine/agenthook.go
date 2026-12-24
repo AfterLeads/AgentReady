@@ -76,6 +76,9 @@ func (e *Engine) GuardContext() guard.Context {
 	if rel, err := filepath.Rel(e.V.Root, e.V.Dir); err == nil {
 		ctx.VaultDir = filepath.ToSlash(rel)
 	}
+	if h, err := os.UserHomeDir(); err == nil {
+		ctx.Home = filepath.ToSlash(h)
+	}
 	if p, _ := e.KeyStatus(); p != "" {
 		ctx.KeyDir = filepath.Dir(p)
 	}

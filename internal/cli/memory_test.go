@@ -187,3 +187,20 @@ func TestMemoryStatsAndTagVocabulary(t *testing.T) {
 		t.Fatalf("lint lists the due entry without failing:\n%s", res.Stdout)
 	}
 }
+
+// An identifier written by hand in a memory file, live or in the history, is never given to a new entry.
+func TestMemoryAddNeverReusesAnIdentifierWrittenByHand(t *testing.T) {
+	p := newProject(t, false)
+	writeVault(t, p.dir, "memory/LESSONS.md", "# Lessons\n\n### AR-MEM-0001 — Retry the flaky test\nIt fails on Mondays.\n"+
+		"<!-- ar: conf=verified src=session at=2026-12-01 by=AR-SES-0001 -->\n")
+	writeVault(t, p.dir, "memory/history/superseded-2026.md", "# Superseded\n\n### AR-MEM-0002 — Old fact\nGone.\n"+
+		"<!-- ar: conf=verified src=session at=2026-12-01 by=AR-SES-0001 -->\n")
+	d := data(t, p.r.Must(t, "memory", "add", "--file", "CONVENTIONS.md", "--title", "Use make", "--body", "Run make.",
+		"--conf", "verified", "--src", "session", "--json"))
+	if d["id"] != "AR-MEM-0003" {
+		t.Fatalf("the new entry took %v", d["id"])
+	}
+	if res := p.r.Run("memory", "lint"); strings.Contains(res.Stdout, "MEM-ID") {
+		t.Fatalf("two entries share an identifier:\n%s", res.Stdout)
+	}
+}

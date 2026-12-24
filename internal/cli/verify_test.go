@@ -228,3 +228,26 @@ func TestAR_AC_04261_RunStoresToolVersionsAndEnvCheckComparesPins(t *testing.T) 
 		t.Fatal(out)
 	}
 }
+
+// TestAGateNamedTwiceRunsOnceAndIsNotEveryGate: --gate a --gate a with two gates configured runs a once and is not a
+// run of every gate, so it records no last known good although the other gate never ran.
+func TestAGateNamedTwiceRunsOnceAndIsNotEveryGate(t *testing.T) {
+	r, dir := verifyProject(t)
+	setTop(t, dir, "gates", "gates:\n    - {id: a, run: \"true\"}\n    - {id: b, run: \"false\"}")
+	rec := data(t, r.Must(t, "verify", "--gate", "a", "--gate", "a", "--json"))
+	if gates := rec["gates"].([]any); len(gates) != 1 || rec["full"] != false || rec["last_known_good"] != false {
+		t.Fatalf("a gate named twice: %d gates, full %v, last known good %v", len(gates), rec["full"], rec["last_known_good"])
+	}
+}
+
+// TestAFailedGateKeepsItsExitCodeInTheSummary: a gate whose command failed and whose coverage report is then missing
+// still says that the command failed, not only that the report is missing.
+func TestAFailedGateKeepsItsExitCodeInTheSummary(t *testing.T) {
+	r, dir := verifyProject(t)
+	setTop(t, dir, "gates", "gates:\n    - {id: unit, run: \"exit 3\", coverage: {format: gocover, report: none.out}}")
+	res := r.Run("verify", "--gate", "unit", "--json")
+	g := data(t, res)["gates"].([]any)[0].(map[string]any)
+	if s := g["summary"].(string); g["result"] != "fail" || !strings.Contains(s, "exit code 3") || !strings.Contains(s, "coverage report none.out not found") {
+		t.Fatalf("summary: %v %q", g["result"], s)
+	}
+}

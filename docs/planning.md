@@ -21,7 +21,8 @@ Every requirement, specification, decision, feature and task is a Markdown file 
 ## A typical session
 
 ```sh
-agentready new plan --title "Version 1" --goal "A usable first release"
+agentready new plan --title "Version 1" --goal "A usable first release" \
+  --workflow product --reason "a new product in an empty folder"   # starts with the Bootstrap phase, AR-PHASE-0001
 agentready new req --title "Session limit" --priority must \
   --ac "Given 5 sessions, when a user signs in again, then the oldest session is revoked."
 agentready new phase --title "Core" --exit "A user can sign in and out"
@@ -85,7 +86,7 @@ change it") and records it in `plan.yaml`.
 | `feature` One feature | one new capability in an existing product | one phase, one feature or a few slices of it |
 | `release` Several features | several capabilities together, or a fix and a feature asked together | phases and epics as needed |
 | `product` New product | a new product built from nothing | a roadmap of phases; in an empty project the first is Bootstrap |
-| `refactor` Same behaviour | what users see must not change: restructure, rename, upgrade, migrate, speed up, tests, CI | a constraint stating what stays, verified by test; no feature of kind `feat` |
+| `refactor` Same behaviour | what users see must not change: restructure, rename, upgrade, migrate, speed up, tests, CI | a constraint stating what stays, verified by test; features of kinds `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `docs` only |
 | `change` | the words change what an approved plan holds | no new plan: a change request (`pcr open`) |
 | `adopt` | plan documents written elsewhere (Spec Kit, OpenSpec, requirement tables) | `adopt import`, then a shape for the rest |
 | `investigate` | a question, or the right build depends on an unknown | research and a decision record, then choose again |
@@ -109,8 +110,8 @@ What the engine holds the plan to:
 
 | Rule | Severity | When |
 |---|---|---|
-| PLC-09 | error | the plan's structure contradicts its workflow: more phases or features than the workflow has room for (a quick change has one feature; quick, bug fix and one feature have one phase), or a feature of a kind it excludes (a bug fix holds only `fix` features; same behaviour no `feat`) |
-| PLC-10 | warning | a smaller workflow may fit (several features with one feature, a new product with one phase and one feature or on existing code, one feature in more than three slices), or a `fix` feature has no criterion verified by test |
+| PLC-09 | error | the plan's structure contradicts its workflow: more phases or features than the workflow has room for (a quick change has one feature; quick, bug fix and one feature have one phase), or a feature of a kind it excludes (a bug fix holds only `fix` features; same behaviour no `feat` or `fix`) |
+| PLC-10 | warning | another workflow may fit better (several features with one feature, a new product with one phase and one feature or on existing code, one feature in more than three slices), or a `fix` feature has no criterion verified by test |
 | PLC-11 | error before the approval, warning after | the plan names no workflow |
 
 PLC-10 and an approved plan's PLC-11 do not refuse a plan review's PASS: the reviewer weighs the size with the
@@ -155,7 +156,10 @@ next stage. An approved plan has finished planning, whatever was recorded.
 Identifiers look like `AR-REQ-0001`. They are allocated under the vault lock, never reused, and never renumbered.
 A file you write by hand with an unused, well-formed identifier is accepted, and the next allocation of that kind is
 higher. An identifier AgentReady created stays reserved: deleting its file is a lint error (`ITM-PERM`); deprecate
-the item instead (`status: deprecated` with `deprecated_reason`).
+the item instead (`status: deprecated` with `deprecated_reason`). Item files sit directly in their folder: a
+Markdown file in a subfolder of `specs/requirements/`, `specs/design/`, `specs/decisions/`, `features/` or `tasks/`,
+a file named like an item with another extension, or a file in `specs/registers/` other than the six registers, is
+not read, and lint warns about it (`ITM-FILE`).
 
 ## Questions, assumptions and risks
 

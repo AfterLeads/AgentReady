@@ -65,7 +65,8 @@ A criterion verified by a test cannot be satisfied by a note. An exception is a 
 task; give the tracking reference in the note. An imported report is stored as a run of kind `import`, labelled with
 its environment, its test level (`--level`) and the commit it tested (`--head`, by default the current head). It
 counts toward the levels and environments a phase requires (see [Closing a phase](phases.md)); task done and feature
-verify still run the gates themselves.
+verify still run the gates themselves. The report is read by `--parser` (`junit`, `gotest` for `go test -json`, or
+`tap`); a report in which no test passed or failed (empty, or every test skipped) is refused, since it shows nothing.
 
 ## Blocking a task
 

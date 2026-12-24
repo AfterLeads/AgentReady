@@ -77,8 +77,9 @@ func unusualSource(p deps.Package) (string, bool) {
 	return "", false
 }
 
-// lockSet reads the lockfiles of a tree: the working tree when ref is empty, otherwise the commit ref names.
-func (e *Engine) lockSet(ref string) (map[string]deps.Package, error) {
+// lockSet reads the lockfiles of a tree: the working tree when ref is empty, otherwise the commit ref names. It maps
+// each lockfile and package to every version that lockfile pins of it (npm can nest several).
+func (e *Engine) lockSet(ref string) (map[string]map[string]deps.Package, error) {
 	var files []string
 	if ref == "" {
 		fs, err := e.Work.LsWorkFiles()
@@ -93,7 +94,7 @@ func (e *Engine) lockSet(ref string) (map[string]deps.Package, error) {
 		}
 		files = splitZ(out)
 	}
-	set := map[string]deps.Package{}
+	set := map[string]map[string]deps.Package{}
 	for _, f := range files {
 		if !deps.IsReadableLock(f) || core.GlobAny(e.Cfg.Checks.Ignore, f) || strings.Contains("/"+f, "/node_modules/") {
 			continue
@@ -114,8 +115,11 @@ func (e *Engine) lockSet(ref string) (map[string]deps.Package, error) {
 		}
 		for _, p := range pkgs {
 			k := f + "\x00" + p.Ecosystem + "/" + p.Name
-			if old, ok := set[k]; !ok || deps.CompareSemver(p.Version, old.Version) > 0 {
-				set[k] = p // several versions of one package in one lockfile: compare the newest
+			if set[k] == nil {
+				set[k] = map[string]deps.Package{}
+			}
+			if _, ok := set[k][p.Version]; !ok {
+				set[k][p.Version] = p
 			}
 		}
 	}
@@ -132,7 +136,7 @@ func (e *Engine) reviewBase() string {
 	if target == "" || branch == target {
 		return "HEAD"
 	}
-	if base, err := e.Work.MergeBase(target, "HEAD"); err == nil && base != "" {
+	if base, err := e.Work.MergeBase("refs/heads/"+target, "HEAD"); err == nil && base != "" {
 		return base
 	}
 	return "HEAD"
@@ -154,47 +158,53 @@ func (e *Engine) DepsReview(base string) (*DepsReviewReport, error) {
 		return nil, err
 	}
 	rep := &DepsReviewReport{Base: base, Changes: []DepsChange{}}
-	for k, p := range after {
-		old, had := before[k]
-		c := DepsChange{Ecosystem: p.Ecosystem, Name: p.Name, From: old.Version, To: p.Version, Lockfile: p.Lockfile}
-		var notes []string
-		switch {
-		case !had:
-			c.Kind = "added"
-		case old.Version == p.Version:
-			if old.Hash == "" || p.Hash == "" || old.Hash == p.Hash {
-				if sourceHost(old.Source) == sourceHost(p.Source) {
-					continue
-				}
-				c.Kind = "source-changed"
-			} else {
-				c.Kind = "changed-hash"
-				c.Risks = append(c.Risks, "changed-hash")
-				notes = append(notes, "the same version now has another checksum, which a registry never does for a published version")
-			}
-		case deps.CompareSemver(p.Version, old.Version) < 0:
-			c.Kind = "downgraded"
-			c.Risks = append(c.Risks, "downgrade")
-			notes = append(notes, "an older version than before")
-		default:
-			c.Kind = "upgraded"
-		}
-		if why, ok := unusualSource(p); ok {
-			c.Risks = append(c.Risks, "unusual-source")
-			notes = append(notes, why)
-		} else if had && old.Source != "" && p.Source != "" && sourceHost(old.Source) != sourceHost(p.Source) {
-			c.Risks = append(c.Risks, "moved-source")
-			notes = append(notes, "now comes from "+sourceHost(p.Source)+" instead of "+sourceHost(old.Source))
-		}
-		if p.Scripts && (!had || old.Version != p.Version || !old.Scripts) {
-			c.Risks = append(c.Risks, "install-scripts")
-			notes = append(notes, "runs install scripts")
-		}
-		c.Detail = strings.Join(notes, "; ")
-		rep.Changes = append(rep.Changes, c)
+	keys := map[string]bool{}
+	for k := range after {
+		keys[k] = true
 	}
-	for k, p := range before {
-		if _, ok := after[k]; !ok {
+	for k := range before {
+		keys[k] = true
+	}
+	for k := range keys {
+		was, now := before[k], after[k]
+		// A version on both sides is compared with itself; the others are paired oldest with oldest as upgrades or
+		// downgrades, and what is left over was added or removed. Every version counts, not only the newest, so a
+		// second version slipped in beside an existing one is seen.
+		var added, removed []string
+		for v, p := range now {
+			if old, ok := was[v]; ok {
+				if c, changed := reviewSame(old, p); changed {
+					rep.Changes = append(rep.Changes, c)
+				}
+				continue
+			}
+			added = append(added, v)
+		}
+		for v := range was {
+			if _, ok := now[v]; !ok {
+				removed = append(removed, v)
+			}
+		}
+		bySemver := func(l []string) {
+			sort.Slice(l, func(i, j int) bool {
+				if c := deps.CompareSemver(l[i], l[j]); c != 0 {
+					return c < 0
+				}
+				return l[i] < l[j]
+			})
+		}
+		bySemver(added)
+		bySemver(removed)
+		for i, v := range added {
+			p := now[v]
+			if i < len(removed) {
+				rep.Changes = append(rep.Changes, reviewMoved(was[removed[i]], p))
+				continue
+			}
+			rep.Changes = append(rep.Changes, reviewAdded(p))
+		}
+		for i := len(added); i < len(removed); i++ {
+			p := was[removed[i]]
 			rep.Changes = append(rep.Changes, DepsChange{Ecosystem: p.Ecosystem, Name: p.Name, From: p.Version, Lockfile: p.Lockfile, Kind: "removed"})
 		}
 	}
@@ -203,7 +213,10 @@ func (e *Engine) DepsReview(base string) (*DepsReviewReport, error) {
 		if a.Lockfile != b.Lockfile {
 			return a.Lockfile < b.Lockfile
 		}
-		return a.Ecosystem+"/"+a.Name < b.Ecosystem+"/"+b.Name
+		if a.Ecosystem+"/"+a.Name != b.Ecosystem+"/"+b.Name {
+			return a.Ecosystem+"/"+a.Name < b.Ecosystem+"/"+b.Name
+		}
+		return a.From+"\x00"+a.To < b.From+"\x00"+b.To
 	})
 	for _, c := range rep.Changes {
 		for _, r := range c.Risks {
@@ -214,4 +227,56 @@ func (e *Engine) DepsReview(base string) (*DepsReviewReport, error) {
 		}
 	}
 	return rep, nil
+}
+
+// reviewSame compares one version that both sides pin: a changed checksum or a changed source is a change.
+func reviewSame(old, p deps.Package) (DepsChange, bool) {
+	c := DepsChange{Ecosystem: p.Ecosystem, Name: p.Name, From: old.Version, To: p.Version, Lockfile: p.Lockfile}
+	var notes []string
+	if old.Hash == "" || p.Hash == "" || old.Hash == p.Hash {
+		if sourceHost(old.Source) == sourceHost(p.Source) {
+			return c, false
+		}
+		c.Kind = "source-changed"
+	} else {
+		c.Kind = "changed-hash"
+		c.Risks = append(c.Risks, "changed-hash")
+		notes = append(notes, "the same version now has another checksum, which a registry never does for a published version")
+	}
+	return sourceRisks(c, notes, old, p, true), true
+}
+
+// reviewMoved is a version that replaced another: an upgrade or a downgrade.
+func reviewMoved(old, p deps.Package) DepsChange {
+	c := DepsChange{Ecosystem: p.Ecosystem, Name: p.Name, From: old.Version, To: p.Version, Lockfile: p.Lockfile, Kind: "upgraded"}
+	var notes []string
+	if deps.CompareSemver(p.Version, old.Version) < 0 {
+		c.Kind = "downgraded"
+		c.Risks = append(c.Risks, "downgrade")
+		notes = append(notes, "an older version than before")
+	}
+	return sourceRisks(c, notes, old, p, true)
+}
+
+// reviewAdded is a version the base did not pin at all.
+func reviewAdded(p deps.Package) DepsChange {
+	c := DepsChange{Ecosystem: p.Ecosystem, Name: p.Name, To: p.Version, Lockfile: p.Lockfile, Kind: "added"}
+	return sourceRisks(c, nil, deps.Package{}, p, false)
+}
+
+// sourceRisks adds what deserves a look about where a version comes from and whether it runs install scripts.
+func sourceRisks(c DepsChange, notes []string, old, p deps.Package, had bool) DepsChange {
+	if why, ok := unusualSource(p); ok {
+		c.Risks = append(c.Risks, "unusual-source")
+		notes = append(notes, why)
+	} else if had && old.Source != "" && p.Source != "" && sourceHost(old.Source) != sourceHost(p.Source) {
+		c.Risks = append(c.Risks, "moved-source")
+		notes = append(notes, "now comes from "+sourceHost(p.Source)+" instead of "+sourceHost(old.Source))
+	}
+	if p.Scripts && (!had || old.Version != p.Version || !old.Scripts) {
+		c.Risks = append(c.Risks, "install-scripts")
+		notes = append(notes, "runs install scripts")
+	}
+	c.Detail = strings.Join(notes, "; ")
+	return c
 }

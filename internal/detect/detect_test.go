@@ -99,3 +99,18 @@ func TestProfilesKeepSlowGatesOutOfTasks(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 }
+
+// TestDetectInAFolderWhoseNameLooksLikeAPattern: a project folder named with [ ] is not read as a glob pattern, so the
+// signatures that match by pattern (*.csproj, cmd/*/main.go) still find their files.
+func TestDetectInAFolderWhoseNameLooksLikeAPattern(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "app [v2]")
+	write(t, dir, map[string]string{"app.csproj": "<Project/>", "go.mod": "module x\n",
+		"cmd/srv/main.go": "package main\nfunc main() { http.ListenAndServe(\":80\", nil) }\n"})
+	r := Detect(dir)
+	if !strings.Contains(strings.Join(r.Languages, ","), "csharp") {
+		t.Errorf("*.csproj not found: languages %v", r.Languages)
+	}
+	if !strings.Contains(strings.Join(r.Types, ","), "api") {
+		t.Errorf("cmd/*/main.go with a server not found: types %v", r.Types)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/afterleads/agentready/internal/brand"
 	"github.com/afterleads/agentready/internal/checks"
@@ -157,7 +158,7 @@ type CheckAccepted struct {
 // CheckAccept records every current finding of every check that is not excepted as the baseline, so that only
 // later findings fail. The baseline is replaced as a whole: a finding that was fixed leaves it.
 func (e *Engine) CheckAccept(reason string) (*CheckAccepted, error) {
-	if len(strings.TrimSpace(reason)) < 10 {
+	if utf8.RuneCountInString(strings.TrimSpace(reason)) < 10 { // characters, not bytes: a reason in Arabic counts the same
 		return nil, core.M("AR-E0703", "{value}", "--reason", "{what}", "reason", "{allowed}", "a reason of at least 10 characters")
 	}
 	run, err := e.Check(nil, false)

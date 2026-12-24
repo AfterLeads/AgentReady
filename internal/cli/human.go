@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"flag"
 	"fmt"
 	"strings"
 
+	"github.com/afterleads/agentready/internal/approval"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/platform"
 )
@@ -19,14 +21,41 @@ const CodeAlphabet = "ACDEFHJKMNPRTVWXY3479"
 // HumanChannel proves a human at an interactive terminal (channel tty): a terminal, no agent marker and a
 // random four-character code typed back. what is shown above the code.
 func (c *Ctx) HumanChannel(what string) error {
-	cmd := c.Cmd.Path
-	if len(c.Args) > 0 {
-		cmd += " " + strings.Join(c.Args, " ")
-	}
-	if err := c.humanProblem(cmd); err != nil {
+	if err := c.humanProblem(c.typed()); err != nil {
 		return err
 	}
 	return c.confirmCode(what)
+}
+
+// typed is the command as the person runs it: its path, its arguments and the flags given, so that a refusal's Do
+// names the very command (hooks install --replace, not hooks install, which does something else).
+func (c *Ctx) typed() string {
+	parts := []string{c.Cmd.Path}
+	parts = append(parts, c.Args...)
+	if c.flags != nil {
+		c.flags.Visit(func(f *flag.Flag) {
+			if b, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
+				parts = append(parts, "--"+f.Name)
+				return
+			}
+			values := []string{f.Value.String()}
+			if m, ok := f.Value.(*multiFlag); ok {
+				values = *m
+			}
+			for _, v := range values {
+				parts = append(parts, "--"+f.Name, quoteArg(v))
+			}
+		})
+	}
+	return strings.Join(parts, " ")
+}
+
+// quoteArg quotes a flag value for a shell when it holds anything but plain characters.
+func quoteArg(v string) string {
+	if v != "" && strings.Trim(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.,:/@=+") == "" {
+		return v
+	}
+	return "'" + strings.ReplaceAll(v, "'", `'"'"'`) + "'"
 }
 
 // agentMarker returns the first agent marker set in the environment, or "".
@@ -61,7 +90,13 @@ func (c *Ctx) confirmCode(what string) error {
 	if err != nil {
 		return core.Internal(err)
 	}
-	fmt.Fprintf(c.IO.Stderr, "%s\nType %s to confirm: ", what, code)
+	// What is asked can quote text an agent wrote; an escape sequence in it must not redraw the lines a person
+	// decides on. The line breaks of the text itself stay.
+	lines := strings.Split(what, "\n")
+	for i, l := range lines {
+		lines[i] = approval.Printable(l)
+	}
+	fmt.Fprintf(c.IO.Stderr, "%s\nType %s to confirm: ", strings.Join(lines, "\n"), code)
 	line, err := platform.ReadLine(c.IO.Stdin)
 	typed := strings.TrimSpace(line)
 	switch {

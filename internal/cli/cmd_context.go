@@ -173,7 +173,7 @@ func printOrient(c *Ctx, r *engine.OrientReport) {
 	for _, p := range r.Plans {
 		xs = append(xs, fmt.Sprintf("%s  %s  (%s)", p.ID, p.Title, p.Status))
 	}
-	capped(c, xs, "none yet: agentready plan new --title \"…\"", orientCap)
+	capped(c, xs, "none yet: agentready plan suggest \"…\", then agentready new plan --title \"…\"", orientCap)
 	c.Printf("\nIn progress\n")
 	xs = nil
 	for _, t := range r.Active {

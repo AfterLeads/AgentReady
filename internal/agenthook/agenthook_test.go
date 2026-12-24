@@ -170,12 +170,45 @@ func TestShellCommandForms(t *testing.T) {
 		`{"command":"ls -la"}`:                  "ls -la",
 		`{"command":["bash","-lc","git push"]}`: "git push",
 		`{"command":["git","status"]}`:          "git status",
+		`{"cmd":"make test"}`:                   "make test",
+		// An argument list keeps each argument whole: its spaces and ";" do not split it into other commands.
+		`{"command":["python3","-c","import os; os.remove('x')"]}`: `python3 -c 'import os; os.remove('\''x'\'')'`,
+		`{"command":["git","commit","-m","fix: a b"]}`:             `git commit -m 'fix: a b'`,
 	} {
 		var m map[string]any
 		_ = json.Unmarshal([]byte(in), &m)
 		if got := shellCommand(m); got != want {
 			t.Errorf("%s: %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestShellCallsAreJudgedWhereTheyRun: a shell call that names its own folder (Codex's workdir, Gemini CLI's
+// dir_path) runs there, so relative paths in its command are read from that folder; an argument list is judged as the
+// arguments it runs.
+func TestShellCallsAreJudgedWhereTheyRun(t *testing.T) {
+	for _, c := range []struct{ tool, payload, cwd, cmd string }{
+		{"codex", `{"hook_event_name":"PreToolUse","cwd":"/p","tool_name":"shell","tool_input":{"command":["bash","-lc","echo x > config.yaml"],"workdir":".agentready"}}`,
+			filepath.Join("/p", ".agentready"), "echo x > config.yaml"},
+		{"codex", `{"hook_event_name":"PreToolUse","cwd":"/p","tool_name":"shell","tool_input":{"command":"ls","workdir":"/q"}}`, "/q", "ls"},
+		{"gemini", `{"hook_event_name":"BeforeTool","cwd":"/p","tool_name":"run_shell_command","tool_input":{"command":"ls","dir_path":"sub"}}`,
+			filepath.Join("/p", "sub"), "ls"},
+		{"claude-code", `{"hook_event_name":"PreToolUse","cwd":"/p","tool_name":"Bash","tool_input":{"command":"ls"}}`, "/p", "ls"},
+	} {
+		tr, _ := Lookup(c.tool)
+		ev, err := tr.Parse(PreTool, []byte(c.payload))
+		if err != nil {
+			t.Fatalf("%s: %v", c.tool, err)
+		}
+		if ev.Call.Cwd != c.cwd || ev.Call.Command != c.cmd {
+			t.Errorf("%s: cwd %q command %q, want %q %q", c.tool, ev.Call.Cwd, ev.Call.Command, c.cwd, c.cmd)
+		}
+	}
+	tr, _ := Lookup("codex")
+	ev, _ := tr.Parse(PreTool, []byte(`{"hook_event_name":"PreToolUse","cwd":"/p","tool_name":"shell","tool_input":{"command":["python3","-c","import os; os.remove('x')"]}}`))
+	segs, err := guard.Analyze(ev.Call.Command, guard.POSIX)
+	if err != nil || len(segs) != 1 || segs[0].Program != "python3" || segs[0].Code != "import os; os.remove('x')" {
+		t.Errorf("an argument list is one command with its inline code: %+v %v", segs, err)
 	}
 }
 

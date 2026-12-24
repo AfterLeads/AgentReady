@@ -2,6 +2,8 @@ package engine
 
 import (
 	"bytes"
+	"io"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -44,6 +46,22 @@ var (
 	mediaExt      = []string{".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".bmp", ".svg", ".pdf", ".woff", ".woff2", ".ttf", ".otf", ".eot", ".mp3", ".mp4", ".webm", ".wav", ".ogg"}
 )
 
+// readHead returns up to n bytes from the start of a regular file (or a link to one), however large the file: a
+// compiled program is often larger than what read takes whole. Nothing for anything else.
+func readHead(p string, n int) []byte {
+	if st, err := platform.Stat(p); err != nil || !st.Mode().IsRegular() {
+		return nil
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	b := make([]byte, n)
+	k, _ := io.ReadFull(f, b)
+	return b[:k]
+}
+
 // BaselineReport evaluates the Level 1 controls of the OSPS Baseline from the repository as committed: the files it
 // holds, the checks and the local rules. Controls about the hosting service or the project's people are listed as
 // manual, with what to check. It reads only; nothing leaves the machine.
@@ -67,7 +85,7 @@ func (e *Engine) BaselineReport() (*BaselineReport, error) {
 	}
 	root := e.Work.Dir
 	read := func(p string) string {
-		b, err := platform.ReadFile(filepath.Join(root, filepath.FromSlash(p)), 1<<20)
+		b, err := readRegular(filepath.Join(root, filepath.FromSlash(p)), 1<<20)
 		if err != nil {
 			return ""
 		}
@@ -206,10 +224,7 @@ func (e *Engine) BaselineReport() (*BaselineReport, error) {
 		if slices.Contains(mediaExt, ext) {
 			continue
 		}
-		head := []byte(read(f))
-		if len(head) > 8000 {
-			head = head[:8000]
-		}
+		head := readHead(filepath.Join(root, filepath.FromSlash(f)), 8000)
 		switch {
 		case slices.Contains(executableExt, ext) || bytes.HasPrefix(head, []byte("\x7fELF")) || bytes.HasPrefix(head, []byte("MZ")) ||
 			bytes.HasPrefix(head, []byte{0xcf, 0xfa, 0xed, 0xfe}) || bytes.HasPrefix(head, []byte{0xca, 0xfe, 0xba, 0xbe}):

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"github.com/afterleads/agentready/internal/plan"
 	"github.com/afterleads/agentready/internal/platform"
 	"github.com/afterleads/agentready/internal/state"
+	"github.com/afterleads/agentready/internal/vault"
 )
 
 // Results of a consistency check.
@@ -108,14 +108,14 @@ func (e *Engine) Resume(checkOnly bool) (*ResumeReport, error) {
 	repair := !checkOnly
 
 	// C1: stale locks. The vault lock is taken over by the change below; the merge lock is removed here.
-	staleLocks := map[string]bool{}
+	staleLocks := map[string]vault.LockInfo{}
 	for _, name := range []string{"lock", "merge.lock"} {
 		h, held := e.V.ReadLock(name)
 		if !held {
 			continue
 		}
 		if h.Host == platform.Hostname() && h.PID != platform.PID() && !platform.ProcessAlive(h.PID) {
-			staleLocks[name] = true
+			staleLocks[name] = h
 		}
 	}
 	switch {
@@ -150,11 +150,15 @@ func (e *Engine) Resume(checkOnly bool) (*ResumeReport, error) {
 		add(ConsistencyCheck{ID: "C2", Name: "worklog", Result: CheckOK, Detail: fmt.Sprintf("%d events, chain intact", v.Events)})
 	}
 
-	// C3: the snapshot on disk against the worklog.
+	// C3: the snapshot on disk against the worklog. A worklog that fails its check is not rebuilt from: the rebuild
+	// would take in whatever was changed in it, so the snapshot stays as it is until a human restores the worklog.
 	disk := state.New()
 	snapshotStale := false
 	snapshotDetail, snapshotEdited := "", false
-	if ok, _ := e.V.ReadJSON("state/state.json", disk); ok {
+	if !chainOK {
+		add(ConsistencyCheck{ID: "C3", Name: "snapshot", Result: CheckFail, Detail: "not compared with a rebuild: the worklog fails its integrity check (C2), so a rebuild from it is not trusted",
+			Do: "a human restores the worklog from the vault history (git -C .agentready log); the snapshot is kept until then"})
+	} else if ok, _ := e.V.ReadJSON("state/state.json", disk); ok {
 		switch {
 		case disk.LastSeq != e.State.LastSeq || disk.LastHash != e.State.LastHash:
 			snapshotStale, snapshotDetail = true, fmt.Sprintf("snapshot at event %d, worklog at %d", disk.LastSeq, e.State.LastSeq)
@@ -164,6 +168,7 @@ func (e *Engine) Resume(checkOnly bool) (*ResumeReport, error) {
 		}
 	}
 	switch {
+	case !chainOK:
 	case !snapshotStale:
 		add(ConsistencyCheck{ID: "C3", Name: "snapshot", Result: CheckOK, Detail: fmt.Sprintf("agrees with the worklog at event %d", e.State.LastSeq)})
 	case repair:
@@ -442,7 +447,7 @@ func (e *Engine) Resume(checkOnly bool) (*ResumeReport, error) {
 			}
 			for _, name := range sortedKeys(staleLocks) {
 				if name == "merge.lock" {
-					if err := platform.Remove(e.V.Path("state", name)); err != nil && !os.IsNotExist(err) {
+					if err := e.V.RemoveStaleLock(name, staleLocks[name]); err != nil {
 						return err
 					}
 				}

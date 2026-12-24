@@ -127,7 +127,7 @@ git.merge.mode                       local
 git.protected_branches               ["auto"]
     branches no agent may commit to directly; auto means the default branch
 git.push                             auto
-    whether push runs (auto), waits for a human (manual) or never runs
+    when branches are pushed: after task done and a merge (auto), only by 'agentready push' (manual), or never
 git.remote                           origin
     the remote that push and fetch use
 git.tags.phase                       phase-{nn}-done

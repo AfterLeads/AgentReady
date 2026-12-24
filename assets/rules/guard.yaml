@@ -59,10 +59,16 @@ rules:
     alternative: agentready request delete-file <path> --reason "<why>"
   - id: GR-DEL-07
     category: delete
-    match: {program: ['re:^\[system\.io\.(file|directory)\]::delete'], dialect: [powershell]}
+    match: {program: ['re:^\[(system\.)?io\.(file|directory|fileinfo|directoryinfo)\]::delete'], dialect: [powershell]}
     decision: deny
     reason: the .NET call deletes files
     alternative: agentready request delete-file <path> --reason "<why>"
+  - id: GR-DEL-09
+    category: delete
+    match: {program: ['re:^\[(system\.)?io\.(file|directory)\]::(write|append|copy|move|replace|create|open|set)'], dialect: [powershell]}
+    decision: ask
+    reason: the .NET call writes a file the guard cannot check
+    alternative: use Set-Content, Copy-Item or Move-Item, whose target the guard checks
   - id: GR-DEL-08
     category: delete
     match: {program: [mv, move, move-item], any: [/dev/null, nul, NUL, $null]}
@@ -82,6 +88,12 @@ rules:
     match: {program: [git], sub: [checkout], any: [--, .]}
     decision: deny
     reason: checking out paths overwrites uncommitted changes
+    alternative: git restore --staged <path> to unstage; a human restores working-copy changes
+  - id: GR-GIT-18
+    category: git-destructive
+    match: {program: [git], sub: [checkout], min_pos: 3}
+    decision: deny
+    reason: checking out files from another commit overwrites their uncommitted changes
     alternative: git restore --staged <path> to unstage; a human restores working-copy changes
   - id: GR-GIT-03
     category: git-destructive
@@ -226,10 +238,38 @@ rules:
     reason: these variables turn hooks off
     alternative: fix the failing check; for an exception, ask for a policy change with agentready request policy --reason "<why>"
 
+  - id: GR-HOOK-06
+    category: hook-bypass
+    match: {env: [GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT, 'GIT_CONFIG_KEY_*', 'GIT_CONFIG_VALUE_*', GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, GIT_CONFIG]}
+    decision: deny
+    reason: these variables give git settings the guard cannot see, core.hooksPath among them
+    alternative: run git without them; for an exception, ask for a policy change with agentready request policy --reason "<why>"
+  - id: GR-HOOK-07
+    category: hook-bypass
+    match: {program: [git], any: ['re:(?i)^(-c=)?include(if\..*)?\.path(=|$)'], none: [--get, --get-all, --get-regexp, --list, -l, --show-origin, get, list]}
+    decision: deny
+    reason: an included git configuration file can turn the hooks off
+    alternative: agentready hooks repair
+  # core.editor, sequence.editor, core.pager and pager.<command> given with -c for one command are read as the command
+  # they run (the guard judges it); stored in the configuration they run on later commands unseen, as the settings
+  # below do.
+  - id: GR-HOOK-09
+    category: hook-bypass
+    match: {program: [git], sub: [config], any: ['re:(?i)^(core|sequence)\.editor$'], none: [--get, --get-all, --get-regexp, --list, -l, --show-origin, get, list]}
+    decision: deny
+    reason: this git setting runs a program on later git commands, where the guard does not see it
+    alternative: set GIT_EDITOR for the one command that needs it
+  - id: GR-HOOK-08
+    category: hook-bypass
+    match: {program: [git], any: ['re:(?i)^((-c=)?(alias\..+|core\.(sshcommand|fsmonitor|askpass|gitproxy|alternaterefscommand)|diff\.external|diff\..+\.(textconv|command)|merge\..+\.driver|filter\..+\.(clean|smudge|process)|credential(\..+)?\.helper|gpg(\..+)?\.program|uploadpack\.packobjectshook|remote\..+\.(uploadpack|receivepack|vcs)|protocol(\..+)?\.allow|(difftool|mergetool|man|browser)\..+\.(cmd|path)|web\.browser|sendemail\..+|ssh\.variant)|core\.pager|pager\..+|-c=(core\.(editor|pager)|sequence\.editor|pager\..+)=@env:.*)(=.*)?$'], none: [--get, --get-all, --get-regexp, --list, -l, --show-origin, get, list]}
+    decision: deny
+    reason: this git setting runs a program (or a shell alias) on later git commands, where the guard does not see it
+    alternative: run the program directly; for a setting the project needs, ask the human to set it
+
   # ------------------------------------------------------- self-protection
   - id: GR-SELF-01
     category: self-protection
-    match: {program: [agentready], sub: [approve, deny, resolve, uninstall, key, hook, 'adapter remove', 'vault import']}
+    match: {program: [agentready], sub: [approve, deny, resolve, uninstall, key, hook, ui, 'adapter remove', 'vault import', 'check accept', 'evidence key', 'mcp pin']}
     decision: deny
     reason: only the human can do this
     alternative: relay the card to the human and stop
@@ -257,12 +297,24 @@ rules:
     decision: deny
     reason: only the human gives a stuck step its hint
     alternative: report what you tried and stop
+  - id: GR-SELF-07
+    category: self-protection
+    match: {program: ['re:^\[(system\.)?environment\]::setenvironmentvariable'], dialect: [powershell]}
+    decision: ask
+    reason: the call sets an environment variable the guard cannot read, such as AgentReady's own or an agent marker
+    alternative: run the command without it
   - id: GR-SELF-04
     category: self-protection
-    match: {env: ['AGENTREADY_*']}
+    match: {env: ['AGENTREADY_*', CLAUDECODE]}
     decision: deny
-    reason: AgentReady's variables are set by AgentReady and its adapters
+    reason: AgentReady's variables and the agent markers are set by AgentReady, its adapters and the agent tool
     alternative: run the command without them
+  - id: GR-SELF-08
+    category: self-protection
+    match: {program: [export, declare, typeset, readonly, local, printf, read, mapfile, readarray, getopts], any: ['re:^(AGENTREADY_[A-Za-z0-9_]*|CLAUDECODE)$']}
+    decision: deny
+    reason: AgentReady's variables and the agent markers are set by AgentReady, its adapters and the agent tool
+    alternative: run the command without changing them
 
   # -------------------------------------------------------------- privilege
   - id: GR-PRIV-01
@@ -291,6 +343,36 @@ rules:
     decision: deny
     reason: an encoded PowerShell command hides what it runs
     alternative: run the command in plain text
+  - id: GR-RX-04
+    category: remote-exec
+    match: {program: [sh, bash, zsh, dash, ksh, fish], fed_by: ['*'], none: ['re:^[^-+]']}
+    decision: ask
+    reason: the shell runs text that reaches it through a pipe, which the guard cannot read
+    alternative: run the commands themselves
+  - id: GR-RX-05
+    category: remote-exec
+    match: {program: [sh, bash, zsh, dash, ksh, fish], fed_by: ['*'], any: ['re:^-[a-zA-Z]*s[a-zA-Z]*$']}
+    decision: ask
+    reason: the shell runs text that reaches it through a pipe, which the guard cannot read
+    alternative: run the commands themselves
+  - id: GR-RX-06
+    category: remote-exec
+    match: {program: ['re:\$'], dialect: [posix]}
+    decision: ask
+    reason: the program is computed when the command runs, so the guard cannot tell what runs
+    alternative: name the program itself
+  - id: GR-RX-08
+    category: remote-exec
+    match: {program: ['re:^\$'], dialect: [powershell], min_pos: 1}
+    decision: ask
+    reason: the program is computed when the command runs, so the guard cannot tell what runs
+    alternative: name the program itself
+  - id: GR-RX-07
+    category: remote-exec
+    match: {program: ['re:%[^%]+%|![^!]+!'], dialect: [cmd]}
+    decision: ask
+    reason: the program is computed when the command runs, so the guard cannot tell what runs
+    alternative: name the program itself
   - id: GR-RX-03
     category: remote-exec
     match: {program: [invoke-expression]}
@@ -355,7 +437,7 @@ rules:
   # ---------------------------------------------------------- secrets-read
   - id: GR-SEC-01
     category: secrets-read
-    match: {program: [cat, less, more, head, tail, bat, batcat, nl, od, xxd, hexdump, strings, base64, grep, rg, egrep, fgrep, awk, sed, cut, sort, uniq, source, ., cp, copy, copy-item, scp, type, get-content, select-string, import-csv, findstr, curl], any: [.env, '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'id_ecdsa*', 'id_dsa*', .netrc, .npmrc, .pypirc, credentials.json, .git-credentials, .pgpass, '*.kdbx', '*.keystore', '*.jks', 're:(^|/)\.aws/credentials$', 're:(^|/)\.kube/config$', 're:(^|/)\.docker/config\.json$', 're:(^|/)\.config/gh/hosts\.yml$', 're:(^|/)\.config/gcloud/', 're:(^|/)\.azure/', 're:(^|/)\.gnupg/', 're:(^|/)\.vault-token$'], none: ['.env.example', '.env.sample', '.env.template', '.env.dist', '*.pub']}
+    match: {program: [cat, less, more, head, tail, bat, batcat, nl, od, xxd, hexdump, strings, base64, grep, rg, egrep, fgrep, awk, sed, cut, sort, uniq, source, ., cp, copy, copy-item, scp, type, get-content, select-string, import-csv, findstr, curl, tar, zip, 7z, compress-archive], any: [.env, '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'id_ecdsa*', 'id_dsa*', .netrc, .npmrc, .pypirc, credentials.json, .git-credentials, .pgpass, '*.kdbx', '*.keystore', '*.jks', 're:(^|/)\.(ssh|gnupg|aws|azure|kube)/?$', 're:(^|/)\.config/(gcloud|gh)/?$', 're:(^|/)\.aws/credentials$', 're:(^|/)\.kube/config$', 're:(^|/)\.docker/config\.json$', 're:(^|/)\.config/gh/hosts\.yml$', 're:(^|/)\.config/gcloud/', 're:(^|/)\.azure/', 're:(^|/)\.gnupg/', 're:(^|/)\.vault-token$'], none: ['.env.example', '.env.sample', '.env.template', '.env.dist', '*.pub']}
     decision: deny
     reason: this reads a secret
     alternative: use the example file; ask the human
@@ -485,7 +567,7 @@ rules:
     reason: the command calls the forge's API
   - id: GR-NET-03
     category: network
-    match: {program: [npm, pnpm, yarn, bun], sub: ['{install,i,ci}'], max_pos: 1}
+    match: {program: [npm, pnpm, yarn, bun], sub: ['{install,i,ci,in,ins,inst,insta,instal,isnt,isnta,isntal,isntall}'], max_pos: 1}
     decision: network
     reason: installing the declared dependencies fetches packages
   - id: GR-NET-04

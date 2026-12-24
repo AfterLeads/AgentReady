@@ -14,7 +14,8 @@ import (
 // an older git (the oldest supported is 2.34) gets the same answer from a three-way read-tree into a temporary
 // index followed by a content merge of every file that both sides changed.
 func (r Repo) TrialMerge(a, b string) ([]string, error) {
-	out, err := r.Run("merge-tree", "--write-tree", "--name-only", "--no-messages", a, b)
+	// -z names each path whole and as it is written: without it git quotes a name with non-ASCII letters.
+	raw, err := r.RunBytes(nil, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", a, b)
 	if err == nil {
 		return nil, nil
 	}
@@ -23,13 +24,14 @@ func (r Repo) TrialMerge(a, b string) ([]string, error) {
 		return nil, err
 	}
 	switch ge.Code {
-	case 1: // conflicts: the tree id, then one conflicting path per line
-		if strings.TrimSpace(out) == "" {
+	case 1: // conflicts: the tree id, then one conflicting path, each ended by NUL
+		parts := strings.Split(string(raw), "\x00")
+		if strings.TrimSpace(parts[0]) == "" {
 			return nil, err // no tree at all: git refused the commits (an unknown name exits 1 too)
 		}
 		var files []string
-		for _, l := range strings.Split(strings.TrimSpace(out), "\n")[1:] {
-			if l = strings.TrimSpace(l); l != "" && !has(files, l) {
+		for _, l := range parts[1:] {
+			if l != "" && !has(files, l) {
 				files = append(files, l)
 			}
 		}

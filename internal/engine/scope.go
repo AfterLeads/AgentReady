@@ -77,6 +77,8 @@ func scopePattern(g string) (string, error) {
 		return bad("it is absolute; patterns are relative to the project root")
 	case c != path.Clean(strings.TrimSuffix(c, "/")) && !strings.HasSuffix(c, "/**"):
 		return bad("it is not in its simplest form (no '..', '//' or './')")
+	case core.GlobMatch(c, "a") && core.GlobMatch(c, "a/b/c.d"): // '**/*', '*/**' and the like match every path
+		return bad("it would cover the whole project; name the directories or files the work needs")
 	}
 	for _, part := range strings.Split(c, "/") {
 		if part == ".." {
@@ -84,7 +86,8 @@ func scopePattern(g string) (string, error) {
 		}
 	}
 	first := strings.Split(c, "/")[0]
-	if first == brand.VaultDir || first == ".git" {
+	// In any case: Windows and macOS read .AgentReady/ and .GIT/ as the same folders.
+	if strings.EqualFold(first, brand.VaultDir) || strings.EqualFold(first, ".git") {
 		return bad("it lies in " + first + "/, which is never part of a task's scope")
 	}
 	return c, nil

@@ -285,3 +285,91 @@ func TestAR_AC_01355_GateInputsArePolicy(t *testing.T) {
 		}
 	}
 }
+
+// TestGateEnvironmentIsolationAndCoverageSourceArePolicy: a profiled gate's environment, its isolation and where it
+// reads coverage decide its result, so changing them weakens the policy; a gate without environment variables hashes
+// as it did before they were part of the policy, and isolating a gate tightens it.
+func TestGateEnvironmentIsolationAndCoverageSourceArePolicy(t *testing.T) {
+	base := Defaults()
+	base.Gates = []Gate{{ID: "unit", Run: "go test ./...", Parser: "gotest", Env: map[string]string{}, Isolated: true,
+		Coverage: Coverage{Format: "gocover", Report: "coverage.out", Min: 80}}}
+	base.GateProfiles = GateProfiles{Task: []string{"unit"}}
+	approved := PolicyOf(base)
+	before := base
+	before.Gates = []Gate{base.Gates[0]}
+	before.Gates[0].Env, before.Gates[0].Isolated = nil, false
+	b, _ := json.Marshal(PolicyOf(before).Gates["unit"])
+	if !strings.Contains(string(b), `"env":null`) || strings.Contains(string(b), `"isolated":true`) {
+		t.Fatalf("a gate without environment variables or isolation hashes as before: %s", b)
+	}
+	if w := Weakenings(PolicyOf(before), approved); len(w) != 0 {
+		t.Fatalf("isolating a gate tightens: %v", w)
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(g *Gate)
+		want string
+	}{
+		{"a variable is added", func(g *Gate) { g.Env = map[string]string{"PATH": "/tmp/fake"} }, "gate unit runs with another PATH"},
+		{"isolation is switched off", func(g *Gate) { g.Isolated = false }, "gate unit isolated is switched off"},
+		{"coverage comes from another file", func(g *Gate) { g.Coverage.Report = "fake/coverage.out" }, `gate unit reads coverage from elsewhere (gocover "fake/coverage.out")`},
+		{"coverage is read in another format", func(g *Gate) { g.Coverage.Format = "lcov" }, "gate unit reads coverage from elsewhere"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := base
+			c.Gates = []Gate{base.Gates[0]}
+			tc.edit(&c.Gates[0])
+			if w := strings.Join(Weakenings(approved, PolicyOf(c)), "; "); !strings.Contains(w, tc.want) {
+				t.Fatalf("want %q in %q", tc.want, w)
+			}
+		})
+	}
+	withEnv := base
+	withEnv.Gates = []Gate{base.Gates[0]}
+	withEnv.Gates[0].Env = map[string]string{"GOFLAGS": "-race"}
+	if w := strings.Join(Weakenings(PolicyOf(withEnv), approved), "; "); !strings.Contains(w, "gate unit runs with another GOFLAGS") {
+		t.Fatalf("removing a variable weakens: %q", w)
+	}
+}
+
+// TestPullRequestModeIsAWeakerApproval: with git.merge.mode: pr a merge on GitHub decides instead of a human at the
+// terminal, so switching to it weakens the policy and switching back tightens it; a local policy hashes as before.
+func TestPullRequestModeIsAWeakerApproval(t *testing.T) {
+	local := Defaults()
+	pr := Defaults()
+	pr.Git.Merge.Mode = "pr"
+	if b, _ := json.Marshal(PolicyOf(local)); strings.Contains(string(b), "merge_mode") {
+		t.Fatalf("a local policy carries the merge mode: %s", b)
+	}
+	if w := strings.Join(Weakenings(PolicyOf(local), PolicyOf(pr)), "; "); !strings.Contains(w, "git.merge.mode changes from local to pr") {
+		t.Fatalf("switching to pull requests: %q", w)
+	}
+	if w := Weakenings(PolicyOf(pr), PolicyOf(local)); len(w) != 0 {
+		t.Fatalf("switching back to local merges tightens: %v", w)
+	}
+}
+
+// TestTheReleaseProfileIsPolicy: the release gates decide whether 'release tag' may tag a commit, so taking a gate
+// out of gate_profiles.release, or changing its command, weakens the policy; without release gates the policy hashes
+// as it did before they were part of it.
+func TestTheReleaseProfileIsPolicy(t *testing.T) {
+	base := Defaults()
+	base.Gates = []Gate{{ID: "unit", Run: "go test ./..."}, {ID: "e2e", Run: "make e2e"}}
+	base.GateProfiles = GateProfiles{Task: []string{"unit"}}
+	if b, _ := json.Marshal(PolicyOf(base)); strings.Contains(string(b), "release") {
+		t.Fatalf("the policy changed shape without release gates: %s", b)
+	}
+	with := base
+	with.GateProfiles = GateProfiles{Task: []string{"unit"}, Release: []string{"e2e"}}
+	if w := Weakenings(PolicyOf(base), PolicyOf(with)); len(w) != 0 {
+		t.Fatalf("adding a release gate weakened: %v", w)
+	}
+	if got := strings.Join(Weakenings(PolicyOf(with), PolicyOf(base)), "\n"); !strings.Contains(got, "gate_profiles.release no longer contains e2e") {
+		t.Fatalf("removing the release gate: %q", got)
+	}
+	changed := with
+	changed.Gates = []Gate{{ID: "unit", Run: "go test ./..."}, {ID: "e2e", Run: "true"}}
+	if got := strings.Join(Weakenings(PolicyOf(with), PolicyOf(changed)), "\n"); !strings.Contains(got, "gate e2e runs differently") {
+		t.Fatalf("changing the release gate's command: %q", got)
+	}
+}

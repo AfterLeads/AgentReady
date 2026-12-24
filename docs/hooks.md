@@ -18,6 +18,7 @@ repair`, when a shim is missing or changed; `doctor --fix` repairs it.
 | Hook | Refuses | Message |
 |---|---|---|
 | `pre-commit` | a commit on a protected branch (`main` and any branch in `git.protected_branches`) | `AR-E0950` |
+| | a commit on a phase's integration branch, which features reach only through `agentready merge` | `AR-E0956` |
 | | files of the vault (`.agentready/`) in the index | `AR-E0951` |
 | | a secret in the lines the commit adds (see [Secrets](#secrets)) | `AR-E0952` |
 | | a deleted tracked file that no approved `request delete-file` covers | `AR-E0953` |
@@ -29,7 +30,7 @@ repair`, when a shim is missing or changed; `doctor --fix` repairs it.
 | | with `scope.enforcement: block`, a staged path outside the active scope (see [guard.md](guard.md)) | `AR-E0961` |
 | `commit-msg` | a message outside `git.commit` (conventional commits by default, header length, sign-off), and with `git.commit.atomic.match_types` a `docs` or `test` commit that changes other files | `AR-E0954` |
 | | on the branch of a started feature, a message whose `Refs:` trailer names no active or done task of that feature | `AR-E0955` |
-| `pre-merge-commit` | a merge commit on a protected branch | `AR-E0950` |
+| `pre-merge-commit` | a merge commit on a protected branch or on a phase's integration branch | `AR-E0956` |
 | `reference-transaction` | creating, moving or rewriting a protected branch, deleting it, or deleting a tag | `AR-E0956` |
 | `pre-push` | a push to `refs/agentready/`, a deletion, a force push, and commits on a protected branch that are not accounted for | `AR-E0957` |
 | `post-commit` | nothing: it links the commit to the tasks named in its trailer and renews the session's lease | — |
@@ -106,7 +107,9 @@ protection bases again.
 AgentReady never edits tracked files or `core.hooksPath`. With **husky**, **lefthook** or the **pre-commit**
 framework, `hooks status` prints the lines to add to the manager's configuration so that it calls AgentReady too.
 When `core.hooksPath` points into the repository's own tracked files, git runs those hooks and not the shims:
-`doctor` warns about it. A `core.hooksPath` outside the repository is refused (`AR-E0958`).
+`doctor` warns about it. A `core.hooksPath` outside the repository is refused (`AR-E0958`), also by `init`: unset it (with `--global` where it
+is set for every repository) and run `agentready hooks install`, or set the project up without the hooks meanwhile
+with `agentready init --no-hooks`.
 
 ## Secrets
 
@@ -148,7 +151,8 @@ The same rules guard the vault (AR-REQ-0614):
   take it back from the clones and forks that have it.
 - A gate with `run: "builtin:secrets"` scans the working tree as `--project` does, so `verify` and the gate profiles
   can require a tree without secrets. Unlike the other repository checks (see [checks.md](checks.md)) it does not
-  skip `checks.ignore`: a secret in test data is still a secret; allowlist known test values instead.
+  skip `checks.ignore` or files larger than 8 MB: a secret in test data or a large dump is still a secret; allowlist
+  known test values instead.
 
 ### Redaction
 
@@ -162,7 +166,8 @@ refusal repeats a bad argument. Before any of these is written, every value a na
 | Hook answers | the reason and context an agent tool receives, on standard output and standard error |
 | Worklog events | every string of an event's subject and data, before it is hashed into the chain |
 | Recorded commands | the post-tool journal and the `cmd.observed` events folded from it |
-| Gate logs | each gate's output, before it is stored under `state/runs/` |
+| Gate logs and reports | each gate's output, before it is stored under `state/runs/`; the text files a gate writes into its run folder (`AGENTREADY_REPORT_DIR`) and the copy `evidence import` keeps of a report, before the run is committed |
+| `agentready run` | the command line and the output stored under `state/runs/`, and the vault commit that records them (the output shown on the terminal is the command's own) |
 | Refusals and warnings | what, why, do and details, in text and in `--json` |
 
 Redaction uses the named rules only (private keys, AWS keys, GitHub tokens, provider tokens, JWTs, quoted secret

@@ -86,3 +86,35 @@ func TestATrialMergeIsCleanForAnAncestorAndRefusesUnknownCommits(t *testing.T) {
 		t.Fatal("has")
 	}
 }
+
+// TestATrialMergeNamesAConflictingFileAsItIsWritten: a file whose name holds non-ASCII letters and a space is named as
+// it is written, not in git's quoted octal form.
+func TestATrialMergeNamesAConflictingFileAsItIsWritten(t *testing.T) {
+	r := mergeRepo(t)
+	name := "سجل ملف.txt"
+	path := filepath.Join(r.Dir, name)
+	step := func(text string, args ...string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range [][]string{{"add", "-A"}, append([]string{"commit", "-q", "-m"}, args...)} {
+			if _, err := r.Run(a...); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	step("base\n", "base2")
+	if _, err := r.Run("checkout", "-q", "-b", "side2"); err != nil {
+		t.Fatal(err)
+	}
+	step("side\n", "side2")
+	if _, err := r.Run("checkout", "-q", "main"); err != nil {
+		t.Fatal(err)
+	}
+	step("main\n", "main2")
+	files, err := r.TrialMerge("main", "side2")
+	if err != nil || !reflect.DeepEqual(files, []string{name}) {
+		t.Fatalf("TrialMerge = %q %v, want [%q]", files, err, name)
+	}
+}

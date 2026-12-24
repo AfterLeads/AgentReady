@@ -173,13 +173,18 @@ func (e *Engine) KitExport(check bool) (*KitReport, error) {
 
 // KitLint lints the vault's kit/ (or the embedded kit when the vault has none yet).
 func (e *Engine) KitLint(embedded bool) ([]adapter.Problem, string, error) {
-	var fsys fs.FS = assets.Kit
-	where := "embedded kit"
 	if !embedded {
 		if _, err := os.Stat(e.V.Path("kit", "skills")); err == nil {
-			fsys, where = os.DirFS(e.V.Path("kit")), brand.VaultDir+"/kit"
+			return lintKit(os.DirFS(e.V.Path("kit")), brand.VaultDir+"/kit")
 		}
 	}
+	return LintEmbeddedKit()
+}
+
+// LintEmbeddedKit lints the kit built into the engine; it needs no vault.
+func LintEmbeddedKit() ([]adapter.Problem, string, error) { return lintKit(assets.Kit, "embedded kit") }
+
+func lintKit(fsys fs.FS, where string) ([]adapter.Problem, string, error) {
 	ps := adapter.Lint(fsys, commandTree())
 	if ps == nil {
 		ps = []adapter.Problem{}

@@ -57,7 +57,7 @@ agent must not lose or overwrite.
 |---|---|---|
 | C1 locks | a vault or merge lock left by a process that no longer runs on this machine | `agentready resume` takes it over |
 | C2 worklog | the hash chain; an interrupted last line | `resume` removes an interrupted line; a broken chain needs a human to restore it from the vault history |
-| C3 snapshot | `state.json` against the worklog: its position, and its content against a rebuild, so a hand edit that kept the sequence number is caught | `resume` rebuilds it from the worklog |
+| C3 snapshot | `state.json` against the worklog: its position, and its content against a rebuild, so a hand edit that kept the sequence number is caught | `resume` rebuilds it from the worklog; while C2 finds a broken chain it is not compared or rebuilt, and is kept until a human restores the worklog |
 | C4 unfinished operations | a merge that started without an outcome | `resume` marks it abandoned when the target is unchanged; otherwise a human records the outcome |
 | C5 git operation | a merge, rebase, cherry-pick, revert or bisect in progress | a human finishes or aborts it; AgentReady does not touch it |
 | C6 branch | a task held in this worktree whose feature branch is not checked out | `git switch <branch>` |
@@ -116,8 +116,8 @@ A human then does one of two things:
 
 - a clean `feature update`: the branch goes back to where the update found it, reset with `--keep` where it is
   checked out, so local changes stay;
-- an import into `config.yaml` (`import repowill --write`): the earlier file comes back. A person confirms at the
-  terminal, as for the import itself.
+- an import into `config.yaml` (`import repowill --write`) or a save of the settings page (`agentready ui`): the
+  earlier file comes back. A person confirms at the terminal, as for the import itself.
 - a `checkpoint restore`: the files it replaced come back from the checkpoint it took first (see
   [execution.md](execution.md#going-back-to-a-checkpoint)).
 
@@ -130,7 +130,9 @@ a protected branch are not undone this way: a merged feature is rolled back with
 ## A message you do not recognise
 
 Every refusal carries a stable code. `agentready explain AR-E0950` prints what it means, why it appears, what to do
-and its exit code; `0950` or `e0950` work as well.
+and its exit code; `0950` or `e0950` work as well. Warnings (`AR-W0610`) are explained the same way and always exit 0.
+The rule of a check finding, such as `PLC-08`, `MEM-ID`, `KIT-NAME` or `SEC-AWS-KEY`, names the command that reports
+it.
 
 ### Messages in Arabic
 

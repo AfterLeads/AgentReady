@@ -25,7 +25,7 @@ func init() {
 		&Command{Path: "plan status", Args: "[plan]", Summary: "Show a plan's lifecycle status, revisions and drift",
 			Help: "The lifecycle status (draft, proposed, approved, active, paused, completed), the approved baseline, the revision awaiting " +
 				"a decision, every revision with its reason, and the files that changed since the baseline was approved (drift). " +
-				"Exit 1 when there is drift.",
+				"Exit 1 when there is drift and no newer revision is proposed.",
 			Examples: []string{"agentready plan status", "agentready plan status AR-PLAN-0001 --json"},
 			Who:      WhoAny, Run: runPlanStatus},
 		&Command{Path: "plan diff", Args: "[plan]", Summary: "Compare plan revisions, or a revision with the current files",
@@ -544,11 +544,13 @@ func runRun(c *Ctx) (any, error) {
 	for _, w := range rec.Warnings {
 		c.Warn(engine.WarnBudget, w)
 	}
-	if rec.ExitCode != 0 {
+	switch {
+	case rec.TimedOut:
+		c.ExitCode = 124
+	case rec.ExitCode < 0:
+		c.ExitCode = 1 // ended by a signal: no exit code of its own, and not a timeout
+	case rec.ExitCode != 0:
 		c.ExitCode = rec.ExitCode
-		if rec.ExitCode < 0 {
-			c.ExitCode = 124 // timed out
-		}
 	}
 	return rec, nil
 }

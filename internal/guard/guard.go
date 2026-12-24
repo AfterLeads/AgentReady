@@ -81,6 +81,7 @@ type Context struct {
 	Root              string                  // the project's main working tree (absolute)
 	VaultDir          string                  // the vault directory relative to Root (".agentready")
 	KeyDir            string                  // the key directory (absolute); never read or written by agents
+	Home              string                  // the user's home directory (absolute), for "~" and $HOME in commands; "": unknown
 	Temp              []string                // absolute directories an agent may write outside the project
 	Stopped           bool                    // the stop sentinel exists
 	StopReason        string                  //
@@ -283,6 +284,12 @@ func (g *Guard) decide(ctx *Context, call Call) Decision {
 		if ctx.Stopped {
 			return stopDenial(ctx)
 		}
+		if len(call.Paths)+len(call.Deletes) == 0 {
+			// A file call whose file the tool's payload does not name cannot be checked.
+			d := Unparsable(fmt.Errorf("the %s call names no file", call.Kind))
+			d.Role = role
+			return d
+		}
 		for _, p := range call.Deletes {
 			v.add(g.checkPath(ctx, call, role, p, opDelete))
 		}
@@ -315,10 +322,26 @@ func (g *Guard) decide(ctx *Context, call Call) Decision {
 				Reason:      "the command could not be read with confidence (unbalanced quotes, an unfinished substitution or here-document, or nesting too deep), so it is denied",
 				Alternative: "write the command plainly, one step at a time; " + humanPath}
 		}
+		if namesKeyDir(ctx, call.Command) {
+			v.add(keyDenial(call.Command))
+		}
 		readOnly := true
+		w := walker{ctx: ctx, dir: call.Cwd, branch: ctx.Branch}
+		if w.dir == "" {
+			w.dir = ctx.Root
+		}
 		for _, s := range segs {
-			ro := g.segment(ctx, call, role, s, v)
+			c := call
+			c.Cwd = w.dir
+			sctx := ctx
+			if w.branch != ctx.Branch {
+				copied := *ctx
+				copied.Branch = w.branch
+				sctx = &copied
+			}
+			ro := g.segment(sctx, c, role, s, v)
 			readOnly = readOnly && ro
+			w.step(s)
 		}
 		if ctx.Stopped && !readOnly {
 			return stopDenial(ctx)
@@ -428,6 +451,11 @@ func (g *Guard) segment(ctx *Context, call Call, role string, s Segment, v *verd
 	if (role == Reviewer || role == Explorer || role == Tester) && s.Program == "git" && !read {
 		v.add(roleDenial(role, "run git commands that change the repository"))
 	}
+	if s.Program == "git" && !read {
+		if d, ok := ctx.vaultRepo(call.Cwd, s); ok {
+			v.add(d)
+		}
+	}
 	for _, p := range s.Writes {
 		d := g.checkPath(ctx, call, role, p, opWrite)
 		if d.Segment == "" {
@@ -435,8 +463,22 @@ func (g *Guard) segment(ctx *Context, call Call, role string, s Segment, v *verd
 		}
 		v.add(d)
 	}
+	for _, p := range s.into {
+		// Only a denial or question about the file itself counts: the scope is judged on the target as written.
+		if d := g.checkPath(ctx, call, role, p, opWrite); d.Decision != Allow && d.Rule != "GR-SCOPE" {
+			if d.Segment == "" {
+				d.Segment = s.Text
+			}
+			v.add(d)
+		}
+	}
 	for _, p := range s.Reads {
 		v.add(g.checkPath(ctx, call, role, p, opRead))
+	}
+	if w := ctx.keyWord(call.Cwd, s); w != "" {
+		d := keyDenial(w)
+		d.Segment = s.Text
+		v.add(d)
 	}
 	return read && len(s.Writes) == 0
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/afterleads/agentready/internal/guard"
@@ -129,7 +130,8 @@ func parseHookPayload(tool, event string, payload []byte, natives map[string]str
 			return nil, fmt.Errorf("the payload has no tool_name")
 		}
 		c := call(name, sub(m, "tool_input"))
-		c.Tool, c.Cwd, c.Agent, c.Attested = tool, ev.Cwd, ev.Agent, attested
+		c.Tool, c.Agent, c.Attested = tool, ev.Agent, attested
+		c.Cwd = joinDir(ev.Cwd, c.Cwd)
 		if c.Kind == guard.KindShell && strings.TrimSpace(c.Command) == "" {
 			return nil, fmt.Errorf("a %s call without a command", name)
 		}
@@ -171,6 +173,9 @@ func claudeCall(name string, in map[string]any) guard.Call {
 	case "Glob", "Grep", "LS":
 		c.Kind = guard.KindRead
 		path("path")
+		if g := str(in, "glob"); g != "" && name == "Grep" {
+			c.Paths = append(c.Paths, g) // Grep reads the files its glob names, such as .env
+		}
 	case "Write":
 		c.Kind = guard.KindWrite
 		path("file_path")
@@ -328,6 +333,17 @@ func cursorTool(name string, in map[string]any) guard.Call {
 		c.Kind, c.Deletes = guard.KindPatch, p
 	}
 	return c
+}
+
+// joinDir is the folder a call runs in: the session's folder, or the folder the call names, relative to it.
+func joinDir(cwd, dir string) string {
+	switch {
+	case dir == "":
+		return cwd
+	case filepath.IsAbs(dir) || strings.HasPrefix(dir, "/") || strings.HasPrefix(dir, `\`) || len(dir) > 1 && dir[1] == ':' || cwd == "":
+		return dir
+	}
+	return filepath.Join(cwd, dir)
 }
 
 func nonEmpty(s string) []string {

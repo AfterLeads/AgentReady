@@ -85,6 +85,22 @@ func (e *Engine) barItem(id string) (*BarRow, error) {
 		"{allowed}", strings.Join(ids, ", "))
 }
 
+// ProductionNarrowing lists the answers that turn an earlier yes into no. Each one takes items off the production
+// bar, so only a person may give it: an agent could otherwise drop what a real product of this kind needs.
+func (e *Engine) ProductionNarrowing(answers map[string]string) []string {
+	pr := e.State.Production
+	if pr == nil || !pr.Answered {
+		return nil
+	}
+	var out []string
+	for _, k := range ProductionAnswers {
+		if pr.Data[k] && strings.EqualFold(answers[k], "no") {
+			out = append(out, strings.ReplaceAll(k, "_", "-"))
+		}
+	}
+	return out
+}
+
 // ProductionSetAnswers records what the product handles. Every answer is required, so that a missing one is never
 // read as no.
 func (e *Engine) ProductionSetAnswers(answers map[string]string) (*ProductionView, error) {

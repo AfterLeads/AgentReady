@@ -76,8 +76,8 @@ func TestInitRefusals(t *testing.T) {
 	dir := t.TempDir()
 	testkit.WriteFile(t, dir, "notes.txt", "hello")
 	r := &testkit.Runner{Dir: dir}
-	if res := r.Run("init"); res.Code != 5 || !strings.Contains(res.Stderr, "AR-E0306") {
-		t.Fatalf("files without commit: %d %s", res.Code, res.Stderr)
+	if res := r.Run("init"); res.Code != 5 || !strings.Contains(res.Stderr, "AR-E0306") || !strings.Contains(res.Stderr, "git init") {
+		t.Fatalf("files without commit, in a folder that is no repository yet (the Do starts with git init): %d %s", res.Code, res.Stderr)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 		t.Fatal("a repository was created although init refused")
@@ -173,4 +173,108 @@ func TestDoctorRepairsATornWorklogLine(t *testing.T) {
 	r.Must(t, "doctor", "--fix")
 	r.Must(t, "log", "verify")
 	r.Must(t, "doctor")
+}
+
+// TestRepairNeverRebuildsTheSnapshotFromATamperedWorklog: an event edited by hand breaks the chain; doctor --fix and
+// resume keep the snapshot instead of rebuilding it from the edited worklog, and say why.
+func TestRepairNeverRebuildsTheSnapshotFromATamperedWorklog(t *testing.T) {
+	testkit.Isolate(t)
+	dir := t.TempDir()
+	r := &testkit.Runner{Dir: dir}
+	r.Must(t, "init")
+	var first string
+	_ = filepath.WalkDir(filepath.Join(dir, ".agentready", "state", "events"), func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && first == "" {
+			first = p
+		}
+		return nil
+	})
+	b, err := os.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"mode":"new"`) {
+		t.Fatalf("the first event records the mode:\n%s", b)
+	}
+	if err := os.WriteFile(first, []byte(strings.Replace(string(b), `"mode":"new"`, `"mode":"existing"`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mode := func() any { return r.Must(t, "status", "--json").JSON(t)["data"].(map[string]any)["mode"] }
+	doc := r.Run("doctor", "--fix")
+	if doc.Code == 0 || !strings.Contains(doc.Stdout, "FAIL  worklog") || !strings.Contains(doc.Stdout, "not compared with a rebuild") || strings.Contains(doc.Stdout, "rebuilt from the worklog") {
+		t.Fatalf("doctor --fix: %d\n%s", doc.Code, doc.Stdout)
+	}
+	if m := mode(); m != "new" {
+		t.Fatalf("doctor --fix took the edited event into the state: mode %v", m)
+	}
+	if res := r.Run("resume", "--check", "--json"); res.Code == 0 || !strings.Contains(res.Stdout, "not compared with a rebuild") {
+		t.Fatalf("resume --check: %d\n%s", res.Code, res.Stdout)
+	}
+	r.Run("resume")
+	if m := mode(); m != "new" {
+		t.Fatalf("resume took the edited event into the state: mode %v", m)
+	}
+	if res := r.Run("state", "rebuild"); res.Code != 3 || !strings.Contains(res.Stderr, "AR-E1001") {
+		t.Fatalf("state rebuild of a broken worklog: %d\n%s%s", res.Code, res.Stdout, res.Stderr)
+	}
+	if m := mode(); m != "new" {
+		t.Fatalf("state rebuild took the edited event into the state: mode %v", m)
+	}
+}
+
+// TestContextNeverReadsOutsideMemory: memory/INDEX.md is a file an agent may edit, so a loading map that names a place
+// outside memory/ (with .. or an absolute path) must not print that file: it could be one the guard keeps from agents.
+func TestContextNeverReadsOutsideMemory(t *testing.T) {
+	testkit.Isolate(t)
+	dir := t.TempDir()
+	r := &testkit.Runner{Dir: dir}
+	r.Must(t, "init")
+	secret := filepath.Join(t.TempDir(), "outside.key")
+	if err := os.WriteFile(secret, []byte("SECRET-VALUE-0042\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(filepath.Join(dir, ".agentready", "memory"), secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(dir, ".agentready", "memory", "INDEX.md")
+	b, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evil := `read: ["` + filepath.ToSlash(rel) + `", "` + filepath.ToSlash(secret) + `", "CONVENTIONS.md"]`
+	text := strings.Replace(string(b), `read: ["PROJECT.md#essentials", "CONVENTIONS.md", "ACTIVE.md"]`, evil, 1)
+	if text == string(b) {
+		t.Fatalf("the index has no always rule to change:\n%s", b)
+	}
+	if err := os.WriteFile(index, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := r.Must(t, "context", "--print")
+	if strings.Contains(res.Stdout, "SECRET-VALUE-0042") {
+		t.Fatalf("context printed a file outside memory/:\n%s", res.Stdout)
+	}
+	if !strings.Contains(res.Stdout, "# Conventions") {
+		t.Fatalf("context still prints the places inside memory/:\n%s", res.Stdout)
+	}
+}
+
+// TestInitNextStepFitsTheProposedGates: init's next step asks to confirm proposed gates only when detection proposed
+// some, and asks to add the checks when it found none.
+func TestInitNextStepFitsTheProposedGates(t *testing.T) {
+	testkit.Isolate(t)
+	next := func(dir string) string {
+		r := &testkit.Runner{Dir: dir}
+		var out []string
+		for _, n := range r.Must(t, "init", "--json").JSON(t)["data"].(map[string]any)["next"].([]any) {
+			out = append(out, n.(string))
+		}
+		return strings.Join(out, "\n")
+	}
+	if n := next(t.TempDir()); strings.Contains(n, "confirm the proposed gates") || !strings.Contains(n, "add your project's checks") {
+		t.Fatalf("an empty project has no proposed gates to confirm:\n%s", n)
+	}
+	if n := next(testkit.ExistingProject(t)); !strings.Contains(n, "confirm the proposed gates") {
+		t.Fatalf("a Go project's proposed gates wait for confirmation:\n%s", n)
+	}
 }

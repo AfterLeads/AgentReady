@@ -156,6 +156,8 @@ func (e *Engine) baselineDrift(s *items.Set) map[string][]string {
 		}
 		if b := e.baselineOf(p); b != nil {
 			out[id] = plan.Compare(b.Items, plan.ManifestItems(s, p)).Files()
+		} else if broken := e.brokenBaseline(p); broken != "" {
+			out[id] = []string{broken}
 		}
 	}
 	return out

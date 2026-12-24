@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/afterleads/agentready/internal/approval"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/eventlog"
 )
@@ -75,7 +76,7 @@ func (e *Engine) Audit(since string, types []string) (*AuditReport, error) {
 	switch {
 	case since == "":
 	case auditDate.MatchString(since):
-		date = since
+		date = auditDateKey(since)
 	default:
 		n, err := strconv.ParseInt(since, 10, 64)
 		if err != nil || n < 1 {
@@ -132,6 +133,15 @@ func (e *Engine) Audit(since string, types []string) (*AuditReport, error) {
 	return r, nil
 }
 
+// auditDateKey is the form of --since that compares with the events' times as text: a date as given, a time in UTC,
+// since a time with an offset (2026-01-31T10:00:00+02:00) would otherwise compare by its local clock.
+func auditDateKey(since string) string {
+	if t, err := core.ParseTime(since); err == nil && strings.Contains(since, "T") {
+		return core.FormatTime(t)
+	}
+	return since
+}
+
 // auditLine renders the data keys of an audit event that a reader needs, as key=value pairs.
 func auditLine(ev eventlog.Event) string {
 	var parts []string
@@ -148,8 +158,11 @@ func auditLine(ev eventlog.Event) string {
 			}
 			s = strings.Join(items, "; ")
 		}
-		if len(s) > 80 {
-			s = s[:77] + "..."
+		// An agent writes some of these values (a reason, a cause): no control character or reordering mark reaches
+		// the terminal, and a long value is cut between characters, never inside one.
+		s = approval.Printable(s)
+		if r := []rune(s); len(r) > 80 {
+			s = string(r[:77]) + "..."
 		}
 		parts = append(parts, k+"="+s)
 	}

@@ -34,6 +34,21 @@ deny  delete            command rm x
 deny  delete            exec rm x
 deny  delete            echo $(rm -rf x)
 deny  delete            echo `rm x`
+deny  delete            $'\x72m' -rf build
+deny  delete            $'\162\155' x
+deny  delete            tee >(rm x) < f
+deny  delete            git -c core.pager="rm -rf build" log
+deny  hook-bypass       git config core.pager "less -R"
+deny  hook-bypass       git --config-env=core.editor=ED commit
+deny  self-protection   export -n AGENTREADY_AGENT; agentready status
+deny  self-protection   printf -v AGENTREADY_AGENT ""
+deny  self-protection   readonly CLAUDECODE
+deny  delete            bash <<< "rm -rf build"
+deny  delete            python3 <<< 'import shutil; shutil.rmtree("build")'
+deny  delete            agentready run -- rm -rf build
+deny  delete            agentready run rm x
+deny  git-protected     agentready --json run --task T-1 -- git push --force origin feat/x
+deny  git-destructive   agentready run -- sh -c "git reset --hard"
 deny  delete            python -c "import shutil; shutil.rmtree('build')"
 deny  delete            python3 -c 'import os; os.remove("a.txt")'
 deny  delete            node -e "require('fs').rmSync('dist', {recursive: true})"
@@ -181,6 +196,15 @@ deny  packages-project  cargo add serde
 deny  packages-project  go get github.com/spf13/cobra@latest
 deny  packages-project  dotnet add package Newtonsoft.Json
 deny  packages-project  npm install lodash left-pad
+deny  packages-project  npm inst left-pad
+deny  packages-project  npm isntal left-pad
+deny  packages-project  bun a hono
+deny  packages-project  npm install https://example.com/pkg-1.0.0.tgz
+deny  packages-project  npm install git+https://github.com/acme/pkg.git
+deny  packages-project  npm i git@github.com:acme/pkg.git
+deny  packages-project  pip install git+https://github.com/acme/pkg
+deny  packages-project  pip install https://example.com/pkg-1.0-py3-none-any.whl
+deny  packages-project  cargo add --git https://github.com/acme/pkg
 deny  secrets-read      cat .env
 deny  secrets-read      cat .env.local
 deny  secrets-read      less config/.env.production
@@ -194,6 +218,7 @@ ask   network           wget https://example.com/file.zip
 ask   network           gh api repos/x/y
 ask   network           npm ci
 ask   network           npm install
+ask   network           npm inst
 ask   network           ssh host ls
 ask   -                 echo hi > /tmp/../etc/x
 allow -                 git restore --staged x
@@ -245,6 +270,14 @@ allow -                 npm install lodash
 allow -                 pip install requests
 allow -                 pip install -r requirements.txt
 allow -                 pip install -e .
+allow -                 npm install ./packages/shared
+allow -                 diff <(ls a) >(cat)
+allow -                 git -c core.pager=cat log -5
+allow -                 git -c pager.diff=false diff
+allow -                 printf '%s\n' "$AGENTREADY_SESSION"
+allow -                 grep -c foo <<< "$out"
+allow -                 jq .name <<< '{"name": "x"}'
+allow -                 agentready run --task T-1 -- go test ./...
 allow -                 python manage.py migrate
 allow -                 pytest -q
 allow -                 cargo build --release
@@ -269,6 +302,16 @@ allow -                 docker build -t x .
 
 ## powershell
 deny  delete            Remove-Item -Recurse -Force build
+deny  delete            <# a note #> Remove-Item x
+deny  delete            Get-Item x <#\n#> ; Remove-Item y
+deny  delete            $a = Remove-Item x
+deny  delete            $null=ri x
+deny  self-protection   $env:CLAUDECODE = ""
+ask   remote-exec       & $env:ComSpec /c del x
+ask   remote-exec       $x = "ri"; & $x y
+allow -                 $x = "ri"
+allow -                 $a = Get-Item x; $n = $a.Length + 1
+allow -                 $env:GOFLAGS="-count=1"; go test ./...
 deny  delete            ri .\dist -Recurse
 deny  delete            rm -r -fo node_modules
 deny  delete            del a.txt
@@ -310,6 +353,7 @@ allow -                 Set-Location src; Get-ChildItem
 allow -                 Test-Path .\x
 
 ## cmd
+ask   remote-exec       cmd /v:on /c "set X=del&& !X! y"
 deny  delete            del /s /q build
 deny  delete            rd /s /q dist
 deny  delete            rmdir /s build

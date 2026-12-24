@@ -106,6 +106,17 @@ func TestScanDiffReadsAddedLinesWithTheirNumbers(t *testing.T) {
 	}
 }
 
+// TestScanDiffKeepsContentThatLooksLikeAHeader: an added line "++ state/x" reads "+++ state/x" in the diff; it must
+// not switch the scan to a skipped file and hide the secret on the next line.
+func TestScanDiffKeepsContentThatLooksLikeAHeader(t *testing.T) {
+	tok := "gh" + "p_" + strings.Repeat("Q7w", 12)
+	diff := "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -1,0 +1,3 @@\n+plain\n+++ state/log\n+t " + tok + "\n"
+	got := ScanDiff([]byte(diff), func(p string) bool { return strings.HasPrefix(p, "state/") })
+	if len(got) != 1 || got[0].Where() != "x.md:3" {
+		t.Fatalf("findings: %+v", got)
+	}
+}
+
 func TestRedactReplacesValuesAndKeepsEverythingElse(t *testing.T) {
 	gh := "gh" + "p_" + strings.Repeat("Zx9", 12)
 	aws := "AK" + "IA" + "Q3XZ7WTPLM2RNB4K"

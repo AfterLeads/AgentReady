@@ -88,6 +88,12 @@ func TestToolCallMappings(t *testing.T) {
 			t.Errorf("%s %s: got kind %q command %q path %q dialect %q, want %+v", c.name, c.tool, got.Kind, got.Command, path, got.Dialect, c.want)
 		}
 	}
+	if c := claudeCall("Grep", map[string]any{"pattern": "KEY", "path": ".", "glob": ".env"}); !slices.Equal(c.Paths, []string{".", ".env"}) {
+		t.Errorf("a Grep reads the files its glob names: %v", c.Paths)
+	}
+	if c := openCodeCall("grep", map[string]any{"pattern": "KEY", "include": ".env"}); !slices.Equal(c.Paths, []string{".env"}) {
+		t.Errorf("an opencode grep reads the files its include names: %v", c.Paths)
+	}
 	if c := cursorTool("Delete", map[string]any{"path": "x"}); !slices.Equal(c.Deletes, []string{"x"}) {
 		t.Errorf("a cursor delete names %v", c.Deletes)
 	}

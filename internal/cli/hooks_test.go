@@ -199,8 +199,8 @@ func TestAR_AC_09162_ReplaceIsHumanAndBacksUpTheForeignHook(t *testing.T) {
 		writeHook(t, filepath.Join(dir, ".git", "hooks", "pre-push"), "exit 0")
 	})
 	agent := &testkit.Runner{Dir: dir, Env: map[string]string{"AGENTREADY_AGENT": "1"}}
-	if res := agent.Run("hooks", "install", "--replace"); res.Code != 5 {
-		t.Fatalf("--replace outside the human channel: %d %s", res.Code, res.Stderr)
+	if res := agent.Run("hooks", "install", "--replace"); res.Code != 5 || !strings.Contains(res.Stderr, "run in their own terminal: agentready hooks install --replace\n") {
+		t.Fatalf("--replace outside the human channel, naming the command with its flag: %d %s", res.Code, res.Stderr)
 	}
 	if res := r.RunHuman("hooks", "install", "--replace"); res.Code != 0 {
 		t.Fatalf("human --replace: %d %s%s", res.Code, res.Stdout, res.Stderr)

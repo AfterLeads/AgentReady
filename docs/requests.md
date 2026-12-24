@@ -18,7 +18,7 @@ why; only a human decides, in their own terminal; and an approved request is use
    AgentReady approval needed — AR-RQ-0003 (request delete-file)
    Effect  : stage the deletion of docs/old.md for the next commit
    Exact   : git rm -- docs/old.md
-   Risk    : low: the file stays in the history and can be restored with git restore
+   Risk    : low: the file stays in the history; the deletion is staged for your next commit
    Reason  : superseded by docs/guide.md
    Task    : AR-TASK-0007
    Approve : in your own terminal →  agentready approve AR-RQ-0003
@@ -54,11 +54,16 @@ why; only a human decides, in their own terminal; and an approved request is use
 | `dependency --name N --version V --licence L` or `dependency --file F [--licence L]` | nothing to run: the `pre-commit` hook accepts commits that add or change N to version V, or that stage exactly the recorded content of the manifest or lockfile F. The licence must be on `deps.licences` (an SPDX expression such as `MIT OR Apache-2.0` passes when one alternative is allowed). See [Dependencies](#dependencies) | never; the record stays valid for that version or that content |
 | `waiver --gate G (--task T \| --feature F)` | nothing to run: the next `task done T`, or the next `verify --feature F` and the merge that uses it, skips gate G. The waiver is bound to the branch tip it was approved at; a new commit voids it, and it never applies to a tree with uncommitted changes. The run that skips the gate is not a full run and records the waiver | by the `task done` or the merge that used it |
 
+A request that is not decided before its expiry (`approval.expiry_hours`) expires, and so does an approved one that
+has not run by then. Approved `scope` and `dependency` requests are standing records: the expiry no longer applies to
+them.
+
 `worktree-remove`, `remote-protect` and `rollback` requests are not filed by hand (`AR-E0828`). Every deletion stays recoverable: from history, from the archive tag, from the
 request record or from the backup.
 
 A path must lie inside the working tree and outside the vault and `.git`. A protected branch (listed in
-`git.protected_branches`, or the default branch under `auto`) cannot be requested for deletion. A branch that is
+`git.protected_branches`, or the default branch under `auto`) cannot be requested for deletion, and neither can a name
+that differs from one only in capitals (on Windows and macOS `MAIN` and `main` are the same branch file). A branch that is
 checked out in a worktree is not deleted.
 
 One-time tokens live in `state/tokens/<id>.json` with their purpose, the ref, the expected old and new object and an
@@ -73,7 +78,7 @@ A commit that changes a dependency manifest or a lockfile needs a dependency rec
 | File | What needs a record |
 |---|---|
 | `go.mod`, `package.json`, `composer.json`, `Cargo.toml`, `pyproject.toml` (PEP 621, dependency groups and Poetry), `requirements*.txt` | each direct dependency the commit adds or moves to another version, compared with `HEAD`; removing one needs nothing |
-| a lockfile (`go.sum`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `composer.lock`, `Gemfile.lock`, …) | nothing when its manifest in the same directory is staged in the same commit, which is checked on its own; alone, a record of its exact content |
+| a lockfile (`go.sum`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `composer.lock`, `Gemfile.lock`, …) | nothing when its manifest in the same directory is staged in the same commit and changes a dependency there, which is checked on its own (or the manifest has an approved record of its content); otherwise, as when it changes alone or beside an edit of the manifest that changes no dependency, a record of its exact content |
 | a manifest AgentReady does not read (`Gemfile`, `Pipfile`, `pom.xml`, `build.gradle`, `*.csproj`, …) or one that does not parse | a record of its exact content |
 
 A dependency is covered by an entry in `deps.preapproved` (`name`, or `name@version` for one version only) or by an
@@ -106,9 +111,11 @@ card carries the `SANDBOX` banner. A `policy` request is always decided by a hum
 ## The approved policy
 
 The policy is the part of `config.yaml` that guards the work: the profile, the protected branches, the gates named
-by a gate profile (command, parser, report, coverage), the gate profiles, the attempt, round and repeat limits,
-budgets, approval settings, required review lenses and security globs, the minimum plan completeness, scope, deps,
-guard and Definition-of-Done settings, the `checks` settings once a gate in a profile runs a repository check, and the commit rules of `git.commit` (identity, size, signing) once one is set. Everything else may change freely.
+by a gate profile (command, parser, report, coverage, environment variables, isolation, paths and inputs), the gate
+profiles (task, feature, merge, phase and release), the attempt, round and repeat limits, budgets, approval settings, required review lenses and security
+globs, the minimum plan completeness, scope, deps, guard and Definition-of-Done settings, the merge mode
+(`git.merge.mode`), the `checks` settings once a gate in a profile runs a repository check, and the commit rules of
+`git.commit` (identity, size, signing) once one is set. Everything else may change freely.
 
 At every changing command AgentReady compares the policy of `config.yaml` with the approved one:
 
@@ -121,11 +128,12 @@ At every changing command AgentReady compares the policy of `config.yaml` with t
   `policy` request for exactly this configuration is approved. The next changing command then adopts it
   (`policy.approved`) and uses the request up. Reading commands keep working.
 
-Weaker means: removing a gate from a profile, changing a gate's command, parser or report, lowering or switching off
-its coverage floor, raising a limit or a budget (or removing it), loosening the budget mode, the approval settings,
-the review lenses or model diversity, the plan completeness, scope, deps or guard settings, removing a protected
-branch, a placeholder pattern or the new-skip check, or selecting a weaker profile (`sandbox` < `lazy` <
-`guarded` < `phase-gated`).
+Weaker means: removing a gate from a profile, changing a gate's command, parser or report, adding, removing or
+changing one of its `env` variables, switching off its `isolated` run, lowering or switching off its coverage floor
+or reading its coverage from another file or format, raising a limit or a budget (or removing it), loosening the
+budget mode, the approval settings, the review lenses or model diversity, the plan completeness, scope, deps or
+guard settings, switching `git.merge.mode` from `local` to `pr`, removing a protected branch, a placeholder pattern
+or the new-skip check, or selecting a weaker profile (`sandbox` < `lazy` < `guarded` < `phase-gated`).
 
 The approved policy is kept in `state/policy.json`, and its SHA-256 hash in the worklog. A record that no longer
 matches its hash is refused; `agentready doctor` reports it with the way back (`git -C <vault> log --
@@ -161,6 +169,7 @@ Outside the human channel (no terminal, an agent marker, a wrong code) the clear
 - **The policy check runs after the approval sweep and before the command**, so an approved policy request adopted
   by a command is used up in the same worklog transaction.
 - **Commands exempt from the policy check**: `init`, `request policy|list|show|cancel`, `approve`, `deny`, `stop`,
-  `key rotate`, `doctor` and `state rebuild`, so that a weaker configuration can always be approved, stopped or
-  repaired.
+  `key rotate`, `doctor`, `state rebuild`, `hooks install`, `hooks repair`, `uninstall` and `vault import`, and what
+  the git hooks record (a commit linked to its task, a blocked commit), so that a weaker configuration can always be
+  approved, stopped or repaired and never hides what happened in the repository.
 - **The checkpoint an interrupted command writes before refusing** arrives with recovery.

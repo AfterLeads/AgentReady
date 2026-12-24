@@ -67,7 +67,7 @@ var descriptions = map[string]string{
 	"git.merge.after_merge":           "what happens to a merged branch: keep it, or archive it with a tag and a delete request",
 	"git.merge.mode":                  "how features merge: locally with --no-ff, or through a pull request",
 	"git.protected_branches":          "branches no agent may commit to directly; auto means the default branch",
-	"git.push":                        "whether push runs (auto), waits for a human (manual) or never runs",
+	"git.push":                        "when branches are pushed: after task done and a merge (auto), only by 'agentready push' (manual), or never",
 	"git.remote":                      "the remote that push and fetch use",
 	"git.tags.phase":                  "the name of the tag that marks a closed phase; {nn}, {phase} and {plan} are filled in",
 	"git.tags.release":                "the pattern a release tag name must match",

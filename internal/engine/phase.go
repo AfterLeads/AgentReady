@@ -425,6 +425,12 @@ func (e *Engine) PhaseClose(id string) (*PhaseCloseResult, error) {
 	if _, err := e.RequireSession("phase close"); err != nil {
 		return nil, err
 	}
+	// The policy check comes first, as for every changing command: the Definition of Done and the human gate below
+	// read config.yaml, and in integration-branch mode the phase merges into the protected branch before its record.
+	// A weaker configuration (approval.phase_gate: auto, a gate taken out of the phase profile) must not get that far.
+	if err := e.Mutate("phase close", func(*Tx) error { return nil }); err != nil {
+		return nil, err
+	}
 	s, err := e.LoadItems()
 	if err != nil {
 		return nil, err
@@ -443,7 +449,9 @@ func (e *Engine) PhaseClose(id string) (*PhaseCloseResult, error) {
 	if !d.Ready {
 		return nil, d.notReady("AR-E0941", "{phase}")
 	}
-	if ok, _ := e.Work.Ok("check-ref-format", "refs/tags/"+d.Tag); !ok {
+	// git tag refuses a name that starts with a dash, which check-ref-format accepts inside refs/tags/; on the command
+	// line such a name would be read as an option.
+	if ok, _ := e.Work.Ok("check-ref-format", "refs/tags/"+d.Tag); !ok || strings.HasPrefix(d.Tag, "-") {
 		return nil, core.M("AR-E0944", "{tag}", d.Tag)
 	}
 	if at, ok, err := e.Work.RevParse("refs/tags/" + d.Tag + "^{commit}"); err != nil {
@@ -489,7 +497,7 @@ func (e *Engine) PhaseClose(id string) (*PhaseCloseResult, error) {
 		if _, ok, err := e.Work.RevParse("refs/tags/" + d.Tag); err != nil {
 			return err
 		} else if !ok {
-			if _, err := e.Work.Run("tag", "-a", "-m", msg, d.Tag, d.Head); err != nil {
+			if _, err := e.Work.Run("tag", "-a", "-m", msg, "--", d.Tag, d.Head); err != nil {
 				return gitx.Wrap(err)
 			}
 		}

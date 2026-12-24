@@ -24,6 +24,28 @@ func TestClassifyTiers(t *testing.T) {
 		{"delete pre-existing", Change{Files: []File{{Path: "old.go", Status: 'D', Existed: true}}}, T3},
 		{"delete own new file", Change{Files: []File{{Path: "tmp.go", Status: 'D'}}}, T1},
 		{"high risk", Change{Files: []File{{Path: "a.go", Status: 'M'}}, Risk: "high"}, T3},
+		// Settings that make an agent tool start a program, and the instructions of every tool AgentReady supports.
+		{"MCP servers", Change{Files: []File{{Path: ".mcp.json", Status: 'A'}}}, T3},
+		{"VS Code MCP servers", Change{Files: []File{{Path: ".vscode/mcp.json", Status: 'A'}}}, T3},
+		{"OpenCode settings", Change{Files: []File{{Path: "opencode.jsonc", Status: 'A'}}}, T3},
+		{"Gemini instructions", Change{Files: []File{{Path: "GEMINI.md", Status: 'M'}}}, T3},
+		{"Gemini settings", Change{Files: []File{{Path: ".gemini/settings.json", Status: 'M'}}}, T3},
+		{"Copilot instructions", Change{Files: []File{{Path: ".github/copilot-instructions.md", Status: 'A'}}}, T3},
+		{"Copilot hooks", Change{Files: []File{{Path: ".github/hooks/x.json", Status: 'A'}}}, T3},
+		{"Cline rules", Change{Files: []File{{Path: ".clinerules/x.md", Status: 'A'}}}, T3},
+		{"Windsurf rules", Change{Files: []File{{Path: ".windsurf/rules/x.md", Status: 'A'}}}, T3},
+		{"Roo settings", Change{Files: []File{{Path: ".roo/mcp.json", Status: 'A'}}}, T3},
+		{"Cursor rules file", Change{Files: []File{{Path: ".cursorrules", Status: 'A'}}}, T3},
+		{"shared skills", Change{Files: []File{{Path: ".agents/skills/x/SKILL.md", Status: 'A'}}}, T3},
+		{"Claude local instructions", Change{Files: []File{{Path: "CLAUDE.local.md", Status: 'A'}}}, T3},
+		// A file system that ignores case reads these as the agent's instructions and settings.
+		{"instructions in other case", Change{Files: []File{{Path: "claude.md", Status: 'A'}}}, T3},
+		{"settings in other case", Change{Files: []File{{Path: ".Claude/settings.json", Status: 'A'}}}, T3},
+		{"workflow in other case", Change{Files: []File{{Path: ".GitHub/Workflows/ci.yml", Status: 'A'}}}, T3},
+		{"security path in other case", Change{Files: []File{{Path: "internal/Auth/login.go", Status: 'M'}}}, T2},
+		// A build script runs code, though its name ends in .txt.
+		{"CMake build", Change{Files: []File{{Path: "CMakeLists.txt", Status: 'M'}}}, T2},
+		{"nested CMake build", Change{Files: []File{{Path: "src/CMakeLists.txt", Status: 'M'}}}, T2},
 	}
 	for _, c := range cases {
 		got, why := Classify(c.c, r)

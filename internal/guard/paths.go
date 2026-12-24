@@ -33,6 +33,14 @@ var secretPaths = []string{"**/.aws/credentials", "**/.aws/sso/cache/**", "**/.a
 	"**/Google/Chrome/*/Login Data", "**/Microsoft/Edge/*/Login Data", "**/.config/rclone/rclone.conf",
 	"**/.terraform.d/credentials.tfrc.json", "**/.cargo/credentials.toml", "**/.gem/credentials", "**/.vault-token"}
 
+// agentSettings are the project files where agent tools read their own hooks, permissions, plugins and MCP servers
+// (Claude Code's disableAllHooks, a plugin, a server that runs code). The parts an adapter wrote are engine files;
+// any other change to them is the human's to approve.
+var agentSettings = []string{".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".codex/hooks.json",
+	".cursor/hooks.json", ".cursor/cli.json", ".cursor/mcp.json", ".gemini/settings.json", "opencode.json", "opencode.jsonc",
+	".opencode/opencode.json", ".opencode/opencode.jsonc", ".opencode/plugins/**", ".opencode/plugin/**", ".github/hooks/**",
+	".clinerules/hooks/**", ".mcp.json", ".vscode/mcp.json", ".roo/mcp.json"}
+
 // secretPathExceptions are files in those places that hold no secret.
 var secretPathExceptions = []string{"**/.ssh/*.pub", "**/.ssh/known_hosts", "**/.ssh/known_hosts.old", "**/.ssh/config"}
 
@@ -41,30 +49,57 @@ func isSecretName(p string) bool {
 	if core.GlobAny(secretNames, base) && !core.GlobAny(secretExceptions, base) {
 		return true
 	}
+	if strings.ContainsAny(base, "*?[") {
+		// A search's file pattern (Grep's glob, rg -g) reads every file it matches, hidden ones included.
+		for _, n := range secretNames {
+			sample := strings.ReplaceAll(n, "*", "x")
+			if ok, _ := path.Match(base, sample); ok && !core.GlobAny(secretExceptions, sample) {
+				return true
+			}
+		}
+	}
 	key := fold(strings.TrimPrefix(p, "/"))
-	return globFold(secretPaths, key) && !globFold(secretPathExceptions, key)
+	if globFold(secretPaths, key) && !globFold(secretPathExceptions, key) {
+		return true
+	}
+	// A folder that holds credentials (~/.ssh, ~/.aws): a search or listing of it reads them.
+	for _, sp := range secretPaths {
+		if dir := path.Dir(sp); dir != "**" && globFold([]string{dir}, key) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkPath is the path guard: outside the workspace, engine-owned paths, protected paths, approved items, role and
 // scope, in that order of reasons (the first denial wins).
 func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision {
 	allow := Decision{Decision: Allow}
-	raw := strings.ReplaceAll(strings.TrimSpace(p), `\`, "/")
-	if raw == "" || strings.Contains(raw, "$()") {
+	raw := strings.TrimSpace(p)
+	if call.Kind == KindShell {
+		// A shell fills in "~", $HOME and other variables: a path is checked as the shell will read it, and one that
+		// still holds a variable cannot be checked.
+		if r, ok := ctx.expandHome(raw, dialectOf(call)); ok {
+			raw = r
+		} else {
+			raw = "$()"
+		}
+	}
+	raw = strings.ReplaceAll(raw, `\`, "/")
+	base := call.Cwd
+	if base == "" {
+		base = ctx.Root
+	}
+	if raw == "" || strings.Contains(raw, "$()") || base == unknownDir && !rooted(raw) {
 		if op == opRead {
 			return allow
 		}
 		return Decision{Decision: Ask, Rule: "GR-PATH-DYNAMIC", Category: "path", Segment: p,
 			Reason: "the target path is computed when the command runs, so the guard cannot check it"}
 	}
-	base := call.Cwd
-	if base == "" {
-		base = ctx.Root
-	}
 	abs := ctx.abs(raw, base)
 	if ctx.KeyDir != "" && within(abs, ctx.abs(ctx.KeyDir, "/")) {
-		return Decision{Decision: Deny, Rule: "GR-PATH-KEY", Category: "secrets-read", Segment: p,
-			Reason: "the key directory holds AgentReady's signing key", Alternative: "only the human uses the key"}
+		return keyDenial(p)
 	}
 	if op == opRead {
 		if isSecretName(abs) {
@@ -162,6 +197,11 @@ func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision 
 		}
 		return d
 	}
+	if globFold(agentSettings, key) {
+		return Decision{Decision: Ask, Rule: "GR-AGENT-03", Category: "agent-bypass", Segment: p,
+			Reason:      "the file sets the agent tool's own hooks, permissions, plugins or MCP servers, which can switch AgentReady's guard off",
+			Alternative: "ask the human to change the tool's settings"}
+	}
 	if len(ctx.Scope) > 0 && !strings.HasPrefix(key, vault+"/") && !globFold(ctx.Scope, key) {
 		if ctx.ScopeEnforcement == "block" {
 			return Decision{Decision: Deny, Rule: "GR-SCOPE", Category: "scope", Segment: p,
@@ -172,6 +212,112 @@ func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision 
 			strings.Join(ctx.Scope, ", ") + "); to widen it: agentready request scope " + rel + " --reason \"<why>\""}}
 	}
 	return allow
+}
+
+func keyDenial(p string) Decision {
+	return Decision{Decision: Deny, Rule: "GR-PATH-KEY", Category: "secrets-read", Segment: p,
+		Reason: "the key directory holds AgentReady's signing key", Alternative: "only the human uses the key"}
+}
+
+// namesKeyDir reports whether a command's text names the key directory by its absolute path, in whatever program,
+// script or argument it appears.
+func namesKeyDir(ctx *Context, command string) bool {
+	if ctx.KeyDir == "" {
+		return false
+	}
+	key := strings.TrimSuffix(fold(absPath(ctx.KeyDir, "/")), "/")
+	text := fold(strings.ReplaceAll(command, `\`, "/"))
+	for i := strings.Index(text, key); i >= 0; {
+		end := i + len(key)
+		if end == len(text) || !nameRune(rune(text[end]), true) && text[end] != '-' && text[end] != '.' {
+			return true // the folder itself, not a longer name that starts the same
+		}
+		j := strings.Index(text[i+1:], key)
+		if j < 0 {
+			break
+		}
+		i += 1 + j
+	}
+	return false
+}
+
+// keyWord returns the first argument of a segment that names a path in the key directory ("~/…", $HOME/…, a
+// relative path, or the value of an option such as --file=…), or "".
+func (ctx *Context) keyWord(cwd string, s Segment) string {
+	if ctx.KeyDir == "" {
+		return ""
+	}
+	key := ctx.abs(ctx.KeyDir, "/")
+	for _, w := range append(append([]string{}, s.Args...), s.Values...) {
+		cands := []string{w}
+		if _, v, ok := strings.Cut(w, "="); ok {
+			cands = append(cands, v)
+		}
+		for _, c := range cands {
+			p, ok := ctx.expandHome(strings.TrimSpace(c), s.Dialect)
+			if !ok || p == "" || cwd == unknownDir && !rooted(p) {
+				continue
+			}
+			base := cwd
+			if base == "" || base == unknownDir {
+				base = ctx.Root
+			}
+			if within(ctx.abs(p, base), key) {
+				return w
+			}
+		}
+	}
+	return ""
+}
+
+// vaultRepo denies a git command that changes the vault's own repository: run in the vault (after a cd, or with
+// -C, --git-dir or --work-tree), it could restore, commit or revert the engine's files around its checks. A feature
+// worktree under the vault is a working tree of its own and passes.
+func (ctx *Context) vaultRepo(cwd string, s Segment) (Decision, bool) {
+	if cwd == "" {
+		cwd = ctx.Root
+	}
+	vault := strings.Trim(filepath.ToSlash(ctx.VaultDir), "/")
+	if vault == "" {
+		vault = ".agentready"
+	}
+	root := ctx.abs(ctx.Root, "/")
+	inVault := func(dir string) bool {
+		if dir == unknownDir || !within(dir, root) {
+			return false
+		}
+		rel := fold(strings.TrimPrefix(dir[len(root):], "/"))
+		v := fold(vault)
+		if rel != v && !strings.HasPrefix(rel, v+"/") {
+			return false
+		}
+		rest := strings.TrimPrefix(strings.TrimPrefix(rel, v), "/")
+		wt, name, _ := strings.Cut(rest, "/")
+		return wt != "worktrees" || name == ""
+	}
+	dir := cwd
+	if dir != unknownDir {
+		dir = ctx.abs(dir, "/")
+	}
+	dirs := []string{dir}
+	for _, g := range s.gitDirs {
+		p, ok := ctx.expandHome(g.dir, s.Dialect)
+		switch {
+		case !ok || dir == unknownDir && !rooted(p):
+			continue
+		case g.opt == "-C":
+			dir = ctx.abs(p, dir)
+			dirs = append(dirs, dir)
+		default:
+			dirs = append(dirs, ctx.abs(p, dir))
+		}
+	}
+	for _, d := range dirs {
+		if inVault(d) {
+			return engineDenial(s.Text, "the matching command (agentready help lists them); the vault's own history changes only through them"), true
+		}
+	}
+	return Decision{}, false
 }
 
 func engineDenial(p, alt string) Decision {
@@ -231,12 +377,32 @@ func approvedItem(items map[string]ApprovedItem, rel string) (ApprovedItem, bool
 func absPath(p, base string) string {
 	p = strings.ReplaceAll(strings.TrimSpace(p), `\`, "/")
 	if msysPaths {
-		p = fromMSYS(p)
+		p = windowsNames(fromMSYS(p))
 	}
 	if !strings.HasPrefix(p, "/") && !driveLetter(p) {
 		p = path.Join(absPath(base, "/"), p)
 	}
 	return path.Clean(p)
+}
+
+// windowsNames writes each name of a path as Windows opens it: a name loses its trailing dots and spaces
+// ("config.yaml." is config.yaml) and a stream suffix ("config.yaml::$DATA" is the file's own content), so another
+// spelling of a protected file is still that file. A drive letter keeps its colon.
+func windowsNames(p string) string {
+	parts := strings.Split(p, "/")
+	for i, e := range parts {
+		if i == 0 && driveLetter(e) {
+			continue
+		}
+		if j := strings.IndexByte(e, ':'); j >= 0 {
+			e = e[:j]
+		}
+		if e != "." && e != ".." {
+			e = strings.TrimRight(e, ". ")
+		}
+		parts[i] = e
+	}
+	return strings.Join(parts, "/")
 }
 
 // abs is absPath followed by the context's Resolve: the path the file system means, in the same spelling as the

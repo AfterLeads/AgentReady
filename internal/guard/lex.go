@@ -2,6 +2,7 @@ package guard
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 )
 
@@ -33,8 +34,14 @@ type tok struct {
 	val   string
 	subs  []string
 	whole bool
-	body  string // here-document body, on a "<<" redirection
+	// quoted is set when the word is nothing but one quoted string: in PowerShell a value, never a command.
+	quoted bool
+	body   string // here-document body, on a "<<" redirection
 }
+
+// psAssignHead is the target of a PowerShell assignment with its operator but the "=": $a, $env:NAME, $a.b, $a[0],
+// ${a b}, then optionally + - * / % or ??.
+var psAssignHead = regexp.MustCompile(`^\$[A-Za-z_{][\w:{}.\[\]]*([-+*/%]|\?\?)?$`)
 
 type lexer struct {
 	s       []rune
@@ -82,6 +89,13 @@ func (l *lexer) run() error {
 			l.i += 2
 		case c == '^' && l.d == Cmd && l.peek(1) == '\n':
 			l.i += 2
+		case c == '<' && l.d == PowerShell && l.peek(1) == '#':
+			// A block comment <# … #>: what follows it on the line still runs.
+			end := strings.Index(string(l.s[l.i+2:]), "#>")
+			if end < 0 {
+				return errUnparsable
+			}
+			l.i += 2 + len([]rune(string(l.s[l.i+2:])[:end])) + 2
 		case c == '#' && l.d != Cmd:
 			for l.i < len(l.s) && l.s[l.i] != '\n' {
 				l.i++
@@ -105,9 +119,13 @@ func (l *lexer) run() error {
 				l.i++
 				continue
 			}
+			start := l.i
 			w, err := l.word()
 			if err != nil {
 				return err
+			}
+			if l.i == start {
+				return errUnparsable // nothing the lexer knows starts here; never loop on it
 			}
 			// A word of digits directly followed by a redirection is a file descriptor ("2>").
 			if l.d == POSIX && isDigits(w.val) && len(w.subs) == 0 && l.i < len(l.s) && (l.s[l.i] == '>' || l.s[l.i] == '<') {
@@ -131,7 +149,7 @@ func (l *lexer) run() error {
 func (l *lexer) redirChar(c rune) bool {
 	switch c {
 	case '>':
-		return true
+		return l.d != POSIX || l.peek(1) != '(' // ">(" is a process substitution, part of the word
 	case '&':
 		return l.d == POSIX && l.peek(1) == '>'
 	case '<':
@@ -233,7 +251,7 @@ func (l *lexer) redirect(op string) error {
 		return err
 	}
 	l.out = append(l.out, tok{kind: tRedir, val: op}, w)
-	if strings.HasSuffix(op, "<<") || strings.HasSuffix(op, "<<-") {
+	if strings.HasSuffix(op, "<<") && !strings.HasSuffix(op, "<<<") || strings.HasSuffix(op, "<<-") { // "<<<" takes its word
 		l.pending = append(l.pending, len(l.out)-2)
 	}
 	return nil
@@ -278,10 +296,23 @@ func (l *lexer) word() (tok, error) {
 	t := tok{kind: tWord}
 	parts := 0
 	subOnly := true
+	quoted := false
+loop:
 	for l.i < len(l.s) {
 		c := l.s[l.i]
 		if isSpace(c) || c == '\n' {
 			break
+		}
+		if l.d == PowerShell && c == '<' && l.peek(1) == '#' {
+			return t, errUnparsable // a block comment inside a word: where it ends the word is not certain
+		}
+		if l.d == PowerShell && c == '=' && psAssignHead.MatchString(b.String()) {
+			// "$a=value": the assignment ends the target; the value is a word of its own, as PowerShell reads it.
+			b.WriteRune(c)
+			l.i++
+			parts++
+			subOnly = false
+			break loop
 		}
 		if l.sepChar(c) {
 			break
@@ -292,7 +323,7 @@ func (l *lexer) word() (tok, error) {
 		parts++
 		switch {
 		case c == '\'' && l.d != Cmd:
-			subOnly = false
+			subOnly, quoted = false, parts == 1
 			end := l.find('\'', l.i+1)
 			if end < 0 {
 				return t, errUnparsable
@@ -303,7 +334,7 @@ func (l *lexer) word() (tok, error) {
 				b.WriteRune('\'')
 			}
 		case c == '"':
-			subOnly = false
+			subOnly, quoted = false, parts == 1
 			if err := l.dquote(&b, &t); err != nil {
 				return t, err
 			}
@@ -319,7 +350,7 @@ func (l *lexer) word() (tok, error) {
 			if end >= len(l.s) {
 				return t, errUnparsable
 			}
-			b.WriteString(string(l.s[l.i+2 : end]))
+			b.WriteString(ansiC(l.s[l.i+2 : end]))
 			l.i = end + 1
 		case (c == '$' && l.peek(1) == '(' && l.d != Cmd) || (c == '@' && l.peek(1) == '(' && l.d == PowerShell):
 			inner, err := l.balanced(l.i+2, '(', ')')
@@ -388,6 +419,7 @@ func (l *lexer) word() (tok, error) {
 	}
 	t.val = b.String()
 	t.whole = subOnly && len(t.subs) == 1 && parts == 1
+	t.quoted = quoted && parts == 1
 	return t, nil
 }
 
@@ -473,6 +505,89 @@ func (l *lexer) balanced(start int, open, closer rune) (string, error) {
 		}
 	}
 	return "", errUnparsable
+}
+
+// ansiC is the value of the inside of a $'…' string: bash's backslash escapes decoded, so that $'\x72m' reads as rm.
+func ansiC(s []rune) string {
+	var b strings.Builder
+	digits := func(i, max, base int) (int, int) {
+		v, n := 0, 0
+		for n < max && i+n < len(s) {
+			d := hexDigit(s[i+n])
+			if d < 0 || d >= base {
+				break
+			}
+			v = v*base + d
+			n++
+		}
+		return v, n
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 >= len(s) {
+			b.WriteRune(s[i])
+			continue
+		}
+		i++
+		switch c := s[i]; c {
+		case 'a':
+			b.WriteByte('\a')
+		case 'b':
+			b.WriteByte('\b')
+		case 'e', 'E':
+			b.WriteByte(0x1b)
+		case 'f':
+			b.WriteByte('\f')
+		case 'n':
+			b.WriteByte('\n')
+		case 'r':
+			b.WriteByte('\r')
+		case 't':
+			b.WriteByte('\t')
+		case 'v':
+			b.WriteByte('\v')
+		case 'c':
+			if i+1 < len(s) {
+				i++
+				b.WriteRune(s[i] & 0x1f)
+			}
+		case 'x', 'u', 'U':
+			max := map[rune]int{'x': 2, 'u': 4, 'U': 8}[c]
+			v, n := digits(i+1, max, 16)
+			if n == 0 {
+				b.WriteRune('\\')
+				b.WriteRune(c)
+				continue
+			}
+			if c == 'x' {
+				b.WriteByte(byte(v))
+			} else {
+				b.WriteRune(rune(v))
+			}
+			i += n
+		case '0', '1', '2', '3', '4', '5', '6', '7':
+			v, n := digits(i, 3, 8)
+			b.WriteByte(byte(v))
+			i += n - 1
+		case '\\', '\'', '"', '?':
+			b.WriteRune(c)
+		default:
+			b.WriteRune('\\')
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+func hexDigit(r rune) int {
+	switch {
+	case r >= '0' && r <= '9':
+		return int(r - '0')
+	case r >= 'a' && r <= 'f':
+		return int(r-'a') + 10
+	case r >= 'A' && r <= 'F':
+		return int(r-'A') + 10
+	}
+	return -1
 }
 
 func (l *lexer) find(r rune, from int) int {

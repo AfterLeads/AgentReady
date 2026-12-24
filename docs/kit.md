@@ -1,6 +1,6 @@
 # Skills and agent roles
 
-AgentReady ships five skills and three agent role definitions. They are written once, in the engine, and copied to
+AgentReady ships five skills and four agent role definitions. They are written once, in the engine, and copied to
 the vault's `kit/` folder by `init` and `kit export`. Adapters for particular tools (Claude Code, OpenCode, Cursor,
 Codex) render them into each tool's own format; a tool without skill support reads the files directly.
 
