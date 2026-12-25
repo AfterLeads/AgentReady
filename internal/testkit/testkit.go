@@ -25,6 +25,16 @@ import (
 	"github.com/afterleads/agentready/internal/platform"
 )
 
+// NoGitUpkeep is the part of a git configuration that keeps git from tidying a repository up by itself (gc, repack)
+// after a commit, a merge or a fetch. On Linux and macOS git leaves that work to a background process that outlives the
+// command: in a repository with many new objects it would still write there while the test's cleanup deletes the folder
+// ("directory not empty"), and it would run beside the commands a performance budget measures.
+const NoGitUpkeep = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"
+
+// gitConfig is the user's git configuration in a test: an identity, and nothing that differs between machines.
+const gitConfig = "[user]\n\tname = Test User\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n" +
+	"[commit]\n\tgpgsign = false\n" + NoGitUpkeep
+
 // Isolate gives the test its own HOME, user directory and git configuration with an identity.
 func Isolate(t *testing.T) string {
 	t.Helper()
@@ -53,10 +63,7 @@ func Isolate(t *testing.T) string {
 	major := engine.OpenCodeMajor
 	engine.OpenCodeMajor = func(*engine.Engine) string { return "" } // whichever OpenCode this machine has
 	t.Cleanup(func() { engine.OpenCodeMajor = major })
-	Git(t, home, "config", "--global", "user.name", "Test User")
-	Git(t, home, "config", "--global", "user.email", "test@example.com")
-	Git(t, home, "config", "--global", "init.defaultBranch", "main")
-	Git(t, home, "config", "--global", "commit.gpgsign", "false")
+	WriteFile(t, home, "gitconfig", gitConfig)
 	return home
 }
 

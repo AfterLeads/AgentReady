@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/afterleads/agentready/internal/testkit"
 )
 
 // result is the outcome of one invocation.
@@ -40,6 +42,7 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, bin: bin, home: filepath.Join(root, "home"), dir: filepath.Join(root, "work")}
 	_ = os.MkdirAll(e.dir, 0o755)
 	_ = os.MkdirAll(e.home, 0o755)
+	testkit.WriteFile(t, e.home, ".gitconfig", testkit.NoGitUpkeep) // no git process outlives the test and its folder
 	e.vars = []string{
 		"HOME=" + e.home, "USERPROFILE=" + e.home, "AGENTREADY_HOME=" + filepath.Join(e.home, "ar"),
 		"GIT_CONFIG_GLOBAL=" + filepath.Join(e.home, ".gitconfig"), "GIT_CONFIG_NOSYSTEM=1",

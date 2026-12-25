@@ -383,7 +383,7 @@ func TestRestoreKeepsTheVaultsLineEndingsWithAutocrlf(t *testing.T) {
 	clone := filepath.Join(t.TempDir(), "clone")
 	testkit.Git(t, dir, "clone", "-q", dir, clone)
 	global := filepath.Join(t.TempDir(), "gitconfig")
-	testkit.WriteFile(t, filepath.Dir(global), "gitconfig", "[core]\n\tautocrlf = true\n[user]\n\tname = t\n\temail = t@example.com\n")
+	testkit.WriteFile(t, filepath.Dir(global), "gitconfig", "[core]\n\tautocrlf = true\n[user]\n\tname = t\n\temail = t@example.com\n"+testkit.NoGitUpkeep)
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	c := &testkit.Runner{Dir: clone}
 	if res := c.RunHuman("vault", "import", bundle); res.Code != 0 {

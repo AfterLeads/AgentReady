@@ -244,7 +244,8 @@ RepoWill projects, everyday commands, messages in Arabic, signed merge evidence 
   and one run shows every failure instead of only the first. What Windows does to a lock file that is being deleted is
   tested on every system, a time limit is not held against the race detector, and the coverage baseline, which is
   recorded on Linux, is compared only there (the thresholds hold everywhere). On macOS the tests take a folder's two
-  names (`/var`, `/private/var`) for one.
+  names (`/var`, `/private/var`) for one. git's own upkeep (`gc`) is off in the tests: it runs in the background and
+  could still write into a test's folder while the folder was being deleted.
 - A project with no code yet got `gates: []` from `init`. Every task must name a gate that exists, and only a human may
   change `config.yaml`, so the agent's first plan failed `lint` with "gate is not defined" and the agent could not fix
   it. When detection finds no command to run, `init` now writes the built-in repository checks (`files`, `conflicts`,
