@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/afterleads/agentready/internal/brand"
+	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/gitx"
 	"github.com/afterleads/agentready/internal/testkit"
 )
@@ -25,6 +26,26 @@ func TestVersionCompare(t *testing.T) {
 	}
 	if v, err := gitx.CheckVersion(); err != nil || v == "" {
 		t.Fatal(v, err)
+	}
+}
+
+// A repository git cannot look at is not a missing one: the error carries git's reason, without the hints around it.
+func TestTopLevelNamesWhatGitCannotRead(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	testkit.WriteFile(t, dir, ".git/bad.cfg", "[url \"C:\\Users\\me\"]\n\tinsteadOf = C:\\Users\\you\n") // backslashes git reads as escapes
+	testkit.Git(t, dir, "config", "include.path", "bad.cfg")
+	top, err := gitx.TopLevel(dir)
+	if e := core.As(err); err == nil || top != "" || e.Code != "AR-E0304" || !strings.HasPrefix(e.Why, "bad config line 2 in file ") {
+		t.Fatalf("a settings file git cannot read: %q %v", top, err)
+	}
+	bare := t.TempDir()
+	testkit.Git(t, t.TempDir(), "init", "-q", "--bare", bare)
+	if top, err := gitx.TopLevel(bare); err != nil || top != "" {
+		t.Fatalf("a bare repository has no working tree: %q %v", top, err)
+	}
+	if got := gitx.Reason("hint: x\nwarning: y\n\nfatal: the reason\nmore\n"); got != "the reason" {
+		t.Errorf("reason: %q", got)
 	}
 }
 

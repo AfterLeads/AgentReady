@@ -69,6 +69,9 @@ func (gemini) Render(ev *Event, out Output) Reply {
 			return Reply{Stdout: mustJSON(map[string]any{"decision": guard.Deny, "reason": Text(d)})}
 		}
 	case UserPrompt, SessionStart:
+		if ev.Event == UserPrompt && out.Answer != "" {
+			return answerClaude(out, guard.Deny, geminiNative[UserPrompt])
+		}
 		if out.Context != "" {
 			return Reply{Stdout: mustJSON(map[string]any{"hookSpecificOutput": claudeSpecific{
 				HookEventName: geminiNative[ev.Event], AdditionalContext: out.Context}})}
@@ -189,8 +192,13 @@ func (copilot) Render(ev *Event, out Output) Reply {
 			return Reply{Stdout: mustJSON(map[string]any{"permissionDecision": d.Decision, "permissionDecisionReason": Text(d)})}
 		}
 	case UserPrompt, SessionStart:
-		if out.Context != "" {
-			return Reply{Stdout: mustJSON(map[string]any{"additionalContext": out.Context})}
+		text := out.Context
+		if ev.Event == UserPrompt && out.Answer != "" && text == "" {
+			// Copilot's prompt hook cannot end the message or speak to the person, so the agent passes the answer on.
+			text = "AgentReady answered this command of the user itself. Show the user exactly the following text, and do nothing else:\n\n" + out.Answer
+		}
+		if text != "" {
+			return Reply{Stdout: mustJSON(map[string]any{"additionalContext": text})}
 		}
 	}
 	return Reply{}
@@ -309,6 +317,9 @@ func (cline) Render(ev *Event, out Output) Reply {
 		}
 	case UserPrompt, SessionStart:
 		a.ContextModification = out.Context
+		if ev.Event == UserPrompt && out.Answer != "" && out.Context == "" {
+			a.Cancel, a.ErrorMessage = true, out.Answer
+		}
 	}
 	return Reply{Stdout: mustJSON(a)}
 }

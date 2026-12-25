@@ -5,6 +5,7 @@ import (
 	"flag"
 	"strconv"
 
+	"github.com/afterleads/agentready/internal/approval"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/engine"
 	"github.com/afterleads/agentready/internal/gitx"
@@ -56,6 +57,17 @@ func init() {
 				c.StrFlag(fs, "branch", "", "the protected branch (default: the default branch)")
 			},
 			Run: runRemoteCheck},
+		&Command{Path: "remote trust", Args: "[remote]", Summary: "Record the address of a remote as the one protected branches follow",
+			Help: "A protected branch moves by 'git pull' only to what its remote itself reports, and only when that remote is " +
+				"the one that was trusted: the address and the git settings that decide which server answers (url.*.insteadOf, " +
+				"core.sshCommand, certificate checks, a proxy without them) are recorded in your user folder, sealed with the " +
+				"approval key. The first use of AgentReady records the remotes that exist then. Run this after you change an " +
+				"address, add a remote or move to another machine. It shows each remote with its old and new address, records what " +
+				"it showed once you type the code, and asks the remote whether it answers. Without a name it covers every " +
+				"configured remote. No password is ever recorded.",
+			Examples: []string{"agentready remote trust", "agentready remote trust upstream"},
+			Who:      WhoHuman, Mutates: true,
+			Run: runRemoteTrust},
 		&Command{Path: "ci init", Summary: "Write a GitHub Actions workflow that checks the evidence of every merge",
 			Help: "Writes " + engine.CIWorkflowPath + ": on each push to the default branch and each pull request it fetches the " +
 				"evidence notes and runs 'agentready evidence verify', with --key when " + engine.EvidencePublicKey + " is " +
@@ -116,6 +128,34 @@ func runPRSync(c *Ctx) (any, error) {
 		c.Println("No open pull requests to sync.")
 	}
 	return list, nil
+}
+
+func runRemoteTrust(c *Ctx) (any, error) {
+	name := ""
+	if len(c.Args) > 0 {
+		name = c.Args[0]
+	}
+	var plan *engine.RemoteTrust
+	e, err := human(c, func(e *engine.Engine) (string, error) {
+		var err error
+		if plan, err = e.PlanRemoteTrust(name); err != nil {
+			return "", err
+		}
+		return plan.Text(), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := e.TrustRemotes(plan); err != nil {
+		return nil, err
+	}
+	for _, v := range plan.Remotes {
+		c.Printf("Trusted %s: %s\n", approval.Printable(v.Name), approval.Printable(v.URL))
+	}
+	for _, a := range plan.Answers {
+		c.Printf("  %s\n", approval.Printable(a))
+	}
+	return plan, nil
 }
 
 func runRemoteProtect(c *Ctx) (any, error) {

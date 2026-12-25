@@ -60,7 +60,7 @@ func (e *Engine) Mandate(planID string) (*MandateView, error) {
 		v.Status, v.Approval, v.Reason = MandateRevoked, ps.Revoked, "a person revoked it; the plan's features ask a person again"
 		return v, nil
 	case ps.Mandate == "":
-		v.Reason = "the baseline was approved without a mandate: profile lazy was not on when it was approved"
+		v.Reason = "the baseline was approved without a mandate: Lazy mode was not on when it was approved; a person grants it with 'agentready mandate grant'"
 		return v, nil
 	}
 	r, err := e.readApproval(ps.Mandate)
@@ -211,6 +211,9 @@ func (e *Engine) MandateNotes() []string {
 		return nil
 	}
 	var out []string
+	if w := e.LazyWarning(); w != "" {
+		return append(out, w)
+	}
 	for _, id := range sortedKeys(e.State.Plans) {
 		if ps := e.State.Plans[id]; ps == nil || ps.Baseline == 0 {
 			continue

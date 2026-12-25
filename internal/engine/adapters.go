@@ -30,9 +30,12 @@ const (
 )
 
 func init() {
-	AdapterInstaller = func(t *Tx, tool string) error {
-		_, err := t.e.installAdapter(t, tool, nil, false)
-		return err
+	AdapterInstaller = func(t *Tx, tool string) ([]string, error) {
+		ch, err := t.e.installAdapter(t, tool, nil, false)
+		if err != nil {
+			return nil, err
+		}
+		return ch.Notes, nil
 	}
 	DoctorChecks = append(DoctorChecks, func(e *Engine, fix bool) []Check { return e.adapterChecks() })
 }
@@ -59,6 +62,7 @@ type AdapterChange struct {
 	Restored  []string `json:"restored"`
 	BackedUp  []string `json:"backed_up"` // files of the user's kept under state/backups/adapters/ before being replaced
 	Skipped   []string `json:"skipped"`   // what the adapter left alone, and why
+	Notes     []string `json:"notes,omitempty"`
 }
 
 func newChange(tool, action string) *AdapterChange {
@@ -88,6 +92,9 @@ func (e *Engine) adapterInput() (adapter.Input, []string, error) {
 	}
 	in := adapter.Input{Kit: assets.Kit, Tree: commandTree(), VaultDir: ".agentready", Engine: eng, Rules: guardRules,
 		Roles: adapter.RoleOptions{ReviewModel: e.Cfg.Review.Model, TestGlobs: lazy.Rules{TestGlobs: e.Cfg.Tests.Globs}.TestPatterns()}}
+	if home, err := platform.UserDir(); err == nil {
+		in.Home = home
+	}
 	for _, r := range Constitution {
 		in.Constitution = append(in.Constitution, "- **"+r.ID+"** "+r.Rule)
 	}
@@ -284,12 +291,30 @@ func (e *Engine) installAdapter(t *Tx, tool string, with []string, setWith bool)
 	pluginSkip := ""
 	if tool == adapter.ToolOpenCode && in.With(adapter.OpenCodePlugin) {
 		// The plugin is written only when OpenCode is there to say which plugin format it loads and the engine
-		// answers the plugin's calls as it must; otherwise it is left out (and an earlier one removed).
+		// answers the plugin's calls as it must. One that is in place stays when a later test fails: whoever can make the
+		// test fail, by a PATH without OpenCode for example, must not switch the live guard off with it.
 		format, problem := OpenCodeCheck(e, in.Engine)
 		if problem != "" {
-			pluginSkip = adapter.OpenCodePluginPath + " (the plugin's self-test failed: " + problem + ")"
+			pluginSkip = adapter.OpenCodePluginPath + " (the plugin's self-test failed: " + problem
+			if format = e.pluginInPlace(old); format != "" {
+				pluginSkip += "; the plugin in place stays, and a person takes it out with 'agentready adapter install opencode --with none'"
+			}
+			pluginSkip += ")"
 		}
-		in.PluginFormat = format
+		in.PluginFormat, in.OpenCodeMajor = format, format
+	}
+	versionNote := ""
+	if tool == adapter.ToolOpenCode && in.OpenCodeMajor == "" {
+		if in.OpenCodeMajor = OpenCodeMajor(e); in.OpenCodeMajor == "" { // not found: what is in place stays as it is
+			for _, f := range old.Files {
+				if f.Mode == ModeJSON {
+					in.OpenCodeMajor = adapter.OpenCodeConfigMajor(f.Fragment)
+				}
+			}
+			if in.OpenCodeMajor == "" {
+				versionNote = "OpenCode was not found, so its files are written for OpenCode 2; OpenCode 1 does not start with them, so with OpenCode 1 run 'agentready adapter update opencode' in a terminal that finds it"
+			}
+		}
 	}
 	files, err := spec.Files(in)
 	if err != nil {
@@ -307,19 +332,22 @@ func (e *Engine) installAdapter(t *Tx, tool string, with []string, setWith bool)
 	if pluginSkip != "" {
 		ch.Skipped = append(ch.Skipped, pluginSkip)
 	}
+	if versionNote != "" {
+		ch.Notes = append(ch.Notes, versionNote)
+	}
 	rec := AdapterRecord{Version: brand.Version, Engine: in.Engine, Installed: e.Stamp(), Options: in.Options, Files: []AdapterFile{}}
 	want := map[string]bool{}
 	for _, f := range files {
 		// A tracked file of the project is never changed: the adapter writes its alternative place,
 		// or leaves the file out and says so.
 		if _, onAlt := prev[f.Alt]; f.Alt != "" && onAlt {
-			f.Path = f.Alt
+			e.toAlt(&f, prev[f.Alt])
 		} else if _, was := prev[f.Path]; !was && e.tracked(f.Path) {
 			if f.Alt == "" || e.tracked(f.Alt) {
 				ch.Skipped = append(ch.Skipped, f.Path+" (tracked by git; AgentReady changes no tracked file)")
 				continue
 			}
-			f.Path = f.Alt
+			e.toAlt(&f, prev[f.Alt])
 		}
 		want[f.Path] = true
 		abs, err := e.projectPath(f.Path)
@@ -426,6 +454,31 @@ func (e *Engine) installAdapter(t *Tx, tool string, with []string, setWith bool)
 	}
 	t.Commit("adapter: " + ch.Action + " " + tool)
 	return ch, nil
+}
+
+// toAlt moves a file to its alternative place, with the content that fits the file that stays at the first one. was is
+// what an earlier install recorded for the alternative place.
+func (e *Engine) toAlt(f *adapter.File, was AdapterFile) {
+	if f.AltData != nil {
+		own := e.projectFile(f.Alt)
+		if len(was.Fragment) > 0 {
+			if b, _, err := adapter.RemoveJSON(own, was.Fragment, was.Keys); err == nil {
+				own = b
+			}
+		}
+		f.Data = f.AltData(e.projectFile(f.Path), own)
+	}
+	f.Path = f.Alt
+}
+
+// projectFile is the content of a file of the project, nil when there is none.
+func (e *Engine) projectFile(rel string) []byte {
+	abs, err := e.projectPath(rel)
+	if err != nil {
+		return nil
+	}
+	b, _, _ := readMaybe(abs)
+	return b
 }
 
 // removeAdapterFiles takes out only managed content: a whole file is deleted (a copy is kept when it was
@@ -717,7 +770,9 @@ type AdapterToolStatus struct {
 	Missing   int                `json:"missing"`
 	Probe     string             `json:"probe"` // ok, or what failed
 	// Plugin is the OpenCode plugin's self-test: ok, or what failed (only when the plugin is turned on).
-	Plugin string       `json:"plugin,omitempty"`
+	Plugin string `json:"plugin,omitempty"`
+	// Format says that the files are written for another OpenCode than the one that is installed.
+	Format string       `json:"format,omitempty"`
 	Matrix []MatrixCell `json:"matrix"`
 }
 
@@ -787,6 +842,9 @@ func (e *Engine) AdapterStatus(tools []string) (*AdapterStatusReport, error) {
 		if tool == adapter.ToolOpenCode && containsString(rec.Options, adapter.OpenCodePlugin) {
 			st.Plugin = e.pluginStatus(rec)
 		}
+		if tool == adapter.ToolOpenCode {
+			st.Format = e.formatStatus(rec)
+		}
 		rep.Tools = append(rep.Tools, st)
 	}
 	return rep, nil
@@ -803,7 +861,7 @@ func (e *Engine) fileState(f AdapterFile) string {
 		return "missing"
 	}
 	if f.Mode == ModeJSON {
-		if !adapter.HasJSON(b, f.Fragment) {
+		if !adapter.HasJSON(b, f.Fragment) || f.Path == adapter.OpenCodeAlt && adapter.OpenCodeWordsMoved(e.projectFile("opencode.json"), b, f.Fragment, f.Keys) {
 			return "drifted"
 		}
 		return "ok"
@@ -839,6 +897,8 @@ func (e *Engine) adapterChecks() []Check {
 		switch {
 		case st.Probe != "ok":
 			out = append(out, Check{Name: name, Result: "fail", Detail: "dry-run hook call failed: " + st.Probe, Do: "agentready adapter update " + st.Tool})
+		case st.Format != "":
+			out = append(out, Check{Name: name, Result: "warn", Detail: st.Format, Do: "agentready adapter update " + st.Tool})
 		case st.Plugin != "" && st.Plugin != "ok":
 			out = append(out, Check{Name: name, Result: "warn", Detail: "plugin: " + st.Plugin, Do: "agentready adapter update " + st.Tool})
 		case st.Tool == adapter.ToolOpenCode && st.Plugin == "":
@@ -891,6 +951,15 @@ func ProbeHook(e *Engine, engine string) string {
 // "2", the OpenCode major version) and "" when the test passed, or what failed.
 var OpenCodeCheck = openCodeCheck
 
+// OpenCodeMajor asks OpenCode for its major version, "1" or "2", and answers "" when it is not there; tests replace it.
+var OpenCodeMajor = func(e *Engine) string {
+	res, err := platform.Run(platform.Cmd{Args: []string{"opencode", "--version"}, Dir: e.Work.Dir, Timeout: 15 * time.Second, Cap: 1 << 12})
+	if err != nil || res.TimedOut || res.ExitCode != 0 {
+		return ""
+	}
+	return pluginFormat(string(res.Stdout))
+}
+
 // openCodeCheck reads OpenCode's version, then calls the engine at its recorded path as the plugin does, in dry-run
 // mode: a write to the vault's configuration must be denied and a read of README.md allowed.
 func openCodeCheck(e *Engine, engine string) (string, string) {
@@ -928,6 +997,22 @@ func openCodeCheck(e *Engine, engine string) (string, string) {
 	return format, ""
 }
 
+// pluginInPlace is the format of the plugin an earlier install wrote and that is still there, "" when there is none.
+func (e *Engine) pluginInPlace(rec AdapterRecord) string {
+	for _, f := range rec.Files {
+		if f.Path != adapter.OpenCodePluginPath {
+			continue
+		}
+		abs, err := e.projectPath(f.Path)
+		if err != nil {
+			return ""
+		}
+		b, _, _ := readMaybe(abs)
+		return adapter.OpenCodePluginFormat(b)
+	}
+	return ""
+}
+
 // pluginFormat is the plugin format for what 'opencode --version' prints: "2" from 2.x on, "1" before; "" when it
 // names no version.
 func pluginFormat(version string) string {
@@ -947,6 +1032,33 @@ func pluginFormat(version string) string {
 		return "2"
 	}
 	return "1"
+}
+
+// formatStatus says when OpenCode's files are written for another version of it than the one that is installed: version
+// 1 does not start with the settings of version 2, and neither loads the other's plugin. "" when they fit, or when
+// OpenCode does not answer.
+func (e *Engine) formatStatus(rec AdapterRecord) string {
+	major := OpenCodeMajor(e)
+	if major == "" {
+		return ""
+	}
+	written := e.pluginInPlace(rec)
+	for _, f := range rec.Files {
+		if f.Mode == ModeJSON && (written == "" || written == major) {
+			written = adapter.OpenCodeConfigMajor(f.Fragment)
+		}
+	}
+	if written == "" || written == major {
+		return ""
+	}
+	return "OpenCode " + major + " is installed, but its files are written for OpenCode " + written + ", so it may not start, or start without the guard"
+}
+
+// OpenCodePluginWritten reports whether OpenCode's plugin is one of the files in place; the option alone does not
+// write it, because its self-test may have failed.
+func (e *Engine) OpenCodePluginWritten() bool {
+	m, err := e.adapterManifest()
+	return err == nil && e.pluginInPlace(m.Tools[adapter.ToolOpenCode]) != ""
 }
 
 // pluginStatus runs the plugin's self-test for adapter status and says whether the plugin is in place.

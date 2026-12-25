@@ -78,7 +78,9 @@ Every line of `state/events/YYYY/MM/DD.jsonl` is one event:
 | `lazy.decided` | Lazy mode approved a feature's merge into its phase's integration branch under the plan's mandate | feature, approval (the plan approval holding the mandate) | tier, decision (auto or checkpoint), reasons, why, head, target |
 | `lazy.mutation` | faults were planted in the lines a feature added, one at a time, and its feature profile ran on each | feature | head, planted, caught, missed (path:line from → to) |
 | `lazy.rescued` | a person gave a hint at their terminal for a Lazy mode step the agent could not get past | — | step (who, what and command), hint, channel |
+| `lazy.switched` | Lazy mode was switched on by a person, or off | — | on, channel, from (the settings it replaced, when switched on), restored (off: whether a person put them back) |
 | `mandate.checkpoint` | a person looked at the merges Lazy mode approved since the last checkpoint, at their terminal | — | features, turned_down, note, areas (each area's earned trust: level, streak), channel |
+| `mandate.granted` | a person granted the Lazy mode mandate for a plan revision that was approved before Lazy mode was on | plan, approval (the sealed record that holds it) | revision |
 | `mandate.revoked` | the Lazy mode mandate of a plan was revoked; the plan's features ask a person again | plan, approval | reason |
 | `memory.added` | a memory entry was written with its provenance and confidence | memory | file, conf, src (the source kind) |
 | `memory.noted` | a quick note went to the memory inbox | note | tags |
@@ -181,5 +183,6 @@ Every line of `state/events/YYYY/MM/DD.jsonl` is one event:
 | `mcp.pinned` | a human pinned MCP servers as checked | — | servers |
 | `migration.applied` | a vault migration ran | — | from, to |
 | `protection.started` | a branch became protected | branch | base (the commit protection starts from) |
+| `remote.trusted` | the address of a remote was recorded as the one protected branches follow: at the first use, or by a human | remote | url and was (without credentials), settings (names), by (first use or human) |
 | `undo.done` | a recorded change was reversed | — | undoes, kind, target, from, to, human, what |
 | `vault.initialised` | the vault was created | — | mode (new or existing), default_branch, engine |

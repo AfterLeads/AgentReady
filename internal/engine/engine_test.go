@@ -271,7 +271,7 @@ func TestInitNextStepFitsTheProposedGates(t *testing.T) {
 		}
 		return strings.Join(out, "\n")
 	}
-	if n := next(t.TempDir()); strings.Contains(n, "confirm the proposed gates") || !strings.Contains(n, "add your project's checks") {
+	if n := next(t.TempDir()); strings.Contains(n, "confirm the proposed gates") || !strings.Contains(n, "add its checks") {
 		t.Fatalf("an empty project has no proposed gates to confirm:\n%s", n)
 	}
 	if n := next(testkit.ExistingProject(t)); !strings.Contains(n, "confirm the proposed gates") {

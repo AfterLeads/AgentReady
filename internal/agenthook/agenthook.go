@@ -54,7 +54,13 @@ type Event struct {
 	Cwd     string      `json:"cwd,omitempty"`
 	Call    *guard.Call `json:"call,omitempty"`
 	Prompt  *string     `json:"prompt"`
-	Source  string      `json:"source,omitempty"` // session-start: startup, resume, clear, compact; config-change: which settings
+	// Command is true when the tool says that the person ran the prompt as one of the tool's own commands, rather than
+	// sent it as text.
+	Command bool `json:"command,omitempty"`
+	// NotPerson says why a prompt may not come from a person: a subagent's prompt, a tool started without one, or a tool
+	// that an agent started. Such a prompt decides nothing.
+	NotPerson string `json:"not_person,omitempty"`
+	Source    string `json:"source,omitempty"` // session-start: startup, resume, clear, compact; config-change: which settings
 	// File is the file a config-change or instructions-loaded event names, as the tool gives it.
 	File string `json:"file,omitempty"`
 	// Exit is the exit code a post-tool event reports for a shell command, when the tool gives one.
@@ -96,6 +102,9 @@ func usageOf(m map[string]any) *Usage {
 type Output struct {
 	Decision *guard.Decision // pre-tool, and config-change when the change is blocked
 	Context  string          // text for the agent (orientation, a note on a recorded approval, a scope warning)
+	// Answer is what AgentReady says to the person about a chat command (user-prompt). With Context the message goes on
+	// to the agent, which carries on from the note; without it the command is settled and the agent is not asked.
+	Answer string
 	// Feedback is what a stop event sends back to the agent so that it carries on: the failures of the stop gates.
 	// Empty lets the agent stop.
 	Feedback string

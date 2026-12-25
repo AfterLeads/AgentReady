@@ -29,18 +29,19 @@ func settleInterview(t *testing.T, dir string, clock core.Clock) {
 	r.Must(t, "interview", "round", "--found", "0")
 }
 
-// lazyPlanApproval is planApproval under profile lazy: the person switched the profile at their terminal first.
+// switchLazyOn is the person's 'agentready lazy on' at their terminal.
+func switchLazyOn(t *testing.T, dir string, clock core.Clock) {
+	t.Helper()
+	if res := (&testkit.Runner{Dir: dir, Clock: clock}).RunHuman("lazy", "on"); res.Code != 0 {
+		t.Fatalf("lazy on: %d %s", res.Code, res.Stderr)
+	}
+}
+
+// lazyPlanApproval is planApproval under profile lazy: the person switched Lazy mode on at their terminal first.
 func lazyPlanApproval(t *testing.T) (*project, *testkit.Runner, string) {
 	t.Helper()
 	p := newProject(t, false)
-	cfg := vaultFile(t, p.dir, "config.yaml")
-	cfg = regexp.MustCompile(`(?m)^(\s+channels:\s*\n)(\s+)- tty\n`).ReplaceAllString(strings.Replace(cfg, "profile: guarded", "profile: lazy", 1),
-		"${1}${2}- tty\n${2}- mandate\n")
-	writeVault(t, p.dir, "config.yaml", cfg)
-	testkit.AcceptPolicy(t, p.dir, p.clock)
-	if !strings.Contains(vaultFile(t, p.dir, "config.yaml"), "- mandate") {
-		t.Fatal("the test config did not change")
-	}
+	switchLazyOn(t, p.dir, p.clock)
 	if res := p.r.Run("plan", "propose", "--reason", "first complete plan", "--json"); res.Code == 0 || errCode(t, res) != "AR-E0713" {
 		t.Fatalf("a plan proposed before its interview: %d %s", res.Code, res.Stdout)
 	}
@@ -144,7 +145,7 @@ func TestGuardedPlanApprovalGrantsNoMandate(t *testing.T) {
 	if res := h.RunHuman("approve", apr); res.Code != 0 {
 		t.Fatalf("human: %d %s", res.Code, res.Stderr)
 	}
-	if v := data(t, p.r.Must(t, "mandate", "show", "--json")); v["status"] != "none" || !strings.Contains(v["reason"].(string), "profile lazy was not on") {
+	if v := data(t, p.r.Must(t, "mandate", "show", "--json")); v["status"] != "none" || !strings.Contains(v["reason"].(string), "Lazy mode was not on") {
 		t.Fatalf("no mandate: %v", v)
 	}
 	if st := p.r.Must(t, "status").Stdout; strings.Contains(st, "mandate") {
@@ -592,7 +593,7 @@ func TestLazyNextWalksTheRun(t *testing.T) {
 	if n := next(p.r); n["who"] != "person" || !strings.Contains(n["why"].(string), "profile is guarded") {
 		t.Fatalf("outside lazy: %v", n)
 	}
-	if in := p.r.Must(t, "lazy", "inbox"); !strings.HasPrefix(in.Stdout, "! switch the project to profile lazy") {
+	if in := p.r.Must(t, "lazy", "inbox"); !strings.HasPrefix(in.Stdout, "! switch Lazy mode on") {
 		t.Fatalf("the inbox puts the run's step first:\n%s", in.Stdout)
 	}
 	lazyConfig(t, nil)(p.dir)
@@ -763,11 +764,7 @@ func TestLazyRescueAsksThePersonWhenTheAgentIsStuck(t *testing.T) {
 func TestLazyQuestionHuntAndBuildQuestions(t *testing.T) {
 	next := func(r *testkit.Runner) map[string]any { return data(t, r.Must(t, "lazy", "next", "--json")) }
 	p := newProject(t, false)
-	cfg := vaultFile(t, p.dir, "config.yaml")
-	cfg = regexp.MustCompile(`(?m)^(\s+channels:\s*\n)(\s+)- tty\n`).ReplaceAllString(strings.Replace(cfg, "profile: guarded", "profile: lazy", 1),
-		"${1}${2}- tty\n${2}- mandate\n")
-	writeVault(t, p.dir, "config.yaml", cfg)
-	testkit.AcceptPolicy(t, p.dir, p.clock)
+	switchLazyOn(t, p.dir, p.clock)
 	person := &testkit.Runner{Dir: p.dir, Clock: p.clock}
 	// The interview is a conversation, so it is the person's step, in their agent tool.
 	if n := next(p.r); n["who"] != "person" || n["command"] != "/agentready-plan" {

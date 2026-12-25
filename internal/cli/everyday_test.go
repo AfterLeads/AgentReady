@@ -107,7 +107,8 @@ func TestAR_AC_01350_UndoOfAnImportNeedsAPerson(t *testing.T) {
 }
 
 // TestAR_AC_01350_UndoOfAWeakeningImport: an import that weakens the approved policy blocks further work, and undoing it
-// is how the weakening is removed, so the undo is not refused for it; doing the import again is refused as a weakening.
+// is how the weakening is removed, so the undo is not refused for it; doing the import again loosens the policy, which
+// an agent may not and a person confirms with the code, after seeing what loosens.
 func TestAR_AC_01350_UndoOfAWeakeningImport(t *testing.T) {
 	r, dir := verifyProject(t)
 	cfgPath := filepath.Join(dir, ".agentready", "config.yaml")
@@ -133,12 +134,16 @@ func TestAR_AC_01350_UndoOfAWeakeningImport(t *testing.T) {
 	}
 	newest := r.Must(t, "undo", "--list", "--json").JSON(t)["data"].([]any)[0].(map[string]any)
 	undoSeq := strconv.FormatInt(int64(newest["seq"].(float64)), 10)
-	if res := r.RunHuman("undo", undoSeq); res.Code == 0 || !strings.Contains(res.Stderr, "AR-E0930") {
-		t.Fatalf("the redo of a weakening: %d %s %s", res.Code, res.Stdout, res.Stderr)
+	if res := r.Run("undo", undoSeq); res.Code == 0 {
+		t.Fatalf("the redo of a weakening without a person: %d %s %s", res.Code, res.Stdout, res.Stderr)
 	}
 	if now, _ := os.ReadFile(cfgPath); string(now) != string(before) {
 		t.Fatal("a refused redo changed config.yaml")
 	}
+	if res := r.RunHuman("undo", undoSeq); res.Code != 0 || !strings.Contains(res.Stderr, "deps.licences now contains Zlib") {
+		t.Fatalf("the redo of a weakening by a person: %d %s %s", res.Code, res.Stdout, res.Stderr)
+	}
+	r.Must(t, "new", "adr", "--title", "work goes on under the policy the person confirmed")
 }
 
 // TestAR_AC_01351_OverlapNamesFeaturesThatChangeTheSameFiles: overlap and feature status name the other features in

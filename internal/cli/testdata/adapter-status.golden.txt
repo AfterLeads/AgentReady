@@ -11,5 +11,6 @@ Protection                                           Level
   Guard on tool calls                                —
   Agent identity attested to the guard               —
   Prompt-hook approval                               —
+  Chat commands such as /agentready-lazy             —
   Session-start orientation                          first command
   Automatic checkpoints and command observation      —

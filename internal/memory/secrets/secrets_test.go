@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"crypto/rand"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
@@ -19,6 +20,32 @@ func canary(prefix string, n int) string {
 		b[i] = alnum[int(b[i])%len(alnum)]
 	}
 	return prefix + string(b)
+}
+
+// random40 is a value that looks random and is the same in every run. The entropy rule lets a token pass that happens to
+// be half made of word-like runs of letters, which about one random value in a hundred is, so a test of one value needs
+// a fixed one.
+func random40() string {
+	const alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	h := sha512.Sum512([]byte("AgentReady"))
+	b := make([]byte, 40)
+	for i := range b {
+		b[i] = alnum[int(h[i])%len(alnum)]
+	}
+	return string(b)
+}
+
+// TestEntropyFindsNearlyEveryRandomValue: the rule's price for not reporting identifiers stays small.
+func TestEntropyFindsNearlyEveryRandomValue(t *testing.T) {
+	missed := 0
+	for i := 0; i < 2000; i++ {
+		if len(ScanLine("app.go", 1, "value = "+canary("", 40))) == 0 {
+			missed++
+		}
+	}
+	if missed > 80 { // about 20 are expected
+		t.Fatalf("%d of 2000 random values were not found", missed)
+	}
 }
 
 func rules(fs []Finding) string {
@@ -173,7 +200,7 @@ func TestWindowsPathsAreNotSecrets(t *testing.T) {
 			t.Errorf("false positive %s on %q", rules(got), l)
 		}
 	}
-	loud := `value = x\` + canary("", 40)
+	loud := `value = x\` + random40()
 	if got := ScanLine("app.go", 1, loud); len(got) != 1 || got[0].Rule != Entropy {
 		t.Errorf("a random value beside one backslash is still a secret: %+v", got)
 	}

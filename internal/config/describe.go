@@ -7,6 +7,7 @@ var descriptions = map[string]string{
 	"approval.channels":               "where a human may approve: tty, prompt-hook, github-pr, auto (sandbox only), or mandate (lazy only: the engine approves within the mandate)",
 	"approval.expiry_hours":           "how long an approval request stays valid",
 	"approval.granularity":            "what one approval covers: a feature, or a whole phase on an integration branch",
+	"approval.lazy_at_terminal":       "true: Lazy mode is switched on only at the terminal or in the settings page, not by typing /agentready-lazy on in the agent tool",
 	"approval.phase_gate":             "whether closing a phase needs a human approval (human) or not (auto)",
 	"approval.require_human_test":     "a feature needs human test steps, or a reason why there are none",
 	"budgets.changed_files":           "files a task may change before its budget is exceeded",

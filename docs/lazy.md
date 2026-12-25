@@ -5,14 +5,40 @@ the protection the other profiles give. You still plan the work, answer the ques
 the plan. After that, the engine approves the routine steps for you under a **mandate**: a sealed record of what you
 allowed when you approved the plan. Anything riskier, or anything the evidence cannot prove, still comes to you.
 
-```yaml
-profile: lazy
-```
+## Switching it on and off
 
-Set it right after `agentready init`, before any other command that changes something, and it needs no request.
-In a project that is already set up, `lazy` is weaker than `guarded`, so switching needs a `policy` request that you
-approve at your own terminal (`agentready request policy --reason "…"`, then `agentready approve <id>`), or the
-settings page, where you confirm it with the code your terminal shows.
+| Where | On | Off |
+|---|---|---|
+| In the chat of your agent tool | `/agentready-lazy on` | `/agentready-lazy off` |
+| In your own terminal | `agentready lazy on` | `agentready lazy off` |
+| On the settings page (`agentready ui`) | **Switch Lazy mode on**, then save | **Switch Lazy mode off**, then save |
+
+The three do the same. On sets the profile and every setting in [What the profile sets](#what-the-profile-sets) in
+one change; off puts back what was there before. From profile `sandbox` the way back ends at `guarded`, never below it:
+network commands ask again and closing a phase needs you. `agentready undo` takes a switch back too. The chat commands need an agent tool whose adapter is installed (see
+[adapters.md](adapters.md#chat-commands)); AgentReady reads them from the message you type and answers them itself, so
+they cost no model call. The terminal and the page ask you for a code. `agentready lazy status`, or
+`/agentready-lazy` in the chat, says how it stands and what waits on you.
+
+**Naming the profile by hand is not enough.** `agentready init` writes every setting into `config.yaml`, and a setting
+written there wins over the profile, so changing only `profile: lazy` leaves Lazy mode half on: nothing is approved for
+you. `status`, `lazy status`, `doctor` and the settings page say so and name what is missing; `agentready lazy on`
+completes it.
+
+**Switching it on approves nothing yet.** The engine approves only under a mandate, which you grant when you approve a
+plan at your terminal. For a plan you approved before you switched Lazy mode on, run
+`agentready mandate grant --plan AR-PLAN-0001` in your own terminal.
+
+**Who may switch.** Only you may switch it on: an agent, a subagent's prompt and a run without a person are refused.
+Anyone may switch it off, because that only takes autonomy away. When somebody else than you does it, the stricter
+settings stay (scope, budgets, plan completeness), and so do the production bar and the list of merges you have not
+looked at, until you switch it off yourself.
+
+**When the chat refuses.** The chat switches only when that changes nothing but what the switch needs. When `config.yaml`
+already loosens something nobody approved (`profile: lazy` written by hand counts), on and off both refuse
+(`AR-E0718`); on refuses too when your `lazy` settings are looser than the defaults. Both send you to the terminal,
+which shows every change first. To keep the switch
+at the terminal always, set `approval.lazy_at_terminal: true`.
 
 > **Status: built in stages.** The profile and its settings, the sealed mandate and its decision on merges into the
 > phase branch, the interview, the production bar, the planted fault check, sealed tests and the driver (`lazy next`,
@@ -109,6 +135,8 @@ agentready production matrix
 
 ## What the profile sets
 
+`agentready lazy on` writes these; `agentready lazy off` puts back what was there before.
+
 | Key | Lazy mode | Why |
 |---|---|---|
 | `approval.granularity` | `phase` | one approval covers a phase; features merge into the phase's integration branch after review, as with `phase-gated` (docs/phases.md) |
@@ -118,7 +146,8 @@ agentready production matrix
 | `budgets.mode` | `block` | a task that runs past its time, command or change budget stops |
 | `planning.min_completeness` | `95` | a plan needs a more complete specification before it is proposed |
 
-Every key you write in `config.yaml` still wins over the profile. `mandate` is accepted in `approval.channels` only
+Every key you write in `config.yaml` still wins over the profile. Your other approval channels stay, and so does a
+plan completeness above 95. `mandate` is accepted in `approval.channels` only
 with `profile: lazy`, as `auto` is only with `sandbox`.
 
 ## The mandate
@@ -155,11 +184,14 @@ becomes part of the sealed approval record, so it holds only as you saw it:
 - An edited approval record breaks the seal, and the mandate stops counting.
 - It holds only while the profile is `lazy`, `approval.channels` lists `mandate`, and the plan approval was decided
   at a terminal.
+- A plan you approved before you switched Lazy mode on has no mandate. `agentready mandate grant --plan <plan>`, in your
+  own terminal, shows the same section and grants it for the plan as you approved it.
 - It carries over when the engine elaborates the tasks of a later phase, which adds tasks only. Any other new
   baseline replaces it.
 
 ```sh
 agentready mandate show            # what was granted, what holds now, or why nothing holds
+agentready mandate grant --plan AR-PLAN-0001   # for a plan approved before Lazy mode was on; a person, at their terminal
 agentready mandate revoke --reason "I want to see each feature"
 ```
 
@@ -194,7 +226,9 @@ each got its tier, what the decision rested on (the planted faults the tests cau
 files it changed and how to try it from the feature's human test. `--markdown` prints the same as Markdown to keep.
 `agentready lazy inbox` lists everything that waits on you in one place, what blocks the run first, each with the
 command that answers it. The overview of `agentready ui` shows both as the Lazy mode cockpit, in English or Arabic.
-`agentready mandate checkpoint`, in your own terminal, records that you looked:
+`agentready mandate checkpoint`, in your own terminal, records that you looked. In the chat of your agent tool,
+`/agentready-lazy report` shows the report. `/agentready-lazy seen` shows it once more, and the same command again
+records your look. Turning a merge down stays at the terminal:
 
 ```sh
 agentready lazy report

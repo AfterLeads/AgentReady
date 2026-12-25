@@ -96,6 +96,19 @@ func TestHelpOverviewAndCommandHelp(t *testing.T) {
 	}
 }
 
+// Every command a person can run is listed in the overview, so none is found only by reading the reference.
+func TestHelpOverviewListsEveryVisibleCommand(t *testing.T) {
+	_, out, _ := runCLI(t, nil, "help")
+	for _, cmd := range Commands() {
+		if cmd.Hidden {
+			continue
+		}
+		if !strings.Contains(out, "\n  "+cmd.Path+" ") {
+			t.Errorf("help overview does not list %q", cmd.Path)
+		}
+	}
+}
+
 func TestGlobalFlagsAnywhereAndInterspersedFlags(t *testing.T) {
 	var got *Ctx
 	Register(&Command{

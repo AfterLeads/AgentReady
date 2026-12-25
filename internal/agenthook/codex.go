@@ -120,6 +120,9 @@ func (codex) Render(ev *Event, out Output) Reply {
 		}
 		return Reply{}
 	case UserPrompt, SessionStart:
+		if ev.Event == UserPrompt && out.Answer != "" {
+			return answerClaude(out, "block", claudeNative[UserPrompt])
+		}
 		if out.Context == "" {
 			return Reply{}
 		}

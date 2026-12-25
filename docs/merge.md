@@ -31,8 +31,9 @@ F6 is shown so you see a conflict early; `merge` itself checks for conflicts aga
 ## What `merge` does
 
 1. Takes the merge lock, so two merges never run at once; a second merge waits up to ten minutes.
-2. Fetches the target from `git.remote` and fast-forwards it when the remote is ahead. When the two have diverged
-   it stops (`AR-E0808`): settle the target by hand first.
+2. Fetches the target from `git.remote` and fast-forwards it when the remote is ahead and is the one you trusted
+   ([hooks.md](hooks.md#a-protected-branch-follows-its-remote)). When the two have diverged it stops (`AR-E0808`):
+   settle the target by hand first.
 3. Runs `git merge --no-ff --no-commit` in the worktree where the target is checked out, or switches to the
    target when none is. On a conflict it aborts cleanly (`AR-E0972`) and leaves everything as it was.
 4. Runs the `merge` gate profile on the merged tree. When that profile is empty, it runs the feature's profile and
@@ -115,8 +116,12 @@ the head, and the number of human-test steps. Titles appear only with `privacy.p
 
 - the merged head is the head the review covered and `pr create` pushed;
 - it was merged into the feature's target;
-- the merge is a merge commit whose second parent is that head (GitHub's **Create a merge commit**), and that commit
-  is on the remote's target after a fetch.
+- the merge is a merge commit whose second parent is that head (GitHub's **Create a merge commit**), and the trusted
+  remote itself has that commit on the target. A local `origin/main` or a changed address does not count: after a change
+  of address a person runs `agentready remote trust` first (`AR-E1020`).
+
+What `gh` reports is checked against the remote in this way, except who merged and when, which the record repeats as
+`gh` gave it.
 
 The feature is then integrated, its tasks approved, and the local target fast-forwarded to the merge when its
 worktree is clean. Anything else, such as a squash or rebase merge or a head pushed after the review, records an

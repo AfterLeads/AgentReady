@@ -252,12 +252,7 @@ func fileHash(path string) (string, error) {
 // under "auto". The protection base recorded for it (State.Protected) says from where; removing a branch from the
 // list is a policy weakening that the human approves.
 func (e *Engine) protected(branch string) bool {
-	for _, b := range e.Cfg.Git.ProtectedBranches {
-		if b == branch || (b == "auto" && branch == e.State.DefaultBranch) {
-			return true
-		}
-	}
-	return false
+	return branch != "" && contains(e.protectedBranches(), branch)
 }
 
 func (e *Engine) branchRequest(q *approval.Request, name string) (string, error) {
@@ -809,26 +804,43 @@ func (e *Engine) checkPolicy(tx *Tx) error {
 	if len(w) == 0 {
 		return adopt("policy.tightened", map[string]any{"by": "tightened", "from": e.State.Policy.Hash})
 	}
-	for _, id := range sortedKeys(e.State.Approvals) {
-		a := e.State.Approvals[id]
-		if a.Kind != approval.KindPolicy || a.Status != approval.Approved {
-			continue
-		}
-		r, err := e.readApproval(id)
-		if err != nil || !e.sealed(r) || r.Request == nil || r.Request.Policy != h || r.Decision == nil || !r.Decision.Approved {
-			continue
-		}
+	if r := e.approvedRequestFor(h); r != nil {
 		key, kerr := e.approvalKey(false)
 		if kerr != nil {
 			return kerr
 		}
-		if err := adopt("policy.approved", map[string]any{"by": id, "from": e.State.Policy.Hash, "weakens": w}); err != nil {
+		if err := adopt("policy.approved", map[string]any{"by": r.ID, "from": e.State.Policy.Hash, "weakens": w}); err != nil {
 			return err
 		}
 		r.Request.Outcome = "adopted as the approved policy"
 		return e.consumeRequest(tx, key, r, "the policy was adopted")
 	}
 	return core.M("AR-E0930", "{changes}", strings.Join(w, "; ")).With("weakens", w)
+}
+
+// approvedRequestFor is the policy request for the policy with a hash that a person approved and that no change has
+// adopted yet, nil when there is none.
+func (e *Engine) approvedRequestFor(hash string) *approval.Record {
+	for _, id := range sortedKeys(e.State.Approvals) {
+		a := e.State.Approvals[id]
+		if a.Kind != approval.KindPolicy || a.Status != approval.Approved {
+			continue
+		}
+		r, err := e.readApproval(id)
+		if err == nil && e.sealed(r) && r.Request != nil && r.Request.Policy == hash && r.Decision != nil && r.Decision.Approved {
+			return r
+		}
+	}
+	return nil
+}
+
+// adoptApproved makes a policy that a person has approved the project's policy at once, instead of with the next change.
+func (e *Engine) adoptApproved() error {
+	h := config.PolicyOf(e.Cfg).Hash()
+	if e.DryRun || e.State.Policy == nil || e.State.Policy.Hash == h || e.approvedRequestFor(h) == nil {
+		return nil
+	}
+	return e.Mutate("config adopt", func(*Tx) error { return nil })
 }
 
 // PolicyStatus is the approved policy and how the current configuration compares with it.

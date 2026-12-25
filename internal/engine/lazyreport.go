@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -43,7 +44,13 @@ func (e *Engine) LazyReport() (*LazyReport, error) {
 	err := e.Log.Each(func(ev eventlog.Event) error {
 		switch ev.Type {
 		case "mandate.checkpoint":
-			r.Since, r.Merges = ev.TS, []*LazyMerge{}
+			r.Since = ev.TS
+			looked := map[string]bool{}
+			for _, f := range ev.Strs("features") {
+				looked[strings.SplitN(f, " ", 2)[0]] = true
+			}
+			_, listed := ev.Data["features"]
+			r.Merges = slices.DeleteFunc(r.Merges, func(m *LazyMerge) bool { return !listed || looked[m.Feature] })
 		case "merge.completed":
 			d := done{commit: ev.Str("commit")}
 			if ps := ev.Strs("parents"); len(ps) > 0 {

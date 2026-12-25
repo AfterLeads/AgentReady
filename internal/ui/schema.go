@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"strings"
+
+	"github.com/afterleads/agentready/internal/chatcmd"
 	"github.com/afterleads/agentready/internal/config"
 	"github.com/afterleads/agentready/internal/review"
 )
@@ -117,12 +120,13 @@ func Schema() []Section {
 				f("approval.require_human_test", KindBool, "Ask for human test steps", "طلب خطوات اختبار بشرية", "تحتاج الميزة إلى خطوات يختبرها شخص بيده، أو سببًا لعدم وجودها").guards(),
 				f("approval.phase_gate", KindChoice, "Closing a phase", "إغلاق المرحلة", "هل يحتاج إغلاق المرحلة إلى موافقة شخص (human) أم لا (auto)").
 					choices(lc("human", "needs a person", "يحتاج إلى شخص"), lc("auto", "automatic", "تلقائي")).guards(),
+				f("approval.lazy_at_terminal", KindBool, "Lazy mode only at the terminal", "الوضع الكسول من الطرفية فقط", "عند تفعيله لا يُشغَّل الوضع الكسول إلا من الطرفية أو من هذه الصفحة، لا بكتابة /agentready-lazy on في أداة الوكيل").guards(),
 				f("triggers", KindMulti, "When to call a person", "متى يُستدعى شخص", "الأحداث التي توقف الوكيل وتطلب تدخل شخص").
 					choices(ch("approval", "request", "escalation", "integrity", "stop", "environment")...).guards(),
 			}},
 		{ID: "lazy", Title: T{"Lazy mode", "الوضع الكسول"},
-			Intro: T{"What the engine may approve for you once you approved the plan, with profile lazy. Each change gets a risk tier from T0 (safe) to T3 (needs you).",
-				"ما يحق للمحرك الموافقة عليه نيابة عنك بعد موافقتك على الخطة، في وضع lazy. يأخذ كل تغيير درجة خطر من T0 (آمن) إلى T3 (يحتاج إليك)."},
+			Intro: T{"What AgentReady may approve for you once you approved the plan. These settings count while Lazy mode is on; switch it on or off in the Overview. Each change gets a risk tier from T0 (safe) to T3 (needs you).",
+				"ما يحق لـ AgentReady الموافقة عليه نيابة عنك بعد موافقتك على الخطة. تسري هذه الإعدادات ما دام الوضع الكسول مفعّلًا؛ شغّله أو أوقفه من النظرة العامة. يأخذ كل تغيير درجة خطر من T0 (آمن) إلى T3 (يحتاج إليك)."},
 			Fields: []Field{
 				f("lazy.auto_tier", KindChoice, "Approved without a listing", "يُوافق عليه دون إدراج", "أعلى درجة خطر يوافق عليها المحرك دون أن يدرجها لك").
 					choices(lc("T0", "T0: only the safest changes", "T0: أكثر التغييرات أمانًا فقط"), lc("T1", "T1: ordinary changes", "T1: التغييرات العادية"),
@@ -189,7 +193,7 @@ func Schema() []Section {
 				f("git.push", KindChoice, "Pushing", "الدفع", "متى يدفع AgentReady الفروع: تلقائيًا، أو يدويًا، أو أبدًا").
 					choices(lc("auto", "automatic", "تلقائي"), lc("manual", "manual", "يدوي"), lc("never", "never", "أبدًا")),
 				f("git.merge.mode", KindChoice, "How features merge", "طريقة دمج الميزات", "دمج محلي بالأمر agentready merge، أو عبر طلبات سحب على GitHub").
-					choices(lc("local", "locally", "محليًا"), lc("pr", "pull requests", "طلبات سحب")),
+					choices(lc("local", "locally", "محليًا"), lc("pr", "pull requests", "طلبات سحب")).guards(),
 				f("git.merge.after_merge", KindChoice, "After a merge", "بعد الدمج", "ماذا يحدث لفرع الميزة بعد دمجه: يبقى أو يؤرشف").
 					choices(lc("keep", "keep the branch", "إبقاء الفرع"), lc("archive", "archive the branch", "أرشفة الفرع")),
 				f("git.tags.phase", KindText, "Phase tag name", "اسم وسم المرحلة", "اسم الوسم عند إغلاق مرحلة؛ {nn} رقم المرحلة"),
@@ -238,14 +242,14 @@ func Schema() []Section {
 			Intro: T{"What documentation must exist and change with the code, and what counts as done.", "ما يجب أن يوجد من توثيق ويتغيّر مع الشيفرة، وما يُعد إنجازًا."},
 			Fields: []Field{
 				f("docs.globs", KindList, "Where the docs are", "أماكن التوثيق", "أنماط ملفات التوثيق"),
-				f("docs.required", KindList, "Docs that must exist", "توثيق يجب وجوده", "ملفات يجب أن توجد وفيها 50 حرفًا على الأقل"),
-				f("docs.coupling", KindObjects, "Code that needs a doc change", "شيفرة تحتاج إلى تغيير التوثيق", "أزواج: إذا تغيّر ملف من when يجب أن يتغيّر ملف من need").sub(
+				f("docs.required", KindList, "Docs that must exist", "توثيق يجب وجوده", "ملفات يجب أن توجد وفيها 50 حرفًا على الأقل").guards(),
+				f("docs.coupling", KindObjects, "Code that needs a doc change", "شيفرة تحتاج إلى تغيير التوثيق", "أزواج: إذا تغيّر ملف من when يجب أن يتغيّر ملف من need").guards().sub(
 					f("when", KindList, "When these change", "عندما تتغيّر هذه", "الملفات التي يستدعي تغييرها تحديث التوثيق").en("files whose change needs a doc change"),
 					f("need", KindList, "These must change too", "يجب أن تتغيّر هذه أيضًا", "ملفات التوثيق التي يجب تغييرها").en("the docs that must change too")),
-				f("docs.not_needed_trailer", KindText, "Trailer that excuses docs", "تذييل يعفي من التوثيق", "تذييل الإيداع الذي يعفي التغيير من ربط التوثيق، مع سبب"),
-				f("docs.changelog.file", KindText, "Changelog file", "ملف سجل التغييرات", "ملف سجل التغييرات الذي يُنتظر فيه إدخال"),
-				f("docs.changelog.types", KindList, "Commit types that need a changelog entry", "أنواع إيداع تحتاج إلى إدخال", "أنواع الإيداع التي تحتاج إلى إدخال في سجل التغييرات، مثل feat"),
-				f("docs.stale_days", KindInt, "Days before a doc counts as old", "أيام قبل اعتبار التوثيق قديمًا", "عدد الأيام بعد آخر مراجعة لملف توثيق؛ 0 لا يفحص").min(0),
+				f("docs.not_needed_trailer", KindText, "Trailer that excuses docs", "تذييل يعفي من التوثيق", "تذييل الإيداع الذي يعفي التغيير من ربط التوثيق، مع سبب").guards(),
+				f("docs.changelog.file", KindText, "Changelog file", "ملف سجل التغييرات", "ملف سجل التغييرات الذي يُنتظر فيه إدخال").guards(),
+				f("docs.changelog.types", KindList, "Commit types that need a changelog entry", "أنواع إيداع تحتاج إلى إدخال", "أنواع الإيداع التي تحتاج إلى إدخال في سجل التغييرات، مثل feat").guards(),
+				f("docs.stale_days", KindInt, "Days before a doc counts as old", "أيام قبل اعتبار التوثيق قديمًا", "عدد الأيام بعد آخر مراجعة لملف توثيق؛ 0 لا يفحص").min(0).guards(),
 				f("docs.stale_key", KindText, "Review date field", "حقل تاريخ المراجعة", "اسم الحقل الذي يحمل تاريخ آخر مراجعة في رأس ملف التوثيق"),
 				f("dod.placeholders", KindList, "Placeholder text that is not done", "نصوص مؤقتة تعني عدم الإنجاز", "أنماط نصوص تعني أن العمل لم ينته، مثل FIXME").guards(),
 				f("dod.forbid_new_skips", KindBool, "No new skipped tests", "لا اختبارات متجاوزة جديدة", "يُمنع إضافة اختبارات متجاوزة جديدة").guards(),
@@ -288,8 +292,8 @@ func Schema() []Section {
 				f("memory.budgets.index_lines", KindInt, "Lines in the memory index", "أسطر فهرس الذاكرة", "أقصى عدد أسطر في فهرس الذاكرة").min(1),
 				f("memory.context_budget_lines", KindInt, "Lines given to a new session", "الأسطر المعطاة لجلسة جديدة", "عدد الأسطر التي تُعطى للجلسة الجديدة عند بدايتها").min(1),
 				f("privacy.public_titles", KindBool, "Titles may be public", "العناوين قد تكون عامة", "يجوز ظهور عناوين المهام والميزات في الأماكن العامة"),
-				f("privacy.agents_md", KindChoice, "AGENTS.md file", "ملف AGENTS.md", "كيف يتعامل AgentReady مع ملف AGENTS.md: تلقائيًا، أو يمنعه، أو يتجاوزه").
-					choices(lc("auto", "automatic", "تلقائي"), lc("block", "block", "منع"), lc("skip", "skip", "تجاوز")),
+				f("privacy.agents_md", KindChoice, "AGENTS.md file", "ملف AGENTS.md", "كيف يتعامل AgentReady مع ملف AGENTS.md: تلقائيًا، أو كتابة الكتلة دائمًا، أو عدم كتابتها").
+					choices(lc("auto", "automatic", "تلقائي"), lc("block", "write the block", "كتابة الكتلة"), lc("skip", "write nothing", "عدم الكتابة")),
 				f("env.tools", KindObjects, "Tool versions", "إصدارات الأدوات", "الأدوات وإصداراتها المتوقعة، يفحصها AgentReady").sub(
 					f("name", KindText, "Tool", "الأداة", "اسم الأداة، مثل go").en("the tool, such as go"),
 					f("version_cmd", KindText, "Version command", "أمر الإصدار", "الأمر الذي يطبع الإصدار، مثل go version").en("the command that prints its version"),
@@ -380,4 +384,76 @@ func GateProfileNames() []Choice {
 		lc("stop", "when the agent stops", "عند توقف الوكيل"),
 		lc("release", "before a release", "قبل الإصدار"),
 	}
+}
+
+// ChatUse is one form of a chat command, as the page lists it.
+type ChatUse struct {
+	Form string `json:"form"`
+	What T      `json:"what"`
+}
+
+// chatArabic are the Arabic explanations of the chat commands' forms; a test keeps them complete.
+var chatArabic = map[string]string{
+	"/agentready-lazy":                                    "حال الوضع الكسول وما ينتظرك",
+	"/agentready-lazy on":                                 "يشغّل الوضع الكسول مع كل إعداد يحتاج إليه",
+	"/agentready-lazy off":                                "يوقفه ويعيد إعداداتك السابقة",
+	"/agentready-lazy report":                             "ما دُمج نيابة عنك منذ آخر مراجعة لك",
+	"/agentready-lazy seen":                               "يسجّل أنك راجعت التقرير",
+	"/agentready-status":                                  "حال المشروع وما ينتظرك والخطوة التالية",
+	"/agentready-approve":                                 "يعرض ما ينتظر موافقتك",
+	"/agentready-approve AR-APR-0001":                     "يعرض بطاقة هذا الطلب، وكتابة الأمر مرة ثانية توافق عليه",
+	"/agentready-deny AR-APR-0001 the list is not sorted": "يرفضه ويصل كلامك إلى الوكيل",
+	"/agentready-answer":                                  "يعرض أسئلة الوكيل المفتوحة",
+	"/agentready-answer 2 no refunds after 30 days":       "يجيب عن السؤال 2",
+	"/agentready-stop it deletes the wrong files":         "يوقف كل العمل حالًا، وتلغي الإيقاف أنت من الطرفية",
+}
+
+// ChatUses lists every form of every chat command in both languages.
+func ChatUses() []ChatUse {
+	var out []ChatUse
+	for _, c := range chatcmd.Commands {
+		for _, u := range c.Uses {
+			out = append(out, ChatUse{Form: u.Form, What: T{EN: u.What, AR: chatArabic[u.Form]}})
+		}
+	}
+	return out
+}
+
+// ChatHow says what differs from typing the command with its slash, by tool; the tools that are not here take them as
+// they are written.
+var ChatHow = map[string]T{
+	"cursor": {"some versions of Cursor do not run every hook, so an answer may not come", "بعض إصدارات Cursor لا تشغّل كل الخطافات، فقد لا يصل الجواب"},
+	"codex":  {"type them without the slash", "اكتبها دون الشرطة المائلة"},
+	"copilot": {"the agent passes the answer on; approve, deny and seen are done in your terminal",
+		"ينقل الوكيل الجواب إليك، أما approve وdeny وseen فمن الطرفية"},
+	"cline": {"on macOS and Linux only", "على macOS وLinux فقط"},
+}
+
+// LazyGaps says in both languages why profile lazy is only half on with a configuration.
+func LazyGaps(c config.Config) []T {
+	out := []T{}
+	for _, g := range c.LazyGaps() {
+		ar := "لا تتضمن \u2066approval.channels\u2069 القيمة \u2066mandate\u2069"
+		if strings.HasPrefix(g, "approval.granularity") {
+			ar = "\u2066approval.granularity\u2069 هو \u2066" + c.Approval.Granularity + "\u2069 وليس \u2066phase\u2069"
+		}
+		out = append(out, T{EN: g, AR: ar})
+	}
+	return out
+}
+
+// ToolText is the Arabic of an adapter's summary and its optional parts, whose English comes from the adapter.
+var ToolText = map[string]string{
+	"claude-code":     "Claude Code (ملف قواعد ومهارات ووكلاء فرعيون وخطافات وقواعد منع في \u2066.claude/\u2069)",
+	"opencode":        "OpenCode (مهارات وأوامر ووكلاء فرعيون في \u2066.opencode/\u2069، وتعليمات وقواعد أذونات في \u2066opencode.json\u2069، وإضافة الحارس المباشر مع الخيار plugin)",
+	"cursor":          "Cursor (قاعدة ومهارات ووكلاء فرعيون وأوامر وخطافات في \u2066.cursor/\u2069)",
+	"codex":           "Codex CLI (كتلة في \u2066AGENTS.md\u2069 ومهارات، ووكلاء مخصصون وخطافات في \u2066.codex/\u2069 مع الخيارين agents وhooks)",
+	"gemini":          "Gemini CLI (كتلة في \u2066GEMINI.md\u2069 ومهارات في \u2066.agents/skills\u2069 وخطافات في \u2066.gemini/settings.json\u2069)",
+	"copilot":         "GitHub Copilot (تعليمات ومهارات وخطافات في \u2066.github/\u2069)",
+	"cline":           "Cline (قاعدة وخطافات في \u2066.clinerules/\u2069 ومهارات في \u2066.agents/skills\u2069)",
+	"windsurf":        "Windsurf (قاعدة دائمة في \u2066.windsurf/rules\u2069 ومهارات في \u2066.agents/skills\u2069)",
+	"generic":         "أي أداة تقرأ \u2066AGENTS.md\u2069 (كتلة تعليمات ومهارات في \u2066.agents/skills/\u2069)",
+	"opencode:plugin": "إضافة الحارس المباشر في \u2066.opencode/plugins/\u2069: تمرّر استدعاءات الأدوات على الحارس وتشغّل أوامر AgentReady وفحوص التوقف (تُكتب فقط إذا نجح اختبارها الذاتي)",
+	"codex:agents":    "وكلاء مخصصون في \u2066.codex/agents/\u2069 (يحمّلهم Codex في مشروع موثوق)",
+	"codex:hooks":     "خطافات في \u2066.codex/hooks.json\u2069 تمرّر استدعاءات الأدوات على الحارس (وافق على كل منها في Codex بالأمر \u2066/hooks\u2069)",
 }

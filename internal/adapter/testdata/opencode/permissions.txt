@@ -10,10 +10,17 @@ shell rimraf * deny
 shell del-cli * deny
 shell trash * deny
 shell trash-put * deny
+shell trash-cli * deny
 shell srm * deny
 shell wipe * deny
 shell find -delete * deny
 shell find * -delete * deny
+shell rsync --delete* * deny
+shell rsync * --delete* * deny
+shell rsync --del * deny
+shell rsync * --del * deny
+shell rsync --remove-source-files * deny
+shell rsync * --remove-source-files * deny
 shell git reset --hard * deny
 shell git reset * --hard * deny
 shell git reset --merge * deny
@@ -24,6 +31,8 @@ shell git checkout -- * deny
 shell git checkout * -- * deny
 shell git checkout . * deny
 shell git checkout * . * deny
+shell git checkout --pathspec-from-file* * deny
+shell git checkout * --pathspec-from-file* * deny
 shell git restore --worktree * deny
 shell git restore * --worktree * deny
 shell git restore -W * deny
@@ -85,6 +94,8 @@ shell git config --remove-section * deny
 shell git config * --remove-section * deny
 shell git config --rename-section * deny
 shell git config * --rename-section * deny
+shell git read-tree * deny
+shell git checkout-index * deny
 shell git push --force * deny
 shell git push * --force * deny
 shell git push -f * deny
@@ -99,6 +110,8 @@ shell git push --delete * deny
 shell git push * --delete * deny
 shell git push -d * deny
 shell git push * -d * deny
+shell git push --prune * deny
+shell git push * --prune * deny
 shell git push :* * deny
 shell git push * :* * deny
 shell git push +* * deny
@@ -107,15 +120,34 @@ shell gh pr merge * deny
 shell gh pr review * deny
 shell gh repo delete * deny
 shell gh release delete * deny
+shell glab mr merge * deny
+shell glab mr approve * deny
+shell glab mr accept * deny
+shell glab repo delete * deny
+shell glab release delete * deny
+shell git send-pack * deny
+shell git http-push * deny
 shell git --no-verify * deny
 shell git * --no-verify * deny
 shell git commit -n * deny
 shell git commit * -n * deny
+shell gh alias set * deny
+shell gh alias import * deny
+shell glab alias set * deny
+shell glab alias import * deny
+shell git --template=* * deny
+shell git * --template=* * deny
+shell git --exec-path=* * deny
+shell git * --exec-path=* * deny
+shell git config -e * deny
+shell git config * -e * deny
+shell git config --edit * deny
+shell git config * --edit * deny
 shell agentready approve * deny
 shell agentready deny * deny
 shell agentready resolve * deny
 shell agentready uninstall * deny
-shell agentready key * deny
+shell agentready key rotate * deny
 shell agentready hook * deny
 shell agentready ui * deny
 shell agentready adapter remove * deny
@@ -123,6 +155,7 @@ shell agentready vault import * deny
 shell agentready check accept * deny
 shell agentready evidence key * deny
 shell agentready mcp pin * deny
+shell agentready remote trust * deny
 shell agentready stop --clear * deny
 shell agentready stop * --clear * deny
 shell agentready hooks install --replace * deny
@@ -130,7 +163,9 @@ shell agentready hooks install * --replace * deny
 shell agentready interview answer * deny
 shell agentready production waive * deny
 shell agentready mandate checkpoint * deny
+shell agentready mandate grant * deny
 shell agentready lazy run * deny
+shell agentready lazy on * deny
 shell agentready lazy rescue --hint * deny
 shell agentready lazy rescue * --hint * deny
 shell sudo * deny
@@ -384,3 +419,9 @@ edit .agentready/memory/ACTIVE.md deny
 edit */.agentready/memory/ACTIVE.md deny
 edit .agentready/config.yaml deny
 edit */.agentready/config.yaml deny
+edit .agentready/plans/*/revisions/* deny
+edit */.agentready/plans/*/revisions/* deny
+edit .agentready/plans/*/changes/* deny
+edit */.agentready/plans/*/changes/* deny
+edit .agentready/tmp/chat-cards.json deny
+edit */.agentready/tmp/chat-cards.json deny

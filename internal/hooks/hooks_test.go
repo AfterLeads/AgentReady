@@ -3,6 +3,7 @@ package hooks
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func TestAR_AC_09211_TheMessagePolicyIsChecked(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := CheckMessage(c, tc.msg)
+			got := CheckMessage(c, CleanMessage(tc.msg)) // as git stores a message from the editor
 			if tc.want == "" {
 				if len(got) != 0 {
 					t.Fatalf("accepted expected, got %q", got)
@@ -45,6 +46,9 @@ func TestAR_AC_09211_TheMessagePolicyIsChecked(t *testing.T) {
 				t.Fatalf("want a problem with %q, got %q", tc.want, got)
 			}
 		})
+	}
+	if got := CheckMessage(c, "# feat: add sign-in"); len(got) != 1 {
+		t.Fatalf("a header that git commit -m stores with its #: %q", got)
 	}
 	t.Run("regex style", func(t *testing.T) {
 		r := config.Commit{Style: "regex", Regex: `^\[[A-Z]+-\d+\] .+`}
@@ -73,24 +77,38 @@ func TestTrailerReadsTheLastParagraphOnly(t *testing.T) {
 	if strings.Join(got, ",") != "AR-TASK-0001,AR-TASK-0002" {
 		t.Fatalf("trailer: %q", got)
 	}
+	// 'git commit -m' keeps lines that look like comments, so they do not hide what follows them.
+	if got := Trailer("feat: a\n\nRefs: AR-TASK-0001\n# ------------------------ >8 ------------------------\n\nmore", "Refs"); got != nil {
+		t.Fatalf("a trailer that is not in the last paragraph: %q", got)
+	}
 	if Trailer("feat: a", "Refs") != nil {
 		t.Fatal("a one-paragraph message has no trailer block")
 	}
 }
 
 func TestShimRunsTheEngineAndFailsClosed(t *testing.T) {
-	s := Shim("/opt/it's here/agentready", "pre-commit")
+	s := Shim("/opt/it's here/agentready", "pre-commit", Pins{})
 	if !IsShim([]byte(s)) || ShimEngine([]byte(s)) != "/opt/it's here/agentready" {
 		t.Fatalf("shim engine: %q", ShimEngine([]byte(s)))
 	}
 	if !strings.Contains(s, `exec "$AR" hook pre-commit "$@"`) || !strings.Contains(s, "exit 1") {
 		t.Fatalf("pre-commit shim:\n%s", s)
 	}
-	if p := Shim("/x/agentready", "post-commit"); strings.Contains(p, "exit 1") || !strings.Contains(p, "exit 0") {
+	if p := Shim("/x/agentready", "post-commit", Pins{}); strings.Contains(p, "exit 1") || !strings.Contains(p, "exit 0") {
 		t.Fatalf("post-commit never blocks:\n%s", p)
 	}
 	if IsShim([]byte("#!/bin/sh\nmake lint\n")) {
 		t.Fatal("a foreign hook is not a shim")
+	}
+	pins := Pins{Home: "/home/o'neil/.local/share/agentready", Git: "/usr/lib/git-core/git", Git2: "/usr/bin/git", Vault: "/srv/vault"}
+	if got := ShimPins([]byte(Shim("/x/agentready", "pre-push", pins))); !reflect.DeepEqual(got, pins) {
+		t.Fatalf("the pins read back: %+v", got)
+	}
+	if strings.Contains(Shim("/x/agentready", "pre-push", pins)[strings.Index(Shim("/x/agentready", "pre-push", pins), "fi\n"):], "[") {
+		t.Fatal("a pin rests on a test, which a shell function in the environment can replace")
+	}
+	if got := ShimPins([]byte(s)); !reflect.DeepEqual(got, Pins{}) {
+		t.Fatalf("a shim without pins: %+v", got)
 	}
 }
 

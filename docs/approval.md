@@ -54,8 +54,9 @@ shown instead of steps.
 `approve`, `deny`, `resolve` and `key rotate` run only when all of these hold:
 
 - standard input and output are an interactive terminal, and `--json` is not set;
-- no agent marker is in the environment: `AGENTREADY_AGENT`, `CLAUDECODE` or `AGENTREADY_SESSION` (a shell that
-  carries a session pointer acts for that session);
+- no agent marker is in the environment: `AGENTREADY_AGENT`, `AGENTREADY_SESSION` (a shell that carries a session
+  pointer acts for that session) or the mark an agent tool leaves on what it starts (`CLAUDECODE`, `GEMINI_CLI`,
+  `CURSOR_AGENT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`, `CLINE_ACTIVE`, `OPENCODE`);
 - the human types back the random code shown (alphabet `ACDEFHJKMNPRTVWXY3479`).
 
 Otherwise the command exits 5 and records nothing. Pressing Enter without a code cancels (exit 8).
@@ -64,12 +65,13 @@ Otherwise the command exits 5 and records nothing. Pressing Enter without a code
 Git Bash's own window, MinTTY, passes pipes to Windows programs, so it is not: there the command says so
 (`AR-E0404`); run it in one of the others, or in Git Bash as `winpty agentready approve <ID>`.
 
-**The prompt hook.** Where `approval.channels` lists `prompt-hook`, a Claude Code chat message that is exactly
-`approve <ID>` or `deny <ID> [note]` is a decision too, recorded with channel `prompt-hook` (see
-[adapters.md](adapters.md#claude-code)). The message comes from the person typing in the chat, not from the agent, so
-the terminal checks above do not apply. Policy approvals are decided only at a terminal. These checks raise
-the bar; they cannot prove a person against an agent running as the same operating-system user. See
-[limits.md](limits.md).
+**The prompt hook.** Where `approval.channels` lists `prompt-hook`, you can decide in the chat of your agent tool, with
+channel `prompt-hook` (see [Chat commands](adapters.md#chat-commands)). `/agentready-approve <ID>` first shows
+AgentReady's own card; the same command again, within 30 minutes and with nothing changed, approves it.
+`/agentready-deny <ID> <what you saw>` denies it. The message must come from a person: the prompt of a subagent, a run
+without a person and a message inside another agent tool are refused. Policy approvals, and a plan approval that grants
+a Lazy mode mandate, are decided only at a terminal. These checks raise the bar; they cannot prove a person against an
+agent running as the same operating-system user. See [limits.md](limits.md).
 
 **A pull request.** With `git.merge.mode: pr`, merging the feature's pull request on GitHub with a merge commit is
 the decision. `agentready pr sync` records it with channel `github-pr` when the merged head is the reviewed head
@@ -86,7 +88,8 @@ Each record in `records/approvals/<id>.json` carries `mac`: HMAC-SHA-256 over th
 seal covers the whole record — subject, status, decision, expiry. A record whose seal is missing or wrong is ignored
 (`approval show` reports it as `unsealed`) and `doctor` lists it under "approval seals".
 
-`key rotate` (human channel) writes a new key, re-seals every record that the old key verifies, and invalidates every
+`key rotate` (human channel) writes a new key, re-seals every record that the old key verifies, the
+[trusted remotes](hooks.md#a-protected-branch-follows-its-remote) of your projects included, and invalidates every
 pending or approved approval.
 
 ## When an approval stops counting
@@ -173,7 +176,7 @@ weakens the policy.
 
 Open questions that block planned work are always listed. `agentready report audit [--since N|DATE] [--type …]`
 lists the audit trail: guard denials and asks, approvals requested, decided and used, requests carried out, hook
-blocks, escalations, integrity findings, policy changes, the stop and revoked Lazy mode mandates, followed by the result of the same integrity
+blocks, escalations, integrity findings, policy changes, the stop, Lazy mode switched on or off and revoked Lazy mode mandates, followed by the result of the same integrity
 check as `log verify`.
 
 | Key | Default | Meaning |
@@ -220,5 +223,6 @@ for by `phase close`, covers the whole phase before it reaches the protected bra
   AgentReady re-seals a record on a lifecycle change only if its old seal verifies, so a forged record never gains a
   valid seal.
 - Escalation decisions are stored as sealed records of kind `escalation`, beside the approvals.
-- `AGENTREADY_SESSION` counts as an agent marker, because `session start` hands it to the agent's environment.
+- `AGENTREADY_SESSION` counts as an agent marker, because `session start` hands it to the agent's environment. An
+  agent tool's own mark counts as well, so a terminal opened inside an agent tool is not the human channel.
 - A phase-gate approval is used up when `phase close` creates the phase tag.

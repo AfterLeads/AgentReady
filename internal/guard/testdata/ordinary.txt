@@ -1,0 +1,455 @@
+# Ordinary development commands, which must stay as they are: expected decision, the command. "\n" in a POSIX command is
+# a newline. Context: as in detours.txt.
+
+## posix
+allow cd /work/proj && go test ./... 2>&1 | tail -20
+allow git diff --stat && git log --oneline -5
+allow git push origin HEAD
+allow git push -u origin HEAD
+allow git push -u origin feat/x 2>&1 | tail -3
+allow for f in $(git diff --name-only); do echo "$f"; done
+allow for f in $(git diff --name-only -- '*.go'); do gofmt -l "$f"; done
+allow sed -n '10,20p' internal/x.go
+ask   sed -i 's/foo/bar/g' $(grep -rl foo src)
+allow sed -i '' 's/foo/bar/' src/a.ts
+allow sed -i.bak 's/foo/bar/' src/a.ts
+allow sed -E 's/^([a-z]+)=(.*)$/\1: \2/' f
+allow sed 's|/usr/local|/opt|g' f
+allow sed -e 1d -e '$d' f
+allow sed '/^#/d;/^$/d' f
+allow sed -n '/^func main/,/^}/p' main.go
+allow sed "s/VERSION/$VERSION/" f
+allow sed "${n}d" f
+allow sed 'N;N;s/\n/,/g' f
+allow sed '5i\inserted line' f
+allow sed '/x/a appended' f
+allow sed 'y/abc/xyz/' f
+allow awk 'NR>=10 && NR<=20' f
+allow awk '{sum+=$1} END {print sum/NR}' f
+allow awk -F, '{print $1","$2}' f
+allow awk 'BEGIN{FS=":"} $3>=1000{print $1}' /etc/passwd
+allow awk '/start/{f=1} f; /end/{f=0}' f
+allow awk '{a[$1]++} END {for (k in a) print k, a[k] | "sort -rn"}' f
+allow awk 'length > 80' f
+allow awk '{ if ($2 > max) max = $2 } END { print max }' f
+allow awk '{gsub(/foo/,"bar"); print}' f > g
+allow awk -v n=5 'NR==n' f
+allow awk '{printf "%s\n", $1 > "/tmp/out"}' f
+allow awk 'NR==FNR{a[$1];next} $1 in a' f g
+allow awk '{print $1 / 2}' f
+allow awk '{ print ($1 > 5) ? "a" : "b" }' f
+allow grep -rn "x" --include="*.go" . | head
+allow grep -v '^#' f | sort -u | wc -l
+allow npm run test -- --watch=false
+allow npm run build && npm test
+allow npx tsc --noEmit
+allow npx prettier --write src
+allow npx eslint . --fix
+allow npx vitest run
+allow npx -y create-vite@latest app
+ask   pnpm install --frozen-lockfile
+ask   yarn
+ask   yarn install
+allow yarn test
+allow bun test
+allow bun run dev
+allow node scripts/x.js
+allow node --test
+allow node -e "const p=require('./package.json'); console.log(p.version)"
+allow node -e "const fs=require('fs'); const d=JSON.parse(fs.readFileSync('a.json','utf8')); d.x=1; fs.writeFileSync('a.json', JSON.stringify(d,null,2))"
+allow python3 -c "import sys; print(sys.version)"
+allow python3 -c "import yaml,sys; yaml.safe_load(open('a.yaml'))"
+allow python3 -m pytest -q tests
+allow python3 -m venv .venv && . .venv/bin/activate && pip install -e .
+allow python3 -m json.tool a.json
+allow python3 -m http.server 8000
+allow python manage.py runserver
+allow python3 - <<'EOF'\nimport re\np='src/a.go'\ns=open(p).read()\ns=s.replace('a','b')\nopen(p,'w').write(s)\nEOF
+allow python3 - <<'EOF'\nimport subprocess\nout=subprocess.run(['go','test','./...'],capture_output=True,text=True)\nprint(out.stdout)\nEOF
+allow python3 - <<'EOF'\nimport subprocess\nfor f in ['a','b']:\n    r=subprocess.run(['go','vet',f],capture_output=True)\n    print(r.returncode)\nEOF
+allow python3 - <<'EOF'\nimport subprocess,sys\ncmd=['ls']\nsubprocess.run(cmd)\nEOF
+allow python3 - <<'EOF'\nimport os\nfor r,d,f in os.walk('.'):\n    if '.git/' in r: continue\n    print(r)\nEOF
+allow python3 - <<'EOF'\nimport json\nd=json.load(open('.agentready/state/state.json'))\nprint(d['plans'])\nEOF
+allow cat > src/a.py <<'EOF'\nimport os\nos.system('rm x')\nEOF
+allow cat a.txt | tee b.txt
+allow cat <<EOF >> notes.md\nhello $USER\nEOF
+allow echo "x=$x"
+allow echo "$PATH" | tr ':' '\n'
+allow export PATH="$HOME/go/bin:$PATH" && golangci-lint run
+allow export FOO=bar BAZ=1
+allow GOOS=windows go build ./...
+allow CGO_ENABLED=0 go build -o bin/app ./cmd/app
+allow go run ./cmd/app --port 8080
+allow go run . serve
+allow go generate ./...
+allow go mod tidy
+allow go vet ./... && go build ./...
+allow go test -run 'TestX/sub' -v ./internal/x
+allow go test -count=1 -race -coverprofile=c.out ./... && go tool cover -func=c.out | tail -1
+allow cargo test -- --nocapture
+allow cargo run --release -- --help
+allow make -j8 build test
+allow make VERSION=1.2 release
+allow make lint
+allow docker build -t app . && docker run --rm app
+allow docker run --rm -it -p 8080:80 nginx
+allow docker run -d --name pg -e POSTGRES_PASSWORD=x postgres:16
+allow docker run --rm -v "$PWD":/src -w /src golang:1.23 go test ./...
+ask   docker run --rm -v $(pwd):/app -w /app node:20 npm ci
+allow docker exec -it pg psql -U postgres -c 'select 1'
+allow docker exec app ls /app
+allow docker compose exec web npm test
+allow docker compose run --rm web pytest
+allow docker logs -f app
+allow docker cp app:/x ./x
+allow kubectl get pods -A
+allow kubectl exec -it pod -- sh -c 'ls /'
+allow terraform plan
+ask   curl -s localhost:3000/health
+ask   curl -sS -X POST -H 'content-type: application/json' -d '{"a":1}' localhost:3000/x
+allow ps aux | grep node | grep -v grep
+allow kill %1
+allow kill -9 1234
+allow pkill -f "node server"
+allow lsof -i :3000
+allow nohup npm run dev > /tmp/dev.log 2>&1 &
+ask   (npm run dev &) ; sleep 5; curl localhost:3000
+allow timeout 60 npm test
+allow time npm run build
+allow watch -n 2 kubectl get pods
+allow which go && go version
+allow command -v node >/dev/null 2>&1 || echo missing
+allow type -a python3
+allow ls -la $(which node)
+allow readlink -f $(which node)
+ask   test -d node_modules || npm ci
+allow [ -z "$CI" ] && echo local
+allow if [ -f go.mod ]; then go build ./...; else echo no; fi
+ask   while ! curl -s localhost:3000; do sleep 1; done
+allow until pg_isready; do sleep 1; done
+allow diff <(sort a) <(sort b)
+allow comm -12 <(sort a) <(sort b)
+allow find . -name '*.go' -newer go.mod | xargs wc -l
+allow find . -type f -name '*.orig'
+allow find src -name '*.test.ts' -exec grep -l foo {} \;
+allow find . -type d -empty
+allow find . -name node_modules -prune -o -name '*.js' -print | head
+allow find . -name '*.py' | xargs -I{} sh -c 'python -m py_compile {}'
+allow ls *.go | xargs -n1 -P4 gofmt -l
+allow git ls-files | xargs grep -n TODO
+allow git ls-files '*.go' | xargs gofmt -l
+allow git grep -n foo -- '*.go' | cut -d: -f1 | sort -u | xargs sed -i 's/foo/bar/'
+allow git log --format='%H %s' -n 20 | awk '{print $1}'
+allow git log --pretty=format:'%h %an' --since='2 weeks ago'
+allow git show HEAD --stat
+allow git show HEAD~1:src/a.go | head
+allow git show $(git merge-base main HEAD)
+allow git diff main...HEAD -- src
+allow git diff $(git merge-base main HEAD) --stat
+allow git checkout -b fix/y
+allow git checkout main
+allow git checkout fix/issue-1.2
+allow git switch main && git pull --ff-only
+allow git pull --rebase
+allow git pull origin main
+allow git pull origin feat/x
+allow git fetch origin && git merge origin/main
+allow git merge --no-ff feat/y
+allow git cherry-pick abc123
+allow git revert --no-edit HEAD
+allow git stash push -u -m wip
+allow git stash pop
+allow git add -p
+allow git add src/ docs/
+allow git commit -m "fix: x" -m "body with rm -rf and git push --force"
+allow git commit -am "chore: y" --signoff
+allow git commit --allow-empty -m x
+allow git tag -a v1.2.3 -m "v1.2.3"
+allow git remote -v
+allow git remote add upstream https://github.com/a/b.git
+allow git config user.name
+allow git config --get remote.origin.url
+allow git config --global --list
+allow git config pull.rebase true
+allow git config core.autocrlf input
+allow git blame -L 10,20 f
+allow git worktree add ../x feat/y
+allow git submodule update --init --recursive
+allow git reset HEAD~1
+allow git reset --soft HEAD~1
+allow git rev-parse --short HEAD
+allow git describe --tags --always
+allow git branch -vv
+allow git branch --merged main
+allow git branch -m new-name
+allow git clean -nd
+allow git apply --check x.patch
+allow git apply x.patch
+allow git am < x.patch
+allow git format-patch -1 HEAD
+allow git bisect start
+allow git bisect good v1.0
+allow git bisect run make test
+allow git -c user.name=x -c user.email=y commit -m z
+allow git --no-pager log -3
+allow gh pr create --title x --body "$(cat body.md)"
+allow gh pr view 12 --json title
+allow gh pr checks
+allow gh run list
+allow gh run view 123 --log-failed
+allow gh issue list
+ask   gh api repos/{owner}/{repo}/pulls/1/comments
+allow jq '.a.b[] | select(.x > 1)' f.json
+allow jq -r .version package.json
+allow jq '.x = 1' a.json > b.json && mv b.json a.json
+allow yq '.a' f.yaml
+allow yq -i '.a = 1' f.yaml
+allow tar xzf x.tar.gz && cd x && ./configure && make
+allow tar -czvf out.tgz --exclude=node_modules .
+allow tar -tzf x.tgz | head
+allow tar -xf x.tar -C vendor
+allow tar cJf x.tar.xz dir
+allow unzip -o x.zip -d tmp
+allow zip -qr out.zip dist
+allow gzip -k f
+allow gunzip -c f.gz | head
+allow sort -t, -k2 -n f
+allow sort -o f f
+allow sort -u f -o f
+allow uniq -c f
+allow cut -d' ' -f1 f
+allow tr -d '\r' < f > g
+allow head -c 100 f | xxd
+allow xxd f | head
+allow base64 f
+allow openssl rand -hex 16
+allow openssl x509 -in cert.crt -noout -text
+allow ssh-keygen -t ed25519 -f key -N ''
+ask   rsync -av src/ dst/
+ask   scp f host:/tmp
+ask   ssh host 'ls -la'
+allow vim -Nu NONE -c 'set nocp' -c 'q'
+allow vim -d a b
+allow nvim --headless -c 'q'
+allow less f
+allow man git
+allow tmux ls
+allow tmux new-session -d -s dev 'npm run dev'
+allow tmux send-keys -t dev C-c
+allow tmux send-keys -t dev 'npm run dev' Enter
+allow tmux kill-session -t dev
+allow sqlite3 app.db '.schema users'
+allow sqlite3 app.db 'select count(*) from users'
+allow sqlite3 app.db < schema.sql
+allow psql "$DATABASE_URL" -c '\dt'
+allow psql -f schema.sql
+allow psql -h localhost -U postgres -l
+allow mysql -u root -e 'show tables' db
+allow redis-cli ping
+allow perl -ne 'print if /x/' f
+allow perl -pe 's/\s+$//' f
+allow perl -i -pe 's/foo/bar/g' src/a.go
+allow perl -0777 -pe 's/a\nb/c/' f
+allow perl -MJSON -e 'print encode_json({a=>1})'
+allow ruby -e 'puts RUBY_VERSION'
+allow ruby -rjson -e 'puts JSON.parse(File.read("a.json"))["x"]'
+allow php -v
+allow php -l a.php
+allow lua -e 'print(1)'
+allow gdb -batch -ex bt ./app core
+allow strace -f -e trace=open ./app
+allow valgrind ./app
+allow flock -n /tmp/l ./job.sh
+allow parallel gzip ::: a b c
+allow ls *.png | parallel convert {} {.}.jpg
+allow chmod +x scripts/*.sh
+allow chmod 755 bin/app
+allow chmod -R 755 public
+allow ln -s ../a b
+allow ln -sf "$(pwd)/x" y
+allow mkdir -p a/{b,c,d}
+allow touch a/{x,y}.txt
+allow cp a/{x,y}.txt b/
+allow cp -r src/templates dist/
+allow cp .env.example .env
+allow mv a.txt b.txt
+allow mv src/{a,b}.ts
+allow rename 's/a/b/' *.txt
+allow echo '{"a": 1}' > a.json
+allow printf '%s\n' a b c > f
+allow printf 'a\tb\n' >> f
+allow date +%Y-%m-%d
+allow seq 1 10
+allow xargs -n1 < list.txt echo
+allow env | sort
+allow env FOO=1 npm test
+allow printenv PATH
+allow set -euo pipefail; go test ./...
+allow set -a
+allow source .venv/bin/activate && pytest
+allow . scripts/env.sh && make
+ask   eval "$(ssh-agent -s)"
+ask   eval "$(direnv hook bash)"
+allow bash scripts/build.sh
+allow bash -x scripts/build.sh
+allow sh -c 'echo hi'
+allow bash -c 'for i in 1 2 3; do echo $i; done'
+allow bash -lc 'go version'
+allow bash <<'EOF'\nset -e\ngo build ./...\nEOF
+allow trap 'kill 0' EXIT
+allow trap "echo bye" EXIT INT
+deny  pip install -U pip
+allow pip list
+allow pip freeze > requirements.txt
+ask   uv sync
+allow uv run python x.py
+allow uv run --with rich python -c 'import rich'
+allow poetry run pytest
+allow pre-commit run --all-files
+allow act -j test
+allow just build
+allow task lint
+allow gradle build
+allow ./gradlew test
+allow mvn -q test
+allow dotnet test
+allow swift build
+allow flutter test
+allow bundle exec rake test
+allow rails c
+allow composer dump-autoload
+allow php artisan test
+allow claude --version
+allow opencode --version
+allow codex --help
+allow agentready status
+allow agentready next --json
+allow agentready run -- go test ./...
+allow agentready task done AR-TASK-00001
+allow agentready evidence add --note x
+allow agentready lint .agentready/specs
+allow agentready memory note "remember .env.example"
+allow agentready request command --reason "x" -- npm install left-pad
+allow git commit -m "$(cat <<'EOF'\nfix(x): don't drop the last (or only) line\n\n1) keep it\n2) test it :)\n\nCo-Authored-By: X <x@example.com>\nEOF\n)"
+allow git add -A && git commit -m "$(cat <<'EOF'\nfix: it's done\nEOF\n)" && git status
+allow gh pr create --title "fix: x" --body "$(cat <<'EOF'\n## Summary\n- it's `done` (mostly\nEOF\n)"
+allow git tag -a "v$V" -m "v$V" && git push origin "v$V"
+allow set -euo pipefail; for f in *.go; do gofmt -l "$f"; done | sort -u
+allow bash -euo pipefail -c 'go build ./... && go test ./...'
+allow (cd web && npm test) 2>&1 | tail -20
+allow { echo '# Notes'; cat a.md; } > notes.md
+allow cat <<EOF > version.txt\n$(git describe --tags)\nit's built on $(date)\nEOF
+allow bash -c 'go test ./...' > out.log 2>&1
+allow go build \\n  -o bin/app \\n  ./cmd/app
+allow find . -name '*.go' -not -path './vendor/*' | xargs gofmt -w
+allow find . -name '*.go' -exec gofmt -w {} +
+allow cat .github/workflows/*.yml
+allow python3 -c "import sys; print(open(sys.argv[1]).read())" README.md
+allow cat a.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["a"])'
+allow cat a.json | python3 -m json.tool
+allow docker run --rm -itv "$PWD":/w -w /w node:20 npm test
+allow echo $((1<<4))
+
+## powershell
+allow Get-ChildItem -Path src -Recurse -Filter *.ts | Select-Object FullName
+allow Get-ChildItem | ForEach-Object { $_.FullName }
+allow Get-Content src\a.go -TotalCount 20
+allow Get-Content src\a.go | Select-Object -Skip 10 -First 5
+allow (Get-Content src\a.go) -replace 'a','b' | Set-Content src\a.go
+allow (Get-Content src\a.go -Raw).Replace('a','b') | Set-Content -NoNewline src\a.go
+allow $c = Get-Content src\a.go -Raw; $c = $c -replace 'a','b'; Set-Content src\a.go $c
+allow Set-Content -Path src\a.go -Value $c -Encoding utf8
+allow Out-File -FilePath out.txt -InputObject "x" -Encoding utf8
+allow New-Item -ItemType Directory -Force -Path src\x | Out-Null
+allow New-Item -ItemType File src\x.ts
+allow Copy-Item src\a.ts src\b.ts
+allow Copy-Item -Recurse src\tpl dist
+allow Move-Item src\a.ts src\b.ts
+allow Rename-Item src\a.ts b.ts
+allow Test-Path src\a.ts
+allow if (Test-Path src\a.ts) { Write-Host yes } else { Write-Host no }
+allow foreach ($f in Get-ChildItem *.go) { gofmt -l $f.FullName }
+allow Get-ChildItem *.go | ForEach-Object { gofmt -l $_ }
+allow $env:GOOS='windows'; go build ./...
+allow $env:Path += ';C:\tools'; go version
+allow $r = go test ./...; if ($LASTEXITCODE -ne 0) { $r }
+allow npm run build; npm test
+allow npm run build 2>&1 | Out-String
+allow & npm test
+allow & "C:\Program Files\Git\bin\git.exe" status
+allow & .\scripts\build.ps1 -Config Release
+allow .\scripts\build.ps1
+allow . .\env.ps1
+allow .\.venv\Scripts\Activate.ps1; pytest
+allow Start-Process notepad src\a.ts
+allow Start-Process -FilePath npm -ArgumentList 'run','dev' -NoNewWindow
+allow Start-Job { npm run dev }
+allow Stop-Process -Name node
+allow Get-Process node
+ask   Invoke-RestMethod http://localhost:3000/health
+allow Select-String -Path src\*.go -Pattern 'TODO'
+allow Get-ChildItem -Recurse -Include *.go | Select-String 'TODO'
+allow $j = Get-Content a.json | ConvertFrom-Json; $j.version
+allow $j | ConvertTo-Json -Depth 5 | Set-Content a.json
+allow [System.IO.Path]::GetFullPath('a')
+allow [System.IO.File]::ReadAllText('a.txt')
+allow [Math]::Round(1.5)
+allow [int]$x = 5; $x + 1
+allow $list = New-Object System.Collections.ArrayList; $list.Add(1)
+allow $s.Trim().Split(',')
+allow "a","b" | ForEach-Object { $_.ToUpper() }
+allow @('a','b') | % { echo $_ }
+allow 1..5 | ForEach-Object { $_ * 2 }
+allow Get-Date -Format yyyy-MM-dd
+allow Measure-Command { go build ./... }
+allow git log --oneline | Select-Object -First 5
+allow git commit -m "fix: Remove-Item is gone"
+allow git diff | Out-File x.diff
+allow Expand-Archive a.zip -DestinationPath out
+allow Compress-Archive -Path dist -DestinationPath a.zip
+allow Get-Command node
+allow (Get-Command node).Source
+allow Get-Help Get-Item
+allow Write-Output "$($x.Name) done"
+allow Get-ChildItem | Sort-Object Length -Descending | Select-Object -First 3
+allow Get-ChildItem | Where-Object Name -like '*.go'
+allow dotnet build; dotnet test --no-build
+allow python -c "print(1)"
+allow $x = @{a=1}; $x.a
+allow try { npm test } catch { Write-Host $_ } finally { Write-Host done }
+allow while ($true) { Start-Sleep 1; break }
+allow cmd /c "npm run build"
+allow wsl ls
+allow Set-Location src; npm test
+allow Push-Location src; npm test; Pop-Location
+allow agentready status
+
+## cmd
+allow dir /s /b src
+allow type a.txt
+allow copy src\a.ts src\b.ts
+allow xcopy /e /i src dist
+allow robocopy src dist /E
+allow move a.txt b.txt
+allow ren a.txt b.txt
+allow mkdir src\x
+allow npm run build && npm test
+ask   if exist node_modules (echo yes) else (npm ci)
+allow for %f in (*.go) do gofmt -l %f
+allow for /r src %f in (*.ts) do @echo %f
+allow set NODE_ENV=production&& npm run build
+allow set X=1 & echo %X%
+allow echo hello > a.txt
+allow echo %PATH%
+allow where node
+allow findstr /s /n "TODO" src\*.go
+allow start http://localhost:3000
+allow start npm run dev
+ask   call npm install
+allow call build.bat
+allow powershell -Command "Get-ChildItem"
+allow git commit -m "fix: del x"
+allow tasklist | findstr node
+allow taskkill /f /im node.exe
+allow git log --oneline & git status
+allow pushd src & npm test & popd

@@ -1,6 +1,7 @@
 ---
 name: agentready-resume
 description: Recover after an interruption with AgentReady, read the recovery report, reconcile every task safely without discarding anything, then carry on from the reported step. Use when a session was cut off, the orientation shows work in flight, or something looks inconsistent.
+license: 0BSD
 metadata:
   purpose: Recovery
   when: A session was interrupted, or the orientation shows work in flight or an inconsistency

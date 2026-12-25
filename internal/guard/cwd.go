@@ -13,6 +13,7 @@ type walker struct {
 	ctx    *Context
 	dir    string
 	stack  []string
+	before string // the folder before the last command
 	branch string // the branch a "git switch" or "git checkout" earlier in the line moved to
 }
 
@@ -22,6 +23,13 @@ func (w *walker) step(s Segment) {
 		w.gitBranch(s)
 		return
 	}
+	if contains(s.Env, "CDPATH") {
+		w.dir = unknownDir // a "cd" can land in another folder
+	}
+	if s.filled && w.dir == unknownDir && w.before != "" {
+		w.dir = w.before // "cd $x", now with the value the line shows
+	}
+	w.before = w.dir
 	if s.Dialect == Cmd && len(prog) > 2 && strings.HasPrefix(prog, "cd") && strings.ContainsRune(`./\`, rune(prog[2])) {
 		w.cd(prog[2:], s.Dialect) // cmd.exe reads "cd.." and "cd\x" as cd with a target
 		return

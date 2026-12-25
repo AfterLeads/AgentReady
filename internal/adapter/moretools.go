@@ -3,6 +3,8 @@ package adapter
 import (
 	"strconv"
 	"strings"
+
+	"github.com/afterleads/agentready/internal/chatcmd"
 )
 
 // The adapters of Gemini CLI, GitHub Copilot, Cline and Windsurf. Their hook formats were checked against each
@@ -125,7 +127,7 @@ func ClineHook(in Input, event string) []byte {
 	if event == "pre-tool" {
 		fallback = `{"cancel":true,"errorMessage":"AgentReady: the hook could not run, so the call is cancelled; run agentready doctor"}`
 	}
-	return []byte("#!/bin/sh\n# written by AgentReady; 'agentready adapter remove cline' takes it out\n" +
+	return []byte("#!/bin/sh\n# written by AgentReady; 'agentready adapter remove cline' takes it out\n# " + fileLicence + "\n" +
 		notStarted(quotedEngine(in.Engine)+" hook agent --tool "+ToolCline+" --event "+event, fallback) + "\n")
 }
 
@@ -141,18 +143,21 @@ func WindsurfRules(in Input) []byte {
 
 func init() {
 	Register(&Tool{Name: ToolGemini, Summary: "Gemini CLI (GEMINI.md block, skills in .agents/skills, hooks in .gemini/settings.json)",
-		Matrix: []string{"active", "active", "`GEMINI.md`", "native", "separate session", "hook", "—", "deny only", "hook", "hooks"},
+		Matrix: []string{"active", "active", "`GEMINI.md`", "native", "separate session", "hook", "—", "deny only", "yes", "hook", "hooks"},
 		Files: func(in Input) ([]File, error) {
 			files, err := SkillFiles(in, ".agents/skills")
 			if err != nil {
 				return nil, err
+			}
+			for _, c := range chatcmd.Commands {
+				files = append(files, File{Path: ".gemini/commands/" + c.Full() + ".toml", Data: geminiChatCommand(c), Mode: ModeWhole})
 			}
 			return append(files,
 				File{Path: "GEMINI.md", Data: []byte(PointerLines(in.VaultDir)), Mode: ModeBlock},
 				File{Path: ".gemini/settings.json", Data: GeminiSettings(in), Mode: ModeJSON}), nil
 		}})
 	Register(&Tool{Name: ToolCopilot, Summary: "GitHub Copilot (instructions, skills and hooks under .github/)",
-		Matrix: []string{"active", "active", "instructions file", "native", "separate session", "hook", "—", "yes", "instructions file", "hooks"},
+		Matrix: []string{"active", "active", "instructions file", "native", "separate session", "hook", "—", "yes", "typed as a message, the agent passes the answer on", "instructions file", "hooks"},
 		Files: func(in Input) ([]File, error) {
 			files, err := SkillFiles(in, ".github/skills")
 			if err != nil {
@@ -163,7 +168,7 @@ func init() {
 				File{Path: ".github/hooks/agentready.json", Data: CopilotHooks(in), Mode: ModeWhole}), nil
 		}})
 	Register(&Tool{Name: ToolCline, Summary: "Cline (rule and hook scripts in .clinerules/, skills in .agents/skills)",
-		Matrix: []string{"active", "active", "rules file", "file read", "separate session", "hook (macOS, Linux)", "—", "deny only (macOS, Linux)", "hook (macOS, Linux)", "hooks (macOS, Linux)"},
+		Matrix: []string{"active", "active", "rules file", "file read", "separate session", "hook (macOS, Linux)", "—", "deny only (macOS, Linux)", "typed as a message (macOS, Linux)", "hook (macOS, Linux)", "hooks (macOS, Linux)"},
 		Files: func(in Input) ([]File, error) {
 			files, err := SkillFiles(in, ".agents/skills")
 			if err != nil {
@@ -176,7 +181,7 @@ func init() {
 			return files, nil
 		}})
 	Register(&Tool{Name: ToolWindsurf, Summary: "Windsurf (always-on rule in .windsurf/rules, skills in .agents/skills)",
-		Matrix: []string{"active", "active", "rules file", "file read", "separate session", "—", "—", "—", "first command", "—"},
+		Matrix: []string{"active", "active", "rules file", "file read", "separate session", "—", "—", "—", "—", "first command", "—"},
 		Files: func(in Input) ([]File, error) {
 			files, err := SkillFiles(in, ".agents/skills")
 			if err != nil {

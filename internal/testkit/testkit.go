@@ -33,22 +33,26 @@ func Isolate(t *testing.T) string {
 	}
 	// Build the engine before HOME moves: the go command keeps its module and build caches under HOME, and a
 	// module cache inside the test's folder holds read-only files that the folder's cleanup cannot remove.
-	engine := EngineBinary(t)
+	binary := EngineBinary(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("AGENTREADY_HOME", filepath.Join(home, ".agentready-user"))
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "gitconfig"))
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("AGENTREADY_ENGINE", engine)
+	t.Setenv("AGENTREADY_ENGINE", binary)
 	if dir := os.Getenv(CoverDirEnv); dir != "" {
 		t.Setenv("GOCOVERDIR", dir) // the engine the hooks run writes its coverage there
 	}
-	for _, k := range []string{"AGENTREADY_AGENT", "CLAUDECODE", "AGENTREADY_SESSION", "AGENTREADY_VAULT", "AGENTREADY_FAULT", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+	for _, k := range []string{"AGENTREADY_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ATTENDED", "GEMINI_CLI", "CURSOR_AGENT",
+		"CODEX_SANDBOX", "CODEX_THREAD_ID", "CLINE_ACTIVE", "OPENCODE", "AGENTREADY_SESSION", "AGENTREADY_VAULT", "AGENTREADY_FAULT", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
 		"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"} {
 		t.Setenv(k, "")
 		_ = os.Unsetenv(k)
 	}
+	major := engine.OpenCodeMajor
+	engine.OpenCodeMajor = func(*engine.Engine) string { return "" } // whichever OpenCode this machine has
+	t.Cleanup(func() { engine.OpenCodeMajor = major })
 	Git(t, home, "config", "--global", "user.name", "Test User")
 	Git(t, home, "config", "--global", "user.email", "test@example.com")
 	Git(t, home, "config", "--global", "init.defaultBranch", "main")
@@ -149,6 +153,13 @@ func Git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(res.Stdout))
 }
 
+// GitConfigFile writes one setting into a git configuration file through git itself, which quotes it: a Windows path
+// written by hand has backslashes that git reads as escapes, and git then refuses the whole file.
+func GitConfigFile(t *testing.T, file, key, value string) {
+	t.Helper()
+	Git(t, filepath.Dir(file), "config", "--file", file, key, value)
+}
+
 // WriteFile writes a file below dir, creating folders.
 func WriteFile(t *testing.T, dir, rel, text string) {
 	t.Helper()
@@ -197,6 +208,8 @@ type Runner struct {
 	TTY   bool
 	Input string
 	Clock core.Clock
+	// OnCode runs when a command run by RunHuman asks for its code, before the code is typed.
+	OnCode func()
 }
 
 // consoleVars describe the console the tests happen to run in (Git Bash's MinTTY window sets them). They change what
@@ -247,7 +260,7 @@ func RunHuman(t *testing.T, dir string, args ...string) Result {
 func (r *Runner) RunHuman(args ...string) Result {
 	pr, pw := io.Pipe()
 	var out bytes.Buffer
-	errw := &codeEcho{w: pw}
+	errw := &codeEcho{w: pw, first: r.OnCode}
 	code := cli.Main(args, cli.IO{Stdin: pr, Stdout: &out, Stderr: errw, IsTTY: func() bool { return true },
 		Getenv: r.Getenv, Cwd: r.Dir, Clock: r.Clock})
 	_ = pw.Close()
@@ -256,8 +269,9 @@ func (r *Runner) RunHuman(args ...string) Result {
 
 // codeEcho watches standard error for "Type XXXX to confirm" and writes the code to the pipe.
 type codeEcho struct {
-	w   *io.PipeWriter
-	buf bytes.Buffer
+	w     *io.PipeWriter
+	buf   bytes.Buffer
+	first func() // runs before the code is typed
 }
 
 func (c *codeEcho) Write(p []byte) (int, error) {
@@ -267,6 +281,11 @@ func (c *codeEcho) Write(p []byte) (int, error) {
 		rest := s[i+5:]
 		if j := strings.Index(rest, " to confirm"); j > 0 {
 			code := rest[:j]
+			if c.first != nil {
+				first := c.first
+				c.first = nil
+				first()
+			}
 			go func() { _, _ = c.w.Write([]byte(code + "\n")) }()
 		}
 	}

@@ -36,10 +36,11 @@ A task counts as done only when your project's own checks pass, so AgentReady ne
 checks from what it finds (`agentready detect` shows what that is) and writes them under `gates:` in
 `.agentready/config.yaml`, each marked `confirm: true`.
 
-Do this, and choose the profile (for example `profile: lazy`, see [Lazy mode](lazy.md)), before any other
-command that changes something. `init` does not lock the settings in: the first changing command after it, such as
-`agentready adapter install`, makes `config.yaml` as it then is the approved policy. After that, a weaker setting
-needs a `policy` request that you approve ([Requests](requests.md#the-approved-policy)).
+Do this, and choose the profile, before any other command that changes something. ([Lazy mode](lazy.md) has a switch
+of its own, `agentready lazy on`, that you can use at any time.) `init` does not lock the settings in: the first
+changing command after it, such as `agentready adapter install`, makes `config.yaml` as it then is the approved
+policy. After that, a weaker setting needs a `policy` request that you approve
+([Requests](requests.md#the-approved-policy)).
 
 **You**, the easy way, with no file to edit:
 
@@ -53,8 +54,10 @@ missing with **Add a check**, then press **Review and save**. The page checks th
 it too.
 
 **Or** edit the file yourself: open `.agentready/config.yaml`, check each proposed command, delete `confirm: true`
-from the ones you keep, and add any that are missing. In a folder with no code yet the list is empty; add your build
-and test commands once they exist, for example:
+from the ones you keep, and add any that are missing. In a folder with no code yet there is nothing to detect, so
+`init` writes the built-in repository checks instead (stray secrets and private files, conflict markers, file names
+that clash on Windows or macOS, text hygiene), which need no toolchain and no confirmation; add your build and test
+commands beside them once they exist, for example:
 
 ```yaml
 gates:
@@ -124,6 +127,10 @@ agentready approve AR-APR-0001     # shows the card again, then asks you to type
 ```
 
 Use `agentready deny AR-APR-0001 --note "…"` to send it back with a reason.
+
+In an agent tool whose adapter is installed, you can also type AgentReady's own commands in the chat:
+`/agentready-status` shows where the project stands, `/agentready-stop` stops all work, and with `prompt-hook` in
+`approval.channels` `/agentready-approve AR-APR-0001` decides from there ([all of them](adapters.md#chat-commands)).
 
 ## 7. Let the agent build
 

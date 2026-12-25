@@ -68,6 +68,8 @@ type Ctx struct {
 	flags    *flag.FlagSet // the command's flags as parsed, so a refusal can name the command as it was typed
 	// ExitCode, when set by a successful command, is the process exit code (run passes its command's code through).
 	ExitCode int
+
+	vaultEnvOff bool // AGENTREADY_VAULT is not read (a git hook of a project that has its own vault)
 }
 
 // IO is the process's streams and environment, injectable for tests.

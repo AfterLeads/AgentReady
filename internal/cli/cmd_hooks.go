@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/afterleads/agentready/internal/approval"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/engine"
 	"github.com/afterleads/agentready/internal/hooks"
@@ -68,6 +69,9 @@ func printHooks(c *Ctx, st *engine.HooksStatus) {
 	sort.Strings(names)
 	for _, b := range names {
 		c.Printf("protection base  %s at %s\n", b, st.Bases[b])
+	}
+	for _, r := range st.Remotes {
+		c.Printf("remote           %s  %s  (%s)\n", approval.Printable(r.Name), approval.Printable(r.URL), r.State)
 	}
 	for _, w := range st.Warnings {
 		c.Warn("AR-W0950", w)
@@ -188,11 +192,17 @@ func runHook(c *Ctx) (any, error) {
 			return nil, nil // the fast path: nothing a guard looks at
 		}
 	}
+	if c.getenv("AGENTREADY_VAULT") != "" && engine.HasOwnVault(cwd) {
+		c.vaultEnvOff = true // AGENTREADY_VAULT given to one git command must not put another vault's rules in place
+	}
 	e, err := c.Engine()
 	if err != nil {
 		return fail(err)
 	}
 	e.InHook = true
+	if err := e.HookInRepo(); err != nil {
+		return fail(err)
+	}
 	switch name {
 	case "pre-commit":
 		err = e.HookPreCommit()
@@ -219,7 +229,7 @@ func runHook(c *Ctx) (any, error) {
 		return nil, nil
 	}
 	var ce *core.Error
-	if blocking && errors.As(err, &ce) && ce.Category == core.CatBlocked {
+	if blocking && errors.As(err, &ce) && (ce.Category == core.CatBlocked || ce.Category == core.CatHuman) {
 		e.RecordHookBlock(name, err)
 	}
 	return fail(err)

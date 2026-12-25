@@ -22,6 +22,7 @@ func init() {
 	})
 	On("hooks.installed", func(s *Snapshot, e eventlog.Event) { s.Hooks = "installed" })
 	On("hooks.repaired", func(s *Snapshot, e eventlog.Event) { s.Hooks = "installed" })
+	On("remote.trusted", func(s *Snapshot, e eventlog.Event) { s.Remotes[e.Subject["remote"]] = e.Str("url") })
 	On("stop.set", func(s *Snapshot, e eventlog.Event) {
 		by := e.Actor.Session
 		if by == "" {

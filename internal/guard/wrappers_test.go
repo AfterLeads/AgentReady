@@ -34,7 +34,7 @@ func TestWrappersAreSeenThrough(t *testing.T) {
 		{PowerShell, `Invoke-Expression "Remove-Item x"`, "remove-item"},
 	}
 	for _, c := range cases {
-		segs, err := analyze(c.text, c.d, nil, 0)
+		segs, err := Analyze(c.text, c.d)
 		if err != nil {
 			t.Errorf("%q: %v", c.text, err)
 			continue
@@ -58,16 +58,16 @@ func TestInlineCodeAndAssignmentsAreRecorded(t *testing.T) {
 		`perl -E 'say 1'`:          "say 1",
 	}
 	for text, want := range code {
-		segs, err := analyze(text, POSIX, nil, 0)
+		segs, err := Analyze(text, POSIX)
 		if err != nil || len(segs) == 0 || segs[len(segs)-1].Code != want {
 			t.Errorf("%q: %+v %v", text, segs, err)
 		}
 	}
-	segs, err := analyze(`setx Path C:\x`, Cmd, nil, 0)
+	segs, err := Analyze(`setx Path C:\x`, Cmd)
 	if err != nil || len(segs) == 0 || !slices.Contains(segs[0].Env, "PATH") {
 		t.Errorf("setx: %+v %v", segs, err)
 	}
-	segs, err = analyze(`pwsh -File script.ps1`, POSIX, nil, 0)
+	segs, err = Analyze(`pwsh -File script.ps1`, POSIX)
 	if err != nil || len(segs) != 1 || segs[0].Program != "pwsh" {
 		t.Errorf("pwsh -File: %+v %v", segs, err)
 	}
@@ -78,10 +78,10 @@ func TestNestingTooDeepIsUnparsable(t *testing.T) {
 	for range maxDepth + 2 {
 		text = "eval " + text
 	}
-	if _, err := analyze(text, POSIX, nil, 0); !errors.Is(err, errUnparsable) {
+	if _, err := Analyze(text, POSIX); !errors.Is(err, errUnparsable) {
 		t.Fatalf("deep nesting: %v", err)
 	}
-	if _, err := analyze(strings.Repeat("sh -c ", 1)+`"unterminated`, POSIX, nil, 0); err == nil {
+	if _, err := Analyze(strings.Repeat("sh -c ", 1)+`"unterminated`, POSIX); err == nil {
 		t.Fatal("an unterminated quote parsed")
 	}
 }

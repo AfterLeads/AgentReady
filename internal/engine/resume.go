@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -87,6 +88,7 @@ type violation struct {
 	Feat   string
 	Commit string
 	Cause  string
+	Open   *core.Error // the remote that could settle it gave no answer: not a violation yet, and not cleared either
 }
 
 // Resume runs the consistency check and, unless checkOnly, repairs what is mechanical and safe, takes a checkpoint
@@ -365,6 +367,10 @@ func (e *Engine) Resume(checkOnly bool) (*ResumeReport, error) {
 	}
 	for _, x := range violations {
 		id := x.Check
+		if x.Open != nil {
+			add(ConsistencyCheck{ID: id, Name: "protected branches", Result: CheckFail, Detail: x.Cause, Do: x.Open.Do})
+			continue
+		}
 		name := map[string]string{"C9": "linked commits", "C13": "protected branches"}[id]
 		add(ConsistencyCheck{ID: id, Name: name, Result: CheckViolation, Detail: x.Cause,
 			Do: "a human restores the repository, or accepts the state with 'agentready resolve <escalation> --decision accept'"})
@@ -801,7 +807,7 @@ func (e *Engine) missingWorktrees() []string {
 }
 
 // protectedViolations runs C13 over the given protected branches: one first-parent walk from the tip down to the
-// protection base, skipping engine merges and commits a remote-tracking ref of the branch contains.
+// protection base, skipping engine merges and what a trusted remote confirms it has on the branch.
 func (e *Engine) protectedViolations(branches []string) []violation {
 	var out []violation
 	for _, b := range branches {
@@ -809,10 +815,18 @@ func (e *Engine) protectedViolations(branches []string) []violation {
 		if err != nil || !ok {
 			continue
 		}
-		if c := e.unaccounted(b, hooks.PushUpdate{LocalOid: tip, RemoteOid: strings.Repeat("0", len(tip))}); c != "" {
-			out = append(out, violation{Key: "C13:" + b, Check: "C13", Branch: b, Commit: c,
-				Cause: "the commit " + gitx.ShortOid(c) + " reached the protected branch " + b + " while the hooks were not in force"})
+		c, d := e.unaccounted(b, hooks.PushUpdate{LocalOid: tip, RemoteOid: strings.Repeat("0", len(tip))}, true)
+		if c == "" {
+			continue
 		}
+		v := violation{Key: "C13:" + b, Check: "C13", Branch: b, Commit: c,
+			Cause: "the commit " + gitx.ShortOid(c) + " reached the protected branch " + b + " while the hooks were not in force"}
+		if d != nil && d.Open {
+			v.Open, v.Cause = d.Err, "the commit "+gitx.ShortOid(c)+" on the protected branch "+b+" is not confirmed: "+d.Text
+		} else if d != nil {
+			v.Cause += "; " + d.Text
+		}
+		out = append(out, v)
 	}
 	return out
 }
@@ -842,7 +856,7 @@ func (e *Engine) recordViolations(tx *Tx, vs []violation) (opened, closed []stri
 		closed = append(closed, x.ID)
 	}
 	for _, x := range vs {
-		if openByKey[x.Key] != nil {
+		if openByKey[x.Key] != nil || x.Open != nil {
 			continue
 		}
 		subj := map[string]string{}
@@ -897,6 +911,11 @@ func (e *Engine) integrityGuard(cmd string, branches ...string) error {
 	if len(vs) == 0 {
 		return nil
 	}
+	i := slices.IndexFunc(vs, func(v violation) bool { return v.Open == nil })
+	if i < 0 {
+		return vs[0].Open
+	}
+	vs = vs[i:]
 	var opened []string
 	err := e.MutateDuringStop(cmd, func(tx *Tx) error {
 		var err error

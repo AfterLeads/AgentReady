@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -64,11 +65,7 @@ func parseNode(dec *json.Decoder) (*node, error) {
 		}
 		return nil, fmt.Errorf("unexpected %v", t)
 	default:
-		b, err := json.Marshal(t)
-		if err != nil {
-			return nil, err
-		}
-		return &node{kind: 's', raw: b}, nil
+		return &node{kind: 's', raw: plainJSON(t)}, nil
 	}
 }
 
@@ -111,13 +108,15 @@ func (n *node) set(k string, v *node) {
 	n.obj = append(n.obj, member{k, v})
 }
 
-func (n *node) del(k string) {
+// del takes a key out and answers the place it had, -1 when it was not there.
+func (n *node) del(k string) int {
 	for i, m := range n.obj {
 		if m.key == k {
 			n.obj = append(n.obj[:i], n.obj[i+1:]...)
-			return
+			return i
 		}
 	}
+	return -1
 }
 
 func (n *node) empty() bool {
@@ -133,8 +132,7 @@ func (n *node) write(b *strings.Builder, indent string) {
 		}
 		b.WriteString("{\n")
 		for i, m := range n.obj {
-			k, _ := json.Marshal(m.key)
-			b.WriteString(indent + "  " + string(k) + ": ")
+			b.WriteString(indent + "  " + string(plainJSON(m.key)) + ": ")
 			m.val.write(b, indent+"  ")
 			if i < len(n.obj)-1 {
 				b.WriteString(",")
@@ -177,16 +175,50 @@ func (n *node) bytes() []byte {
 // canonical is a node's value with sorted keys, for comparing values.
 func (n *node) canonical() string {
 	var v any
-	_ = json.Unmarshal(n.bytes(), &v)
-	b, _ := json.Marshal(v)
-	return string(b)
+	dec := json.NewDecoder(bytes.NewReader(n.bytes()))
+	dec.UseNumber()
+	_ = dec.Decode(&v)
+	return string(plainJSON(v))
+}
+
+// canonicals are the values of a list, for comparing it with another one.
+func canonicals(list []*node) []string {
+	out := make([]string, len(list))
+	for i, n := range list {
+		out[i] = n.canonical()
+	}
+	return out
+}
+
+// plainJSON writes a value as it reads: "&&" and "<" stay what they are.
+func plainJSON(v any) []byte {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
 }
 
 func equal(a, b *node) bool { return a.canonical() == b.canonical() }
 
-// merge adds frag into dst: objects key by key, array elements that are not there yet, scalars replaced. created
-// collects the paths of the keys merge made, so that removal can take out exactly those containers.
+// Notes that merge leaves among the paths it created, for what it replaced instead of made: a key path, one of these
+// marks and what was there.
+const (
+	markWord = "#word" // the object at this path was a single word before
+	markWas  = "#was=" // <place>:<value>: the value at this path was this one, at this place among its neighbours
+	markHad  = "#had=" // <n>:<value>: the list at this path held this element n times before
+)
+
+// inPermissions reports a path among OpenCode 1.x's patterns, where the last match wins.
+func inPermissions(p string) bool { return p == "/permission" || strings.HasPrefix(p, "/permission/") }
+
+// merge adds frag into dst: objects key by key, array elements that are not there yet, other values replaced. created
+// collects the paths of the keys merge made and notes of what it replaced, so that removal can take out exactly what
+// was added and put the rest back.
 func merge(dst, frag *node, at string, created *[]string) {
+	was := func(p, key string, v *node) {
+		*created = append(*created, p+markWas+strconv.Itoa(dst.del(key))+":"+v.canonical())
+	}
 	for _, m := range frag.obj {
 		p := at + "/" + m.key
 		cur := dst.get(m.key)
@@ -197,40 +229,211 @@ func merge(dst, frag *node, at string, created *[]string) {
 		case cur.kind == 'o' && m.val.kind == 'o':
 			merge(cur, m.val, p, created)
 		case cur.kind == 'a' && m.val.kind == 'a':
+			had := canonicals(cur.arr)
 			for _, e := range m.val.arr {
-				if !containsNode(cur.arr, e) {
+				c, n, last := e.canonical(), 0, -1
+				for i, h := range had {
+					if h == c {
+						n, last = n+1, i
+					}
+				}
+				if n > 0 {
+					*created = append(*created, p+markHad+strconv.Itoa(n)+":"+c)
+				}
+				// In OpenCode's list the last match wins, so one of ours that stands before a rule of the user's is there twice.
+				if n == 0 || p == "/permissions" && last < len(had)-1 {
 					cur.arr = append(cur.arr, clone(e))
 				}
 			}
-		default:
+		case m.val.kind == 'o' && inPermissions(p):
+			// OpenCode 1.x: a single word stands for every pattern, so it stays as the first rule, in front of ours.
+			all := &node{kind: 'o'}
+			all.set("*", cur)
+			dst.set(m.key, all)
+			*created = append(*created, p+markWord)
+			merge(all, m.val, p, created)
+		case inPermissions(p): // the same pattern in the user's file: ours stands last, where it counts
+			was(p, m.key, cur)
+			dst.set(m.key, clone(m.val))
+		case !equal(cur, m.val):
+			was(p, m.key, cur)
 			dst.set(m.key, clone(m.val))
 		}
 	}
 }
 
-// unmerge takes frag out of dst: array elements equal to the fragment's, and scalars still equal to the fragment's
-// inside keys merge created (a scalar the user already had with the same value stays). It never removes a value
-// the user changed.
+// unmerge takes frag out of dst: array elements equal to the fragment's, and values still equal to the fragment's that
+// merge made or put in place of the user's (a value the user already had stays). It never removes a value the user
+// changed since.
 func unmerge(dst, frag *node, at string, created []string) {
 	for _, m := range frag.obj {
 		p := at + "/" + m.key
 		cur := dst.get(m.key)
+		replaced := noted(p+markWas, created)
 		switch {
 		case cur == nil:
 		case cur.kind == 'o' && m.val.kind == 'o':
 			unmerge(cur, m.val, p, created)
+			if replaced && cur.empty() {
+				dst.del(m.key)
+			}
 		case cur.kind == 'a' && m.val.kind == 'a':
-			kept := cur.arr[:0]
-			for _, e := range cur.arr {
-				if !containsNode(m.val.arr, e) {
-					kept = append(kept, e)
+			ours, keep := map[string]bool{}, map[string]int{} // keep: how many of an element are the user's own
+			for _, c := range canonicals(m.val.arr) {
+				ours[c] = true
+			}
+			for _, c := range created {
+				if at, had, ok := strings.Cut(c, markHad); ok && at == p {
+					n, value, _ := strings.Cut(had, ":")
+					keep[value], _ = strconv.Atoi(n)
 				}
 			}
+			kept := cur.arr[:0]
+			for _, e := range cur.arr {
+				if c := e.canonical(); ours[c] {
+					if keep[c]--; keep[c] < 0 {
+						continue
+					}
+				}
+				kept = append(kept, e)
+			}
 			cur.arr = kept
-		case equal(cur, m.val) && madeBy(p, created):
+			if replaced && cur.empty() {
+				dst.del(m.key)
+			}
+		case (replaced || madeBy(p, created)) && equal(cur, m.val):
 			dst.del(m.key)
 		}
 	}
+}
+
+// noted reports whether a note begins with a text.
+func noted(begin string, created []string) bool {
+	for _, c := range created {
+		if strings.HasPrefix(c, begin) {
+			return true
+		}
+	}
+	return false
+}
+
+// putBack restores what merge replaced for frag, the last one first, and returns the paths that are no notes. A value
+// the user has set since stays, and so does a file in which the place is gone.
+func putBack(root, frag *node, created []string) []string {
+	paths := []string{}
+	for _, c := range created {
+		if !strings.Contains(c, markWord) && !strings.Contains(c, markWas) && !strings.Contains(c, markHad) {
+			paths = append(paths, c)
+		}
+	}
+	made := map[string]bool{}
+	for _, p := range paths {
+		made[p] = true
+	}
+	for i := len(created) - 1; i >= 0; i-- {
+		if p, was, ok := strings.Cut(created[i], markWas); ok {
+			at, value, _ := strings.Cut(was, ":")
+			n, err := strconv.Atoi(at)
+			dec := json.NewDecoder(strings.NewReader(value))
+			dec.UseNumber()
+			v, perr := parseNode(dec)
+			parent, key := above(root, frag, p)
+			if err != nil || perr != nil || parent == nil || parent.get(key) != nil {
+				continue
+			}
+			n = max(0, min(n, len(parent.obj)))
+			parent.obj = append(parent.obj[:n], append([]member{{key, v}}, parent.obj[n:]...)...)
+		} else if p, ok := strings.CutSuffix(created[i], markWord); ok {
+			parent, key := above(root, frag, p)
+			if parent == nil {
+				continue
+			}
+			v := parent.get(key)
+			if v == nil || v.kind != 'o' {
+				continue
+			}
+			var rest []member // what is left beside the containers that merge made and that are empty now
+			for _, m := range v.obj {
+				if !m.val.empty() || !made[p+"/"+m.key] {
+					rest = append(rest, m)
+				}
+			}
+			if len(rest) == 1 && rest[0].key == "*" && rest[0].val.kind == 's' {
+				parent.set(key, rest[0].val)
+			}
+		}
+	}
+	return paths
+}
+
+// above is the object in root that holds the key a path of frag ends in, and that key; nil when the way there is gone.
+// Keys may hold a slash themselves, so the fragment, which the path was made from, says where each one ends.
+func above(root, frag *node, p string) (*node, string) {
+	for _, m := range frag.obj {
+		if p == "/"+m.key {
+			return root, m.key
+		}
+		if rest, ok := strings.CutPrefix(p, "/"+m.key+"/"); ok && m.val.kind == 'o' {
+			if next := root.get(m.key); next != nil && next.kind == 'o' {
+				if parent, key := above(next, m.val, "/"+rest); parent != nil {
+					return parent, key
+				}
+			}
+		}
+	}
+	return nil, ""
+}
+
+// OpenCodeAlt is the second file OpenCode reads, over opencode.json.
+const OpenCodeAlt = ".opencode/opencode.json"
+
+// CarryOpenCodeWords puts the words that a user's opencode.json gives for all patterns of a tool in front of the
+// fragment's rules for that tool, in place of any it carries already. OpenCode 1.x reads the fragment's file over
+// opencode.json, where a list of patterns would replace such a word, and with it what the user asks for every other
+// command. second is what the user's own second file says: a tool it names has its answer there, and needs none.
+func CarryOpenCodeWords(user, second, frag []byte) []byte {
+	f, err := parseJSON(frag)
+	if err != nil || f.get("permission") == nil {
+		return frag
+	}
+	to := f.get("permission")
+	to.del("*") // no rule of ours is for every pattern
+	for _, m := range to.obj {
+		m.val.del("*")
+	}
+	u, err := parseJSON(user)
+	if err != nil || u.get("permission") == nil {
+		return f.bytes()
+	}
+	from, own := u.get("permission"), &node{kind: 'o'}
+	if s, err := parseJSON(second); err == nil && s.get("permission") != nil {
+		if own = s.get("permission"); own.kind != 'o' || from.kind == 's' {
+			return f.bytes()
+		}
+	}
+	first := func(n *node, word *node) { n.obj = append([]member{{"*", clone(word)}}, n.obj...) }
+	if from.kind == 's' {
+		first(to, from)
+		return f.bytes()
+	}
+	for _, m := range from.obj {
+		if n := to.get(m.key); n != nil && n.kind == 'o' && m.val.kind == 's' && own.get(m.key) == nil {
+			first(n, m.val)
+		}
+	}
+	return f.bytes()
+}
+
+// OpenCodeWordsMoved reports whether the words that frag, written into OpenCode's second file, carries from the user's
+// opencode.json are no longer the ones there.
+func OpenCodeWordsMoved(user, second, frag []byte, created []string) bool {
+	own, _, err := RemoveJSON(second, frag, created)
+	if err != nil {
+		return false
+	}
+	a, err := parseJSON(frag)
+	b, berr := parseJSON(CarryOpenCodeWords(user, own, frag))
+	return err == nil && berr == nil && !equal(a, b)
 }
 
 // madeBy reports whether a key path, or a key above it, was created by the adapter.
@@ -282,15 +485,6 @@ func pruneEmpty(n *node) {
 	n.obj = kept
 }
 
-func containsNode(list []*node, v *node) bool {
-	for _, e := range list {
-		if equal(e, v) {
-			return true
-		}
-	}
-	return false
-}
-
 func clone(n *node) *node {
 	c := &node{kind: n.kind, raw: n.raw}
 	if n.kind == 'a' {
@@ -317,8 +511,12 @@ func containsFrag(n, frag *node) bool {
 				return false
 			}
 		case cur.kind == 'a' && m.val.kind == 'a':
-			for _, e := range m.val.arr {
-				if !containsNode(cur.arr, e) {
+			have := map[string]bool{}
+			for _, c := range canonicals(cur.arr) {
+				have[c] = true
+			}
+			for _, c := range canonicals(m.val.arr) {
+				if !have[c] {
 					return false
 				}
 			}
@@ -345,6 +543,7 @@ func MergeJSON(cur, old, new []byte, created []string) (out []byte, made []strin
 			return nil, nil, err
 		}
 		unmerge(root, of, "", created)
+		created = putBack(root, of, created)
 	}
 	nf, err := parseJSON(new)
 	if err != nil {
@@ -374,6 +573,7 @@ func RemoveJSON(cur, frag []byte, created []string) (out []byte, empty bool, err
 		return nil, false, err
 	}
 	unmerge(root, f, "", created)
+	created = putBack(root, f, created)
 	pruneCreated(root, created)
 	return root.bytes(), root.empty(), nil
 }

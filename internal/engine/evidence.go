@@ -642,7 +642,7 @@ func (e *Engine) FeatureStatus(id string) (*FeatureStatusView, error) {
 	lazyF4 := fs != nil && IsIntegration(e.targetOf(fs)) && e.lazyOn()
 	if lazyF4 {
 		v.Prerequisites = append(v.Prerequisites, Prerequisite{ID: "F4"})
-	} else if fs != nil && IsIntegration(e.targetOf(fs)) {
+	} else if fs != nil && IsIntegration(e.targetOf(fs)) && e.integrationMode() {
 		t := e.targetOf(fs)
 		v.Prerequisites = append(v.Prerequisites, Prerequisite{ID: "F4", Text: "a valid approval covers the head and the plan revision", Pass: true,
 			Detail: []string{"not required towards the integration branch " + t + ": one approval at the phase gate covers it (approval.granularity: phase)"}})

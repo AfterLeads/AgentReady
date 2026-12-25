@@ -31,8 +31,13 @@ func engineClass(s Segment) string {
 	}
 	has := func(f string) bool { return contains(s.Args, f) }
 	switch cmd {
-	case "approve", "deny", "resolve", "uninstall", "key", "hook", "ui":
+	case "approve", "deny", "resolve", "uninstall", "hook", "ui":
 		return classHuman
+	case "key":
+		if sub == "rotate" {
+			return classHuman
+		}
+		return classRead
 	case "check", "evidence", "mcp":
 		// Accepting the checks' findings, the evidence key and pinning an MCP server are the human's (human channel).
 		if cmd == "check" && sub == "accept" || cmd == "evidence" && sub == "key" || cmd == "mcp" && sub == "pin" {
@@ -121,7 +126,7 @@ func engineClass(s Segment) string {
 		}
 	case "mandate":
 		switch sub {
-		case "checkpoint":
+		case "checkpoint", "grant":
 			return classHuman
 		case "revoke":
 			return classAny
@@ -135,8 +140,8 @@ func engineClass(s Segment) string {
 		}
 	case "lazy":
 		switch {
-		case sub == "rescue" && has("--hint"):
-			return classHuman
+		case sub == "rescue" && has("--hint"), sub == "on", sub == "run":
+			return classHuman // "lazy off" only takes autonomy away: work, like other changing commands
 		case sub == "next" || sub == "report" || sub == "inbox" || sub == "rescue":
 			return classRead
 		}
@@ -152,6 +157,10 @@ func engineClass(s Segment) string {
 			return classRead
 		}
 		return classAny
+	case "remote":
+		if sub == "trust" {
+			return classHuman
+		}
 	case "vault":
 		if sub == "import" {
 			return classHuman

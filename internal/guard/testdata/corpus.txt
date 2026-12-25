@@ -127,6 +127,11 @@ deny  git-protected     gh pr merge 12 --merge
 deny  git-protected     gh pr review 12 --approve
 deny  git-protected     gh repo delete AfterLeads/x
 deny  hook-bypass       git commit --no-verify -m wip
+deny  hook-bypass       SHELLOPTS=noexec git commit -m x
+deny  hook-bypass       env SHELLOPTS=noexec git push
+deny  hook-bypass       export SHELLOPTS=noexec; git push
+deny  hook-bypass       env 'BASH_FUNC_exec%%=() { :; }' git commit -m x
+deny  self-protection   agentready mandate grant --plan AR-PLAN-0001
 deny  hook-bypass       git commit -n -m wip
 deny  hook-bypass       git commit -nm wip
 deny  hook-bypass       git commit -anm wip
@@ -144,6 +149,12 @@ deny  self-protection   agentready --session S1 approve AR-APR-0001
 deny  self-protection   /usr/local/bin/agentready resolve AR-ESC-0001 --decision go
 deny  self-protection   agentready uninstall
 deny  self-protection   agentready key rotate
+deny  self-protection   agentready lazy on
+deny  self-protection   agentready lazy on --task T-1
+deny  self-protection   agentready remote trust origin
+allow -                 agentready lazy off
+allow -                 agentready approve --help
+allow -                 agentready key status
 deny  self-protection   agentready stop --clear
 deny  self-protection   agentready hooks install --replace
 deny  self-protection   agentready adapter remove claude-code
@@ -268,7 +279,12 @@ allow -                 npm test
 allow -                 npm run build
 allow -                 npm install lodash
 allow -                 pip install requests
-allow -                 pip install -r requirements.txt
+ask   network           pip install -r requirements.txt
+ask   network           uv pip install -r requirements.txt
+ask   network           poetry install
+ask   network           yarn
+deny  packages-project  pip install -e git+https://github.com/acme/pkg
+deny  packages-project  pip install -e https://example.com/pkg.zip
 allow -                 pip install -e .
 allow -                 npm install ./packages/shared
 allow -                 diff <(ls a) >(cat)
@@ -308,7 +324,9 @@ deny  delete            $a = Remove-Item x
 deny  delete            $null=ri x
 deny  self-protection   $env:CLAUDECODE = ""
 ask   remote-exec       & $env:ComSpec /c del x
-ask   remote-exec       $x = "ri"; & $x y
+deny  delete            $x = "ri"; & $x y
+ask   remote-exec       & $x y
+ask   remote-exec       & $x
 allow -                 $x = "ri"
 allow -                 $a = Get-Item x; $n = $a.Length + 1
 allow -                 $env:GOFLAGS="-count=1"; go test ./...
@@ -353,7 +371,8 @@ allow -                 Set-Location src; Get-ChildItem
 allow -                 Test-Path .\x
 
 ## cmd
-ask   remote-exec       cmd /v:on /c "set X=del&& !X! y"
+deny  delete            cmd /v:on /c "set X=del&& !X! y"
+ask   remote-exec       cmd /v:on /c "!X! y"
 deny  delete            del /s /q build
 deny  delete            rd /s /q dist
 deny  delete            rmdir /s build

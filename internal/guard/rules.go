@@ -55,7 +55,9 @@ type Rules struct {
 	List    []*Rule `yaml:"rules"`
 }
 
-var whens = map[string]bool{"push-protected": true, "merge-protected": true, "packages": true, "lookalike-packages": true}
+var whens = map[string]bool{"push-protected": true, "merge-protected": true, "protected-ref": true, "path-checkout": true, "forge-write": true, "packages": true,
+	"lookalike-packages": true, "hidden-command": true, "computed-call": true, "carries-engine": true, agentDecision: true, agentService: true, agentResume: true,
+	agentRun: true, agentSetup: true, "agent-window": true, "piped-code": true}
 
 // Packs are the opt-in rule groups guard.packs can turn on: destructive commands against cloud resources, databases
 // and containers. They are off by default because the same programs have harmless uses a project may rely on.
@@ -191,6 +193,24 @@ func anyWord(res []*regexp.Regexp, ws []string) bool {
 	return false
 }
 
+// optionWords are the arguments without those that look like options but stand after a "--", where they name files:
+// "git clean -f -- -n" is no dry run.
+func optionWords(args []string) []string {
+	for i, a := range args {
+		if a != "--" {
+			continue
+		}
+		out := args[:i:i]
+		for _, w := range args[i+1:] {
+			if !strings.HasPrefix(w, "-") {
+				out = append(out, w)
+			}
+		}
+		return out
+	}
+	return args
+}
+
 // matches reports whether the rule matches a segment; checks computes the named checks.
 func (x *Rule) matches(s Segment, checks func(name string, s Segment) bool) bool {
 	m := x.Match
@@ -239,7 +259,7 @@ func (x *Rule) matches(s Segment, checks func(name string, s Segment) bool) bool
 			return false
 		}
 	}
-	if len(x.none) > 0 && anyWord(x.none, s.Args) {
+	if len(x.none) > 0 && anyWord(x.none, optionWords(s.Args)) {
 		return false
 	}
 	if len(x.fedBy) > 0 && !anyWord(x.fedBy, s.FedBy) {

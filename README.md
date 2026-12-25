@@ -63,7 +63,7 @@ again is safe: it finishes an interrupted setup, and says "No changes" when ever
 |---|---|
 | [docs/getting-started.md](docs/getting-started.md) | Your first project, step by step: from an empty folder to an approved feature |
 | [docs/settings-page.md](docs/settings-page.md) | The settings page (`agentready ui`): every setting in your browser, in English and Arabic, with checks, saves you can undo and a code for changes that loosen protection |
-| [docs/lazy.md](docs/lazy.md) | Lazy mode (`profile: lazy`): far fewer approvals on a large plan, with the engine approving routine steps under a mandate by risk tier |
+| [docs/lazy.md](docs/lazy.md) | Lazy mode (`/agentready-lazy on` in your agent tool, or `agentready lazy on`): far fewer approvals on a large plan, with the engine approving routine steps under a mandate by risk tier |
 | [docs/planning.md](docs/planning.md) | Writing requirements, specifications and plans; what makes work ready |
 | [docs/existing-projects.md](docs/existing-projects.md) | Existing projects: `detect` and its signature catalog, the history analysis, the inventory and rebuild reasons, adopting an existing plan |
 | [docs/specification.md](docs/specification.md) | Specification quality: the completeness score, requirement syntax (RFC 2119 or EARS), the glossary, consistency and contradiction candidates |
@@ -135,6 +135,7 @@ change.
 | Guard: the rule table, the command analyzer for POSIX shell, PowerShell and cmd, the path guard and the role matrix | ✅ |
 | Agent adapters: the hook protocol (`hook agent`), `adapter install\|status\|update\|remove`, the generic adapter | ✅ |
 | Claude Code adapter: skills, subagents, rules file, hooks, generated deny rules and approval from the chat | ✅ |
+| Chat commands in the agent tool: `/agentready-lazy`, `-status`, `-approve`, `-deny`, `-answer`, `-stop`, answered by AgentReady before the agent sees them | ✅ |
 | OpenCode adapter: skills, commands, subagents, the instructions entry and generated permission rules | ✅ |
 | Cursor adapter: skills, commands, subagents, an always-applied rule and fail-closed hooks | ✅ |
 | Codex CLI adapter: `AGENTS.md` block and skills, with optional custom agents and hooks | ✅ |
@@ -143,4 +144,5 @@ change.
 ## License
 
 Apache-2.0 (see [LICENSE](LICENSE)). Every file AgentReady writes into your project (skills, agent definitions,
-adapter files, hook shims, templates) is licensed 0BSD, so your repository carries no obligation.
+adapter files, hook shims, templates) is licensed 0BSD (see [LICENSE-0BSD](LICENSE-0BSD)), so your
+repository carries no obligation.

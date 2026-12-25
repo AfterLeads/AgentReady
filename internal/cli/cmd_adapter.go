@@ -10,7 +10,9 @@ import (
 
 	"github.com/afterleads/agentready/internal/adapter"
 	"github.com/afterleads/agentready/internal/agenthook"
+	"github.com/afterleads/agentready/internal/approval"
 	"github.com/afterleads/agentready/internal/brand"
+	"github.com/afterleads/agentready/internal/chatcmd"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/engine"
 	"github.com/afterleads/agentready/internal/memory/secrets"
@@ -29,10 +31,11 @@ func init() {
 				"tracked file changes. A file of the user's that would be replaced is backed up first; shared files change " +
 				"only inside the agentready markers. Installing again updates the adapter and leaves unchanged files alone.",
 			Examples: []string{"agentready adapter install generic", "agentready adapter install claude-code,generic",
-				"agentready adapter install codex --with agents,hooks", "agentready adapter install codex --with none"},
+				"agentready adapter install opencode --with plugin", "agentready adapter install codex --with agents,hooks",
+				"agentready adapter install codex --with none"},
 			Who: WhoAny, Mutates: true,
 			Flags: func(fs *flag.FlagSet, c *Ctx) {
-				c.StrFlag(fs, "with", "", "optional parts to turn on, comma-separated (codex: agents, hooks); none turns them off; "+
+				c.StrFlag(fs, "with", "", "optional parts to turn on, comma-separated (opencode: plugin, the live guard; codex: agents, hooks); none turns them off; "+
 					"without it, installing again keeps the parts chosen before; turning off a part an installed adapter has is a human decision")
 			},
 			Run: runAdapterInstall},
@@ -90,6 +93,9 @@ func printAdapterChanges(c *Ctx, chs []*engine.AdapterChange) {
 		}
 		for _, s := range ch.Skipped {
 			c.Printf("  skipped %s\n", s)
+		}
+		for _, s := range ch.Notes {
+			c.Printf("  note: %s\n", s)
 		}
 	}
 }
@@ -215,6 +221,9 @@ func runAdapterStatus(c *Ctx) (any, error) {
 		if st.Plugin != "" {
 			c.Printf("Plugin   : %s\n", st.Plugin)
 		}
+		if st.Format != "" {
+			c.Printf("Version  : %s: agentready adapter update %s\n", st.Format, st.Tool)
+		}
 		c.Printf("Protection%s Level\n", strings.Repeat(" ", 42))
 		for _, m := range st.Matrix {
 			c.Printf("  %-50s %s\n", m.Protection, m.Level)
@@ -272,9 +281,19 @@ func runHookAgent(c *Ctx) (any, error) {
 	}
 	e, err := c.Engine()
 	if err != nil {
+		if ev.Event == agenthook.UserPrompt && ev.Prompt != nil {
+			if call, ok := chatcmd.Parse(*ev.Prompt); ok {
+				x := core.As(err)
+				return write(tr.Render(ev, agenthook.Output{Answer: "Nothing changed: AgentReady could not open this project. " +
+					approval.Printable(x.What+". "+x.Why+". "+x.Do) + ".\nIn your own terminal: " + call.InTerminal()}))
+			}
+		}
 		return write(tr.Fail(event, "the project could not be opened: "+err.Error()))
 	}
 	e.DryRun = c.Bool("dry-run")
+	if ev.Event == agenthook.UserPrompt {
+		ev.NotPerson = notPerson(c.getenv, ev)
+	}
 	out, err := func() (out agenthook.Output, err error) {
 		defer func() {
 			if r := recover(); r != nil {

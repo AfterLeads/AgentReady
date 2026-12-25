@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/afterleads/agentready/assets"
 	"github.com/afterleads/agentready/internal/agenthook"
+	"github.com/afterleads/agentready/internal/chatcmd"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/eventlog"
 	"github.com/afterleads/agentready/internal/guard"
@@ -73,6 +73,8 @@ func (e *Engine) GuardContext() guard.Context {
 		Approved:          map[string]guard.ApprovedItem{},
 		Resolve:           func(p string) string { return filepath.ToSlash(platform.Canonical(filepath.FromSlash(p))) },
 	}
+	exe, _ := os.Executable() // a link to the engine's binary is the engine
+	ctx.EngineFiles = []string{exe}
 	if rel, err := filepath.Rel(e.V.Root, e.V.Dir); err == nil {
 		ctx.VaultDir = filepath.ToSlash(rel)
 	}
@@ -138,42 +140,11 @@ func (e *Engine) activeScope(set *items.Set, branch string) []string {
 	return nil
 }
 
-// promptDecision matches a whole chat message that decides an approval: "approve <ID>" or "deny <ID> [note]".
-var promptDecision = regexp.MustCompile(`^(approve|deny)[ \t]+(AR-APR-[0-9]+)(?:[ \t]+(\S.*))?$`)
-
-// promptApproval records a decision the user typed as the whole of a chat message (user-prompt).
-// The text inside a longer message is not a decision. It answers the context line for the agent, or "" when the
-// prompt is not a decision. The channel counts only where approval.channels lists prompt-hook.
-func (e *Engine) promptApproval(prompt string) (string, error) {
-	m := promptDecision.FindStringSubmatch(strings.TrimSpace(prompt))
-	if m == nil || strings.ContainsAny(strings.TrimSpace(prompt), "\r\n") {
-		return "", nil
-	}
-	approve, id, note := m[1] == "approve", strings.ToUpper(m[2]), strings.TrimSpace(m[3])
-	if approve && note != "" {
-		return "", nil // "approve <ID>" takes nothing after the identifier
-	}
-	if e.DryRun {
-		return "", nil
-	}
-	v, err := e.Decide(id, approve, note, "prompt-hook")
-	if err != nil {
-		return "", err
-	}
-	line := "AgentReady: " + id + " " + v.Effective + " by the user through the prompt hook"
-	if v.Next != "" {
-		line += "; next: " + v.Next
-	}
-	return line, nil
-}
-
 // AgentHook answers one normalised hook event. Pre-tool decides; config-change blocks a change that removes what an
 // adapter installed; stop may send the stop gates' failures back as feedback; the other events record or inform and
 // never block. orient renders the session-start orientation.
 func (e *Engine) AgentHook(ev *agenthook.Event, orient func() string) (agenthook.Output, error) {
-	if e.Cfg.Limits.LockWaitSeconds > HookLockWait {
-		e.Cfg.Limits.LockWaitSeconds = HookLockWait // a hook never keeps the agent waiting on the lock
-	}
+	e.lockSeconds = min(e.Cfg.Limits.LockWaitSeconds, HookLockWait) // a hook never keeps the agent waiting on the lock
 	var out agenthook.Output
 	switch ev.Event {
 	case agenthook.PreTool:
@@ -205,11 +176,8 @@ func (e *Engine) AgentHook(ev *agenthook.Event, orient func() string) (agenthook
 	case agenthook.UserPrompt:
 		e.resetStopRounds(ev)
 		if ev.Prompt != nil {
-			line, err := e.promptApproval(*ev.Prompt)
-			if err != nil {
-				out.Context = "AgentReady: " + err.Error()
-			} else {
-				out.Context = line
+			if call, ok := chatcmd.Parse(*ev.Prompt); ok {
+				out.Answer, out.Context = e.chat(ev, call)
 			}
 		}
 	case agenthook.SessionStart:

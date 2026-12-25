@@ -7,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -219,7 +220,11 @@ func (b *uiBackend) openFound() (*engine.Engine, error) {
 
 type uiAdapter struct {
 	Name      string     `json:"name"`
-	Summary   string     `json:"summary"`
+	Summary   ui.T       `json:"summary"`
+	Chat      bool       `json:"chat"`       // the tool answers the chat commands as it is installed now
+	ChatNeeds string     `json:"chat_needs"` // the optional part they wait for
+	ChatHow   ui.T       `json:"chat_how"`   // how they are typed there, when that differs
+	ChatGone  bool       `json:"chat_gone"`  // that part is turned on, but its file is not there
 	Installed bool       `json:"installed"`
 	With      []string   `json:"with"`
 	Options   []uiOption `json:"options"`
@@ -227,7 +232,7 @@ type uiAdapter struct {
 
 type uiOption struct {
 	Name    string `json:"name"`
-	Summary string `json:"summary"`
+	Summary ui.T   `json:"summary"`
 }
 
 type uiState struct {
@@ -247,6 +252,13 @@ type uiState struct {
 	CanConfirm       bool                      `json:"can_confirm"`
 	ConfirmNote      any                       `json:"confirm_note"`
 	Lazy             *uiLazy                   `json:"lazy,omitempty"`
+	LazyGaps         []ui.T                    `json:"lazy_gaps"` // why profile lazy is only half on
+	LazyHeld         bool                      `json:"lazy_held"` // somebody else than the person switched it off
+	LazyKept         []string                  `json:"lazy_kept"` // the settings that stay stricter since then
+	LazyOn           *config.Config            `json:"lazy_on"`   // the settings with Lazy mode switched on
+	LazyOff          *config.Config            `json:"lazy_off"`  // the settings with Lazy mode switched off
+	Stop             *state.Stop               `json:"stop"`      // the emergency stop, while it is set
+	Remotes          []engine.RemoteView       `json:"remotes"`   // the git remotes no person trusts as they are now
 }
 
 // uiLazy is the Lazy mode cockpit on the overview: whether the mandate holds, what waits on the person, the merges
@@ -319,7 +331,7 @@ func (b *uiBackend) State() (any, error) {
 		return nil, err
 	}
 	st := &uiState{Version: brand.Version, Exists: found, Defaults: config.Defaults(), Presets: profilePresets(),
-		Adapters: []uiAdapter{}, Saves: []engine.UndoEntry{}}
+		Adapters: []uiAdapter{}, Saves: []engine.UndoEntry{}, LazyGaps: []ui.T{}, LazyKept: []string{}, Remotes: []engine.RemoteView{}}
 	if err := b.c.humanProblem("ui"); err != nil {
 		st.ConfirmNote = ui.ErrorBody(err)
 	} else {
@@ -337,7 +349,11 @@ func (b *uiBackend) State() (any, error) {
 		if options, err = e.AdapterOptions(); err != nil {
 			return nil, err
 		}
-		st.Lazy = lazyCockpit(e)
+		st.Lazy, st.Stop = lazyCockpit(e), e.State.Stop
+		st.LazyGaps, st.LazyHeld, st.LazyKept = ui.LazyGaps(e.Cfg), e.LazyHeldOff(), e.LazyKept()
+		on, off := e.Cfg.WithLazy(), e.LazyOffConfig()
+		st.LazyOn, st.LazyOff = &on, &off
+		st.Remotes = append(st.Remotes, e.UntrustedRemotes()...)
 	} else {
 		root, gerr := gitx.TopLevel(b.env.Cwd)
 		if gerr != nil || root == "" {
@@ -351,7 +367,13 @@ func (b *uiBackend) State() (any, error) {
 	for _, name := range adapter.ToolNames() {
 		spec, _ := adapter.LookupTool(name)
 		with, installed := options[name]
-		a := uiAdapter{Name: name, Summary: spec.Summary, Installed: installed, With: with, Options: []uiOption{}}
+		a := uiAdapter{Name: name, Summary: ui.T{EN: spec.Summary, AR: ui.ToolText[name]}, Installed: installed, With: with, Options: []uiOption{}}
+		if installed && spec.ChatRow() != "—" {
+			a.ChatHow = ui.ChatHow[name]
+			if a.Chat = spec.ChatOption == "" || slices.Contains(with, spec.ChatOption) && (name != adapter.ToolOpenCode || e.OpenCodePluginWritten()); !a.Chat {
+				a.ChatNeeds, a.ChatGone = spec.ChatOption, slices.Contains(with, spec.ChatOption)
+			}
+		}
 		if a.With == nil {
 			a.With = []string{}
 		}
@@ -361,7 +383,7 @@ func (b *uiBackend) State() (any, error) {
 		}
 		sort.Strings(names)
 		for _, o := range names {
-			a.Options = append(a.Options, uiOption{Name: o, Summary: spec.Options[o]})
+			a.Options = append(a.Options, uiOption{Name: o, Summary: ui.T{EN: spec.Options[o], AR: ui.ToolText[name+":"+o]}})
 		}
 		st.Adapters = append(st.Adapters, a)
 	}
@@ -468,7 +490,7 @@ func (b *uiBackend) Apply(a ui.Action, person bool) (any, error) {
 		}
 		return res, nil
 	case ui.ActUndo:
-		res, err := e.ConfigUndo(a.Seq, person, uiReason)
+		res, err := e.ConfigUndo(a.Seq, person, uiReason, "confirmed by a person at the terminal of agentready ui")
 		if err != nil {
 			return res, err
 		}

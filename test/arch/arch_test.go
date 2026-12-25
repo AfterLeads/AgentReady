@@ -24,7 +24,7 @@ var layers = map[string]int{
 	"vault": 1, "gitx": 1, "config": 1, "eventlog": 1, "items": 1, "deps": 1, "checks": 1, "toml": 1,
 	"state": 2, "verify": 2, "memory": 2, "detect": 2, "speccheck": 2, "trace": 2,
 	"plan": 3, "session": 3, "review": 3, "approval": 3, "request": 3, "guard": 3, "report": 3, "lazy": 3,
-	"hooks": 4, "agenthook": 4, "adapter": 4,
+	"hooks": 4, "agenthook": 4, "adapter": 4, "chatcmd": 1,
 	"engine": 4,
 	"cli":    5, "ui": 4,
 	"testkit": 6, // test support: imported by tests only (a non-test import from a lower layer fails this test)

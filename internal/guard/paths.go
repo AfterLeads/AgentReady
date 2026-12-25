@@ -22,7 +22,7 @@ var secretExceptions = []string{".env.example", ".env.sample", ".env.template", 
 
 // engineOwned are the vault paths only the engine writes (engine-paths), relative to the vault.
 var engineOwned = []string{"state/**", "records/**", "views/**", "kit/**", "AGENTREADY.md", "memory/ACTIVE.md", "config.yaml",
-	".git/**"}
+	"plans/*/revisions/**", "plans/*/changes/**", ".git/**", "tmp/chat-cards.json"}
 
 // secretPaths are places under a home folder where tools keep credentials whatever the file is called: cloud
 // command-line tools, container and cluster clients, the forge client, key stores and browser password files. They
@@ -31,7 +31,29 @@ var secretPaths = []string{"**/.aws/credentials", "**/.aws/sso/cache/**", "**/.a
 	"**/.kube/config", "**/.docker/config.json", "**/.config/gh/hosts.yml", "**/.ssh/*", "**/.gnupg/**",
 	"**/.password-store/**", "**/Library/Keychains/**", "**/.mozilla/firefox/*/logins.json", "**/.mozilla/firefox/*/key4.db",
 	"**/Google/Chrome/*/Login Data", "**/Microsoft/Edge/*/Login Data", "**/.config/rclone/rclone.conf",
-	"**/.terraform.d/credentials.tfrc.json", "**/.cargo/credentials.toml", "**/.gem/credentials", "**/.vault-token"}
+	"**/.terraform.d/credentials.tfrc.json", "**/.cargo/credentials.toml", "**/.gem/credentials", "**/.vault-token",
+	// Agent tools: their sign-ins, OpenCode's sessions, and the password of the service all its windows share.
+	"**/.local/state/opencode/service.json", "**/.local/share/opencode/auth.json", "**/.local/share/opencode/mcp-auth.json",
+	"**/.local/share/opencode/opencode*.db*", "**/AppData/*/opencode/service.json", "**/AppData/*/opencode/auth.json",
+	"**/AppData/*/opencode/opencode*.db*", "**/Library/Application Support/opencode/auth.json",
+	"**/Library/Application Support/opencode/service.json", "**/.codex/auth.json", "**/.claude/.credentials.json",
+	"**/.gemini/oauth_creds.json", "**/.gemini/mcp-oauth-tokens*.json", "**/.config/github-copilot/**",
+	"**/AppData/Local/github-copilot/**", "**/.copilot/config.json", "**/.qwen/oauth_creds.json"}
+
+// secretFolders are the folders whose listing or search the guard takes for reading the secrets in them. The agent
+// tools' own folders hold much else beside, so only the files named in secretPaths count there.
+var secretFolders = func() []string {
+	var out []string
+	for _, sp := range secretPaths {
+		dir := path.Dir(sp)
+		if dir == "**" || strings.Contains(dir, "opencode") || strings.HasSuffix(dir, "/.codex") || strings.HasSuffix(dir, "/.claude") ||
+			strings.HasSuffix(dir, "/.gemini") || strings.HasSuffix(dir, "/.copilot") || strings.HasSuffix(dir, "/.qwen") {
+			continue
+		}
+		out = append(out, dir)
+	}
+	return out
+}()
 
 // agentSettings are the project files where agent tools read their own hooks, permissions, plugins and MCP servers
 // (Claude Code's disableAllHooks, a plugin, a server that runs code). The parts an adapter wrote are engine files;
@@ -39,7 +61,11 @@ var secretPaths = []string{"**/.aws/credentials", "**/.aws/sso/cache/**", "**/.a
 var agentSettings = []string{".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".codex/hooks.json",
 	".cursor/hooks.json", ".cursor/cli.json", ".cursor/mcp.json", ".gemini/settings.json", "opencode.json", "opencode.jsonc",
 	".opencode/opencode.json", ".opencode/opencode.jsonc", ".opencode/plugins/**", ".opencode/plugin/**", ".github/hooks/**",
-	".clinerules/hooks/**", ".mcp.json", ".vscode/mcp.json", ".roo/mcp.json"}
+	".clinerules/hooks/**", ".mcp.json", ".vscode/mcp.json", ".roo/mcp.json",
+	// Commands, prompts, agents and tools: text the person's own message sends, or code the tool runs for them.
+	".opencode/commands/**", ".opencode/command/**", ".opencode/agents/**", ".opencode/agent/**", ".opencode/tools/**", ".opencode/tool/**",
+	".claude/commands/**", ".claude/agents/**", ".codex/prompts/**", ".codex/agents/**", ".cursor/commands/**", ".cursor/agents/**",
+	".gemini/commands/**", ".github/prompts/**", ".github/agents/**", ".clinerules/workflows/**", ".windsurf/workflows/**"}
 
 // secretPathExceptions are files in those places that hold no secret.
 var secretPathExceptions = []string{"**/.ssh/*.pub", "**/.ssh/known_hosts", "**/.ssh/known_hosts.old", "**/.ssh/config"}
@@ -63,12 +89,7 @@ func isSecretName(p string) bool {
 		return true
 	}
 	// A folder that holds credentials (~/.ssh, ~/.aws): a search or listing of it reads them.
-	for _, sp := range secretPaths {
-		if dir := path.Dir(sp); dir != "**" && globFold([]string{dir}, key) {
-			return true
-		}
-	}
-	return false
+	return globFold(secretFolders, key)
 }
 
 // checkPath is the path guard: outside the workspace, engine-owned paths, protected paths, approved items, role and
@@ -92,6 +113,10 @@ func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision 
 	}
 	if raw == "" || strings.Contains(raw, "$()") || base == unknownDir && !rooted(raw) {
 		if op == opRead {
+			// The folder is computed, but "$X/.env" is a secret in any folder.
+			if _, rest, ok := strings.Cut(strings.ReplaceAll(p, `\`, "/"), "/"); ok && !strings.Contains(rest, "$") && isSecretName("/"+rest) {
+				return secretDenial(p)
+			}
 			return allow
 		}
 		return Decision{Decision: Ask, Rule: "GR-PATH-DYNAMIC", Category: "path", Segment: p,
@@ -103,8 +128,7 @@ func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision 
 	}
 	if op == opRead {
 		if isSecretName(abs) {
-			return Decision{Decision: Deny, Rule: "GR-SEC-02", Category: "secrets-read", Segment: p,
-				Reason: "this file holds secrets", Alternative: "use the example file; ask the human"}
+			return secretDenial(p)
 		}
 		return allow
 	}
@@ -112,6 +136,9 @@ func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision 
 		return Decision{Decision: Deny, Rule: "GR-DEL-PATCH", Category: "delete", Segment: p,
 			Reason:      "deleting files is a human decision",
 			Alternative: "agentready request delete-file " + p + " --reason \"<why>\""}
+	}
+	if ctx.engineFile("/", abs, POSIX) {
+		return engineDenial(p, "the human updates AgentReady")
 	}
 	root := ctx.abs(ctx.Root, "/")
 	if !within(abs, root) {
@@ -138,7 +165,18 @@ func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision 
 			rel = rel[len(rel)-len(key):]
 		}
 	}
+	if call.Kind == KindShell && strings.ContainsAny(key, "*?[") {
+		judge := ctx.patternWrite
+		if strings.Contains(key, anyDepth) {
+			judge = ctx.deepWrite
+		}
+		if d, ok := judge(p, key, vault); ok {
+			return d
+		}
+	}
 	switch {
+	case key == vault:
+		return engineDenial(p, "the matching command; agentready help lists them")
 	case key == ".git/hooks" || strings.HasPrefix(key, ".git/hooks/"):
 		return Decision{Decision: Deny, Rule: "GR-HOOK-05", Category: "hook-bypass", Segment: p,
 			Reason: "the git hooks are AgentReady's checks", Alternative: "agentready hooks repair"}
@@ -161,6 +199,8 @@ func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision 
 				alt = "agentready request policy --reason \"<why>\" (a human approves policy changes)"
 			case strings.HasPrefix(vr, "kit/"):
 				alt = "edit kit/overrides/ instead; agentready kit export renders the rest"
+			case vr == "tmp/chat-cards.json":
+				alt = "write your own files under " + vault + "/tmp/ by other names"
 			case vr == fold("memory/ACTIVE.md"):
 				alt = "agentready memory note \"<text>\""
 			}
@@ -199,7 +239,7 @@ func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision 
 	}
 	if globFold(agentSettings, key) {
 		return Decision{Decision: Ask, Rule: "GR-AGENT-03", Category: "agent-bypass", Segment: p,
-			Reason:      "the file sets the agent tool's own hooks, permissions, plugins or MCP servers, which can switch AgentReady's guard off",
+			Reason:      "the file is part of the agent tool's own setup (hooks, permissions, plugins, MCP servers, commands or agents), which can switch AgentReady's guard off or speak for the person",
 			Alternative: "ask the human to change the tool's settings"}
 	}
 	if len(ctx.Scope) > 0 && !strings.HasPrefix(key, vault+"/") && !globFold(ctx.Scope, key) {
@@ -212,6 +252,157 @@ func (g *Guard) checkPath(ctx *Context, call Call, role, p, op string) Decision 
 			strings.Join(ctx.Scope, ", ") + "); to widen it: agentready request scope " + rel + " --reason \"<why>\""}}
 	}
 	return allow
+}
+
+// patternWrite judges a write whose path is a shell pattern: it can name a guarded file as well as any other.
+func (ctx *Context) patternWrite(p, key, vault string) (Decision, bool) {
+	meets := func(patterns []string) bool {
+		for _, pt := range patterns {
+			if globsMeet(key, fold(pt)) {
+				return true
+			}
+		}
+		return false
+	}
+	owned := make([]string, 0, len(engineOwned))
+	for _, pt := range engineOwned {
+		if !strings.HasPrefix(key, vault+"/kit/overrides/") {
+			owned = append(owned, vault+"/"+pt)
+		}
+	}
+	named := "; write to the files you mean by name"
+	switch {
+	case meets([]string{".git/hooks/**"}):
+		return Decision{Decision: Deny, Rule: "GR-HOOK-05", Category: "hook-bypass", Segment: p,
+			Reason: "the pattern matches the git hooks, which are AgentReady's checks", Alternative: "agentready hooks repair" + named}, true
+	case meets([]string{".git/**"}):
+		return Decision{Decision: Deny, Rule: "GR-PATH-GIT", Category: "engine-paths", Segment: p,
+			Reason: "the pattern matches git's own files, which change only through git commands", Alternative: "use the git command for it"}, true
+	case meets(owned) || meets([]string{"AGENTREADY.md"}) || meets(ctx.AdapterFiles):
+		d := engineDenial(p, "write to the files you mean by name")
+		d.Reason = "the pattern matches files that AgentReady writes itself"
+		return d, true
+	case meets(ctx.ProtectedPaths):
+		return Decision{Decision: Deny, Rule: "GR-PATH-PROTECTED", Category: "protected", Segment: p,
+			Reason:      "the pattern matches a path protected by guard.protected_paths",
+			Alternative: "write to the files you mean by name"}, true
+	case meets(agentSettings):
+		return Decision{Decision: Ask, Rule: "GR-AGENT-03", Category: "agent-bypass", Segment: p,
+			Reason: "the pattern matches files of the agent tool's own setup", Alternative: "write to the files you mean by name"}, true
+	}
+	return Decision{}, false
+}
+
+// holdsEngine judges moving a folder away, or filling it with files the guard does not see: with it go the engine's
+// files, git's or the agent tools' setup that lie in it. root is set when the folder is the project itself.
+func (ctx *Context) holdsEngine(call Call, p string) (d Decision, root, ok bool) {
+	abs, known := ctx.placed(call, p)
+	if !known || strings.Contains(p, anyDepth) {
+		return d, false, false // what a search finds is judged by its name
+	}
+	top := ctx.abs(ctx.Root, "/")
+	if within(top, abs) {
+		return engineDenial(p, "move or copy the files you mean by name"), true, true
+	}
+	if !within(abs, top) {
+		return d, false, false
+	}
+	key := fold(strings.TrimPrefix(abs[len(top):], "/"))
+	vault := fold(strings.Trim(filepath.ToSlash(ctx.VaultDir), "/"))
+	if vault == "" {
+		vault = ".agentready"
+	}
+	if strings.HasPrefix(key, vault+"/worktrees/") {
+		return d, false, false
+	}
+	under := func(patterns []string, prefix string) bool {
+		for _, pt := range patterns {
+			if globsMeet(key+"/"+anyDepth, prefix+fold(pt)) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case key == vault || under(engineOwned, vault+"/") && !strings.HasPrefix(key, vault+"/kit/overrides"), under([]string{".git/**"}, ""), under(ctx.AdapterFiles, ""):
+		d = engineDenial(p, "move or copy the files you mean by name")
+		d.Reason = "the folder holds files AgentReady writes itself"
+		return d, false, true
+	case under(agentSettings, ""):
+		return Decision{Decision: Ask, Rule: "GR-AGENT-03", Category: "agent-bypass", Segment: p,
+			Reason: "the folder holds the agent tool's own setup", Alternative: "move or copy the files you mean by name"}, false, true
+	}
+	return d, false, false
+}
+
+// globsMeet reports whether some path matches both patterns. The first is a shell's, whose wildcards pass over names
+// that start with a dot, "**" too; "**" matches any number of names in the second, and anyDepth in the first.
+func globsMeet(shell, pattern string) bool {
+	a, b := strings.Split(shell, "/"), strings.Split(pattern, "/")
+	// meet[j] is whether a[i:] and b[j:] have a path in common, computed from the ends.
+	next := make([]bool, len(b)+1)
+	for i := len(a); i >= 0; i-- {
+		cur := make([]bool, len(b)+1)
+		for j := len(b); j >= 0; j-- {
+			switch {
+			case i == len(a) && j == len(b):
+				cur[j] = true
+			case i < len(a) && (a[i] == anyDepth || a[i] == "**"):
+				cur[j] = next[j] || j < len(b) && cur[j+1] && (a[i] == anyDepth || !strings.HasPrefix(b[j], "."))
+			case j < len(b) && b[j] == "**":
+				cur[j] = cur[j+1] || i < len(a) && next[j]
+			case i < len(a) && j < len(b):
+				// The names a search finds start with a dot too.
+				cur[j] = next[j+1] && (i > 0 && a[i-1] == anyDepth && namesMeet("x"+a[i], "x"+b[j]) || namesMeet(a[i], b[j]))
+			}
+		}
+		next = cur
+	}
+	return next[0]
+}
+
+// namesMeet is globsMeet for one name. A bracket stands for any one character.
+func namesMeet(shell, pattern string) bool {
+	if shell != "" && pattern != "" && strings.IndexByte("*?[", shell[0]) >= 0 && pattern[0] == '.' {
+		return false
+	}
+	simple := func(s string) []rune {
+		var out []rune
+		for i := 0; i < len(s); i++ {
+			if s[i] == '[' {
+				if end := strings.IndexByte(s[i+1:], ']'); end > 0 {
+					out, i = append(out, '?'), i+1+end
+					continue
+				}
+			}
+			out = append(out, rune(s[i]))
+		}
+		return out
+	}
+	a, b := simple(shell), simple(pattern)
+	next := make([]bool, len(b)+1)
+	for i := len(a); i >= 0; i-- {
+		cur := make([]bool, len(b)+1)
+		for j := len(b); j >= 0; j-- {
+			switch {
+			case i == len(a) && j == len(b):
+				cur[j] = true
+			case i < len(a) && a[i] == '*':
+				cur[j] = next[j] || j < len(b) && cur[j+1]
+			case j < len(b) && b[j] == '*':
+				cur[j] = cur[j+1] || i < len(a) && next[j]
+			case i < len(a) && j < len(b):
+				cur[j] = next[j+1] && (a[i] == b[j] || a[i] == '?' || b[j] == '?')
+			}
+		}
+		next = cur
+	}
+	return next[0]
+}
+
+func secretDenial(p string) Decision {
+	return Decision{Decision: Deny, Rule: "GR-SEC-02", Category: "secrets-read", Segment: p,
+		Reason: "this file holds secrets", Alternative: "use the example file; ask the human"}
 }
 
 func keyDenial(p string) Decision {
@@ -409,15 +600,26 @@ func windowsNames(p string) string {
 // project's root, its key directory and the temporary directories, which go through it too.
 func (ctx *Context) abs(p, base string) string {
 	a := absPath(p, base)
-	if ctx.Resolve != nil {
-		a = ctx.Resolve(a)
+	if ctx.Resolve == nil {
+		return a
 	}
-	return a
+	if ctx.known == nil {
+		return ctx.Resolve(a)
+	}
+	r, ok := ctx.known.paths[a]
+	if !ok {
+		r = ctx.Resolve(a)
+		ctx.known.paths[a] = r
+	}
+	return r
 }
 
-// fromMSYS turns /c/x and /cygdrive/c/x into c:/x.
+// fromMSYS turns /c/x, /cygdrive/c/x and WSL's /mnt/c/x into c:/x.
 func fromMSYS(p string) string {
 	rest, ok := strings.CutPrefix(p, "/cygdrive")
+	if !ok {
+		rest, ok = strings.CutPrefix(p, "/mnt") // WSL
+	}
 	if !ok {
 		rest = p
 	}

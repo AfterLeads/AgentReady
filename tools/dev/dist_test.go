@@ -97,7 +97,7 @@ func TestAR_AC_00122_TheReleaseBuildPassesTheScanAndShipsChecksumsAndABillOfMate
 		if listed[archive] != got {
 			t.Errorf("%s: SHA256SUMS says %q, the file is %s", archive, listed[archive], got)
 		}
-		for _, want := range []string{"LICENSE", "README.md"} {
+		for _, want := range []string{"LICENSE", "LICENSE-0BSD", "README.md"} {
 			if _, ok := archiveSizes(t, filepath.Join(dir, archive))[name+"/"+want]; !ok {
 				t.Errorf("%s has no %s", archive, want)
 			}

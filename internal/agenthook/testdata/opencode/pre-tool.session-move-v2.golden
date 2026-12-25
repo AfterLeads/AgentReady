@@ -14,6 +14,9 @@
     "paths": [
       "/tmp/elsewhere"
     ],
+    "text": [
+      "/tmp/elsewhere"
+    ],
     "cwd": "/work/app",
     "agent": {
       "type": "build"

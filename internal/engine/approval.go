@@ -15,6 +15,7 @@ import (
 	"github.com/afterleads/agentready/internal/gitx"
 	"github.com/afterleads/agentready/internal/items"
 	"github.com/afterleads/agentready/internal/lazy"
+	"github.com/afterleads/agentready/internal/memory/secrets"
 	"github.com/afterleads/agentready/internal/plan"
 	"github.com/afterleads/agentready/internal/platform"
 	"github.com/afterleads/agentready/internal/request"
@@ -695,7 +696,9 @@ func parseShortstat(s string) (files, ins, del int) {
 func (e *Engine) Decide(id string, approve bool, note, channel string) (*ApprovalView, error) {
 	id = strings.ToUpper(id)
 	if a := e.State.Approvals[id]; a != nil && a.Kind == approval.KindPolicy {
-		if channel != "tty" { // a weaker policy is decided by a human at a terminal, whatever approval.channels says
+		// A weaker policy is decided by a human at a terminal, whatever approval.channels says. The one exception is the
+		// switch of Lazy mode that a person typed in their agent tool, which LazyOn has compared with its preset.
+		if channel != "tty" && (channel != ChatChannel || !e.lazySwitch) {
 			return nil, core.M("AR-E0923", "{approval}", id, "{status}", "not decided through "+channel,
 				"{why}", "a policy request is decided only by a human at a terminal", "{do}", "run 'agentready approve "+id+"' in your own terminal")
 		}
@@ -704,6 +707,7 @@ func (e *Engine) Decide(id string, approve bool, note, channel string) (*Approva
 			"{why}", "approval.channels lists the channels this project accepts: "+strings.Join(e.Cfg.Approval.Channels, ", "),
 			"{do}", "decide through an accepted channel, or add "+channel+" to approval.channels")
 	}
+	note = capText(secrets.Redact(note), maxNote) // the record is sealed and kept, so a secret must not get into it
 	s, err := e.LoadItems()
 	if err != nil {
 		return nil, err
@@ -745,6 +749,9 @@ func (e *Engine) Decide(id string, approve bool, note, channel string) (*Approva
 	}
 	return v, nil
 }
+
+// maxNote bounds a person's note in a record.
+const maxNote = 4000
 
 // PendingCard returns the card of a pending approval for the human channel to show before the code is asked for.
 func (e *Engine) PendingCard(id string) (string, error) {
@@ -919,6 +926,10 @@ func (e *Engine) unblockReplanned(tx *Tx, s *items.Set, planID string) error {
 
 func (e *Engine) afterApproval(r *approval.Record) string {
 	switch r.Kind {
+	case approval.KindRequest:
+		return "the agent carries it out with 'agentready request run " + r.ID + "'"
+	case approval.KindPolicy:
+		return "the next command adopts the settings as the approved policy"
 	case approval.KindPlanRevision:
 		return "revision " + strconv.Itoa(r.Subject.PlanRevision) + " of " + r.Subject.Plan + " is the baseline; the agent continues with 'agentready next'"
 	case approval.KindPhaseGate:
@@ -929,6 +940,8 @@ func (e *Engine) afterApproval(r *approval.Record) string {
 
 func (e *Engine) afterDenial(r *approval.Record) string {
 	switch r.Kind {
+	case approval.KindRequest, approval.KindPolicy:
+		return "the agent goes on without it, or asks again in another way"
 	case approval.KindPlanRevision:
 		return "revision " + strconv.Itoa(r.Subject.PlanRevision) + " is rejected; the agent changes the plan and proposes again"
 	case approval.KindPhaseGate:
@@ -1248,9 +1261,11 @@ func (e *Engine) KeyRotate() (*KeyRotateResult, error) {
 			}
 			write = append(write, r)
 		}
+		reseal := e.resealTrust(old)
 		if err := approval.WriteKey(next); err != nil {
 			return err
 		}
+		reseal(next)
 		for _, r := range write {
 			if err := e.writeApproval(next, r); err != nil {
 				return err

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/afterleads/agentready/internal/core"
+	"github.com/afterleads/agentready/internal/engine"
 )
 
 func init() {
@@ -73,6 +74,9 @@ func runUndo(c *Ctx) (any, error) {
 	// A change that needs a person is confirmed before anything moves; the engine applies the same choice.
 	for _, u := range list {
 		if (seq == 0 && u.Next()) || u.Seq == seq {
+			if u.Undoable && u.Target == "config.yaml" {
+				return undoConfig(c, e, u)
+			}
 			if u.Undoable && u.Human {
 				if err := c.HumanChannel("Undo " + u.What + "."); err != nil {
 					return nil, err
@@ -87,6 +91,27 @@ func runUndo(c *Ctx) (any, error) {
 	}
 	c.Printf("Undid %s (entry %d). 'agentready undo %d' does it again.\n", res.What, res.Undid, res.Seq)
 	return res, nil
+}
+
+// undoConfig puts config.yaml back to what it was before a recorded change. When that loosens protection the person
+// sees what changes and confirms it, and that is their approval of the weaker policy too.
+func undoConfig(c *Ctx, e *engine.Engine, u engine.UndoEntry) (any, error) {
+	p, err := e.PreviewConfigUndo(u.Seq)
+	if err != nil {
+		return nil, err
+	}
+	person := p.NeedsPerson || u.Human
+	if person {
+		if err := c.HumanChannel("Undo " + u.What + ":" + configLines(p)); err != nil {
+			return nil, err
+		}
+	}
+	res, err := e.ConfigUndo(u.Seq, person, "undone with agentready undo", "confirmed by a person with agentready undo")
+	if err != nil {
+		return nil, err
+	}
+	c.Printf("Undid %s (entry %d). 'agentready undo %d' does it again.\n", u.What, u.Seq, res.Seq)
+	return &engine.UndoResult{Undid: u.Seq, What: u.What, Seq: res.Seq}, nil
 }
 
 func runOverlap(c *Ctx) (any, error) {

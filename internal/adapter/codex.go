@@ -58,7 +58,8 @@ func genericFiles(in Input) ([]File, error) {
 
 func init() {
 	Register(&Tool{Name: ToolCodex, Summary: "Codex CLI (AGENTS.md block and skills; custom agents and hooks in .codex/ with --with agents,hooks)",
-		Matrix: []string{"active", "active", "`AGENTS.md`", "native", "custom agent (with agents)", "hook (with hooks)", "—", "hook (with hooks)", "hook (with hooks), else first command", "hooks (with hooks)"},
+		Matrix:     []string{"active", "active", "`AGENTS.md`", "native", "custom agent (with agents)", "hook (with hooks)", "—", "hook (with hooks)", "typed without the slash (with hooks)", "hook (with hooks), else first command", "hooks (with hooks)"},
+		ChatOption: CodexHooks,
 		Options: map[string]string{
 			CodexAgents: "custom agents in .codex/agents/ (Codex loads them in a trusted project)",
 			CodexHooks:  "hooks in .codex/hooks.json that send tool calls through the guard (trust each one in Codex with /hooks)",

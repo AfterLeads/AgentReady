@@ -11,6 +11,10 @@
     "kind": "other",
     "name": "MCP:create_issue",
     "command": "https://mcp.linear.app/sse",
+    "text": [
+      "{\"title\":\"x\"}",
+      "x"
+    ],
     "cwd": "/work/app",
     "agent": {}
   },

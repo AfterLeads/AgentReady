@@ -47,7 +47,7 @@ func (c *Ctx) EngineEnv() (engine.Env, error) {
 		}
 	}
 	vaultPath := c.G.Vault
-	if vaultPath == "" {
+	if vaultPath == "" && !c.vaultEnvOff {
 		vaultPath = c.getenv("AGENTREADY_VAULT")
 	}
 	session := c.G.Session
@@ -91,7 +91,7 @@ func (c *Ctx) Engine() (*engine.Engine, error) {
 // clears it, and doctor without --fix. Reading commands never change state and are not refused.
 func runsDuringStop(c *Ctx) bool {
 	switch c.Cmd.Path {
-	case "stop", "hooks install", "hooks repair", "uninstall", "vault import":
+	case "stop", "hooks install", "hooks repair", "remote trust", "uninstall", "vault import":
 		return true
 	case "doctor":
 		return !c.Bool("fix")
@@ -108,5 +108,5 @@ func runsDuringStop(c *Ctx) bool {
 var policyExempt = map[string]bool{
 	"request policy": true, "request list": true, "request show": true, "request cancel": true,
 	"init": true, "approve": true, "deny": true, "stop": true, "key rotate": true, "doctor": true, "state rebuild": true,
-	"hooks install": true, "hooks repair": true, "uninstall": true, "vault import": true,
+	"hooks install": true, "hooks repair": true, "remote trust": true, "uninstall": true, "vault import": true,
 }

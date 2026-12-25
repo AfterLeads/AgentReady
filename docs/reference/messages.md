@@ -78,6 +78,8 @@ Every refusal names what happened, why, and what to do. The code is stable; sear
 | AR-E0715 | 2 | {workflow} starts no plan of its own | {why} | {do} |
 | AR-E0716 | 1 | the workflow of {plan} changes only through a change request | the approval sealed the workflow with the rest of the plan | open one with 'agentready pcr open', switch the workflow, then 'agentready pcr propose' |
 | AR-E0717 | 2 | a workflow needs its reason | the approval card shows the person why this workflow fits their request: one line of at most {max} characters | pass --reason "…" with one line |
+| AR-E0718 | 5 | Lazy mode cannot be switched {way} from here | {why} | run 'agentready lazy {way}' in your own terminal; it shows every change first and asks for a code |
+| AR-E0719 | 7 | {plan} takes no mandate | {why} | {do} |
 | AR-E0801 | 1 | {id} is not ready: {n} conditions are not met | {conditions} | meet each condition listed above, then run '{cmd}' again; 'agentready next' shows what is ready |
 | AR-E0802 | 7 | {task} is leased by {holder} | one session works on a task at a time; the lease runs until {expires} and is renewed by the holder's activity | work on another task ('agentready next'), wait for the lease to expire, or end that session with 'agentready session end --session {holder}' |
 | AR-E0803 | 1 | {n} approved files changed since revision {rev} of {plan} | drift: {files} | restore them ('agentready plan diff {plan}' shows the changes), or change the plan through a change request ('agentready pcr open --plan {plan} --reason …') |
@@ -242,6 +244,10 @@ Every refusal names what happened, why, and what to do. The code is stable; sear
 | AR-E0998 | 1 | {feature} needs no approval of its own: the mandate of {mandate} covers it ({tier}, {decision}) | with profile lazy, a person approves a merge into the phase branch only when the mandate does not cover it | run 'agentready merge {feature}' |
 | AR-E1001 | 3 | the worklog is broken at event {seq} | {reason} | run 'agentready log verify' for details; a human decides how to proceed |
 | AR-E1002 | 3 | the snapshot does not match the worklog | {reason} | run 'agentready state rebuild' |
+| AR-E1020 | 5 | {remote} is not the remote a person trusted: {branch} does not follow it | {why} | look at its address first; if the change is yours, run this in your own terminal and repeat the command, otherwise put the address or the setting back: agentready remote trust {arg} |
+| AR-E1021 | 6 | {remote} could not be asked where its {branch} is | {reason} | check that 'git ls-remote {remote}' answers without a question, then repeat the command (git pull); without the remote a person decides, see docs/limits.md |
+| AR-E1022 | 7 | {remote} has moved on: its {branch} is at {tip}, which is not here yet | {branch} follows only what {remote} itself has now, and that cannot be compared before it is fetched | run 'git pull' (or 'git fetch {remote}') and repeat the command |
+| AR-E1023 | 4 | there is no remote {remote} to trust | git config names no address for it | add it first: git remote add {remote} <address>; 'git remote -v' lists what there is |
 | AR-E1101 | 1 | the vault's kit differs from this engine's kit in {n} files: {paths} | kit/ holds the engine's skills and roles; edits there are lost on the next export | run 'agentready kit export' to restore it; put project rules in memory, not in the kit |
 | AR-E1102 | 3 | the {where} has {n} problems | the problems are listed above with their rule, file and line | fix each one; 'agentready kit export' restores the canonical kit |
 | AR-E1201 | 5 | this change loosens protection: {changes} | a change that weakens a rule needs a person, who confirms it with the code shown in the terminal where 'agentready ui' runs | type the code shown in that terminal; an agent cannot make this change |
@@ -249,6 +255,7 @@ Every refusal names what happened, why, and what to do. The code is stable; sear
 | AR-E1203 | 4 | the settings page could not start: {reason} | it listens only on 127.0.0.1, on a free port or the one passed with --port | close the program using the port, or run 'agentready ui --port 0' to pick a free one |
 | AR-E1204 | 8 | the confirmation was not given | {why} | make the change again in the settings page and type the code shown in the terminal |
 | AR-E1205 | 2 | {what} is not a setting the page can change | {why} | reload the settings page and use the controls it shows |
+| AR-E1206 | 7 | config.yaml changed before this could be saved | someone or something edited the file after it was read, so saving would overwrite that change | do it again: it starts from the file as it is now |
 | AR-E9998 | 10 | unknown message code {code} | the message catalog has no entry for this code | report this as a bug |
 | AR-E9999 | 10 | an unexpected internal error occurred | {reason} | run the command again with -v and report the output as an issue of the project |
 | AR-W0201 | 0 | config.yaml does not validate | config explain lists every key with its default, but cannot read the effective values from a file that does not parse or validate | run 'agentready config validate' and fix what it names |

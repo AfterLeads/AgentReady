@@ -275,6 +275,10 @@ type Approval struct {
 	ExpiryHours      int      `yaml:"expiry_hours" json:"expiry_hours"`
 	RequireHumanTest bool     `yaml:"require_human_test" json:"require_human_test"`
 	PhaseGate        string   `yaml:"phase_gate" json:"phase_gate"`
+	// LazyAtTerminal keeps switching Lazy mode on to the terminal and the settings page. Without it, typing
+	// /agentready-lazy on in the agent tool does it too. Off is left out of the policy's JSON form, so a policy approved
+	// before the key existed keeps its hash.
+	LazyAtTerminal bool `yaml:"lazy_at_terminal" json:"lazy_at_terminal,omitempty"`
 }
 
 // Review is the review policy.
@@ -501,8 +505,56 @@ func applyProfile(c *Config, profile string) {
 		c.Approval.Channels = []string{"tty", "mandate"}
 		c.Scope.Enforcement = "block"
 		c.Budgets.Mode = "block"
-		c.Planning.MinCompleteness = 95
+		c.Planning.MinCompleteness = LazyMinCompleteness
 	}
+}
+
+// LazyMinCompleteness is the completeness a plan needs under the lazy profile's preset.
+const LazyMinCompleteness = 95
+
+// WithLazy is c with Lazy mode switched on: the profile and every setting its preset gives, over whatever c says. A
+// file that init wrote names every key, so the profile alone would change nothing but its own name. The person's other
+// channels stay, a stricter completeness stays, and so does everything the preset does not name.
+func (c Config) WithLazy() Config {
+	channels := []string{}
+	for _, ch := range c.Approval.Channels {
+		if ch != "auto" && ch != "mandate" {
+			channels = append(channels, ch)
+		}
+	}
+	if len(channels) == 0 {
+		channels = append(channels, "tty")
+	}
+	if c.Profile == "sandbox" && c.Guard.Network == "allow" { // sandbox's own preset, not a choice for Lazy mode
+		c.Guard.Network = "ask"
+	}
+	c.Profile = "lazy"
+	c.Approval.Granularity, c.Approval.PhaseGate = "phase", "human"
+	c.Approval.Channels = append(channels, "mandate")
+	c.Scope.Enforcement, c.Budgets.Mode = "block", "block"
+	c.Planning.MinCompleteness = max(c.Planning.MinCompleteness, LazyMinCompleteness)
+	return c
+}
+
+// LazyGaps says, in plain words, why profile lazy approves nothing with this configuration: a setting written in the
+// file wins over the profile, so naming the profile alone leaves Lazy mode half on. Empty means it is fully on, or
+// that the profile is another one.
+func (c Config) LazyGaps() []string {
+	var out []string
+	if c.Profile != "lazy" {
+		return out
+	}
+	if c.Approval.Granularity != "phase" {
+		out = append(out, "approval.granularity is "+c.Approval.Granularity+", not phase")
+	}
+	mandate := false
+	for _, ch := range c.Approval.Channels {
+		mandate = mandate || ch == "mandate"
+	}
+	if !mandate {
+		out = append(out, "approval.channels does not list mandate")
+	}
+	return out
 }
 
 // Parse reads config.yaml bytes: defaults, then the profile preset, then the explicit keys.

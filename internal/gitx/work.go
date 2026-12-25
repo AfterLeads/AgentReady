@@ -33,9 +33,9 @@ func (r Repo) HasRemote(name string) bool {
 	return false
 }
 
-// Fetch updates the remote-tracking ref of one branch.
+// Fetch updates the remote-tracking ref of one branch, whatever it was before: it shows what the remote has.
 func (r Repo) Fetch(remote, branch string) error {
-	_, err := r.Run("fetch", "--quiet", "--no-tags", remote, "refs/heads/"+branch+":refs/remotes/"+remote+"/"+branch)
+	_, err := r.Run("fetch", "--quiet", "--no-tags", remote, "+refs/heads/"+branch+":refs/remotes/"+remote+"/"+branch)
 	return Wrap(err)
 }
 

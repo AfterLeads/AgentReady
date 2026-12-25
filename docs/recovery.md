@@ -67,7 +67,7 @@ agent must not lose or overwrite.
 | C10 working tree | uncommitted files (information) | see the task blocks |
 | C11 baseline | approved items changed since their baseline | restore the approved text or change it through a plan change request |
 | C12 pending items | stale reviews, items waiting on a human, recorded worktrees git no longer lists | as named in the report |
-| C13 protected branches | commits on a protected branch that no engine merge, protection base or remote-tracking ref accounts for | integrity violation (below) |
+| C13 protected branches | commits on a protected branch that no engine merge, protection base or trusted remote accounts for ([hooks.md](hooks.md#a-protected-branch-follows-its-remote)) | integrity violation (below); while the remote does not answer, no violation yet, but `merge`, `feature start` and `pr create` refuse: connect and run the check again |
 
 The exit code is 0 only when nothing fails. Information rows (C7, C10, C12 pending items) do not fail the check.
 
@@ -155,6 +155,7 @@ Claude Code, set it as the `statusLine` command in your settings.
 
 - The checks run in a fixed order (C1 to C13); violations are listed after the regular rows.
 - `--check` works while work is stopped; the repairing `resume` does not.
-- History brought in by another remote counts as accounted for when any remote-tracking ref of that branch contains it.
+- History brought in by another remote counts as accounted for when that remote is trusted and confirms that its branch
+  contains it. The check asks only about commits that nothing recorded explains, and remembers the answer.
 - The handoff names the first task the session held; every released task is listed under `released`.
 - The handoff is a convenience: a hard stop skips it, and the checkpoint alone is enough for `resume`.

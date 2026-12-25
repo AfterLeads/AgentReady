@@ -1,0 +1,18 @@
+BSD Zero Clause License (SPDX-License-Identifier: 0BSD)
+
+Copyright (C) 2026 the AgentReady authors
+
+This licence covers the files that AgentReady writes into your project: skills, agent and command definitions,
+adapter files and plugins, hook shims, the CI workflow and every other template, as they are in assets/ or as the
+program generates them. AgentReady itself is licensed under the Apache License 2.0 (see LICENSE).
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.

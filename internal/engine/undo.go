@@ -221,6 +221,7 @@ func (e *Engine) Undo(seq int64) (*UndoResult, error) {
 	})
 	inv, _ := inverseOf(ev)
 	res := &UndoResult{Undid: pick.Seq, What: inv.what}
+	var lazySwitch *eventlog.Event // putting back config.yaml can switch Lazy mode
 	if inv.kind == "file" && inv.target == "config.yaml" {
 		// The policy check judges the configuration the undo restores: putting back a stronger config.yaml is how a
 		// weakening is undone, so the weakening must not refuse it. A restored file that weakens is still refused.
@@ -228,6 +229,7 @@ func (e *Engine) Undo(seq int64) (*UndoResult, error) {
 			if next, perr := config.Parse(b); perr == nil {
 				e.policyNext = &next
 				defer func() { e.policyNext = nil }()
+				lazySwitch = e.lazySwitchEvent(next, "undo")
 			}
 		}
 	}
@@ -255,6 +257,11 @@ func (e *Engine) Undo(seq int64) (*UndoResult, error) {
 				return err
 			}
 			back.from, back.to = sha256Hex(b), saved
+			if lazySwitch != nil {
+				if err := t.Emit(*lazySwitch); err != nil {
+					return err
+				}
+			}
 		case "checkpoint":
 			ck, err := e.loadCheckpoint(inv.to)
 			if err != nil {

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/afterleads/agentready/internal/brand"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/eventlog"
 	"github.com/afterleads/agentready/internal/hooks"
@@ -68,6 +69,7 @@ type HooksStatus struct {
 	Chained   []string          `json:"chained,omitempty"`
 	Replaced  []string          `json:"replaced,omitempty"`
 	Bases     map[string]string `json:"protection_bases,omitempty"`
+	Remotes   []RemoteView      `json:"remotes,omitempty"` // whether protected branches may follow each remote
 }
 
 func init() {
@@ -216,7 +218,9 @@ func (e *Engine) installHooks(t *Tx, replace bool) (*HooksStatus, error) {
 	return st, nil
 }
 
-// protectedBranches lists the configured protected branches that exist, by name.
+// protectedBranches lists the protected branches by name: those of config.yaml and those of the approved policy. The
+// hooks run while config.yaml is weaker than the policy, so taking a branch off the list there frees it only once a
+// human approved that.
 func (e *Engine) protectedBranches() []string {
 	seen := map[string]bool{}
 	var out []string
@@ -226,7 +230,13 @@ func (e *Engine) protectedBranches() []string {
 			out = append(out, b)
 		}
 	}
-	for _, b := range e.Cfg.Git.ProtectedBranches {
+	names := append([]string{}, e.Cfg.Git.ProtectedBranches...)
+	if p, _ := e.approvedPolicy(); p != nil {
+		names = append(names, p.ProtectedBranches...)
+	} else { // none yet, or its record was changed: every branch protected so far stays so
+		names = append(names, sortedKeys(e.State.Protected)...)
+	}
+	for _, b := range names {
 		if b == "auto" {
 			add(e.State.DefaultBranch)
 		} else {
@@ -278,10 +288,11 @@ func (e *Engine) writeShims(t *Tx, replace bool, event string) (*HooksStatus, er
 		return nil, err
 	}
 	st := &HooksStatus{Dir: dir, Engine: engine, Installed: true}
+	pins := e.shimPins(dir, replace)
 	stamp := strings.NewReplacer(":", "", "-", "").Replace(e.Stamp())
 	for _, name := range hooks.Names {
 		p := filepath.Join(dir, name)
-		shim := []byte(hooks.Shim(shimEngine(engine), name))
+		shim := []byte(hooks.Shim(shimEngine(engine), name, pins))
 		cur, rerr := os.ReadFile(p)
 		switch {
 		case errors.Is(rerr, fs.ErrNotExist):
@@ -352,6 +363,74 @@ func (e *Engine) writeShims(t *Tx, replace bool, event string) (*HooksStatus, er
 	}
 	st.Hooks, st.Healthy = full, healthy(full)
 	return st, nil
+}
+
+// shimPins are the pins for the shims in dir. Pins that shims there already have stay while their folder and program
+// exist: anyone may repair the hooks, but only a person (install --replace) gives them another user folder or git.
+func (e *Engine) shimPins(dir string, renew bool) hooks.Pins {
+	var p hooks.Pins
+	if home, err := platform.UserDir(); err == nil {
+		p.Home = filepath.ToSlash(home)
+	}
+	if g := gitPrograms(); len(g) > 0 {
+		p.Git = filepath.ToSlash(g[0])
+		if len(g) > 1 {
+			p.Git2 = filepath.ToSlash(g[1])
+		}
+	}
+	if !platform.SameFile(e.V.Dir, filepath.Join(e.Repo.Dir, brand.VaultDir)) {
+		p.Vault = filepath.ToSlash(e.V.Dir)
+	}
+	if renew {
+		return p
+	}
+	for _, name := range hooks.Names {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || !hooks.IsShim(b) {
+			continue
+		}
+		old := hooks.ShimPins(b)
+		if platform.IsDir(old.Home) {
+			p.Home = old.Home
+		}
+		if (old.Git != "" && platform.Exists(old.Git)) || (old.Git2 != "" && platform.Exists(old.Git2)) {
+			p.Git, p.Git2 = old.Git, old.Git2
+		}
+		if old.Home != "" {
+			break
+		}
+	}
+	return p
+}
+
+// pinShims gives the shims an older version wrote their pins. Only a shim that is what AgentReady wrote is rewritten,
+// and it keeps its engine; anything else is for 'hooks repair'.
+func (e *Engine) pinShims() {
+	m, err := e.readHookManifest()
+	if err != nil {
+		return
+	}
+	dir, _, err := e.hooksDir()
+	if err != nil {
+		return
+	}
+	pins, changed := e.shimPins(dir, false), false
+	for _, name := range hooks.Names {
+		p := filepath.Join(dir, name)
+		b, err := os.ReadFile(p)
+		if err != nil || !hooks.IsShim(b) || m.Hooks[name].Hash != sha(b) || hooks.ShimPins(b).Home != "" {
+			continue
+		}
+		shim := []byte(hooks.Shim(hooks.ShimEngine(b), name, pins))
+		if platform.WriteFile(p, shim, 0o755) != nil {
+			return
+		}
+		_ = platform.Chmod(p, 0o755)
+		m.Hooks[name], changed = HookFile{Hash: sha(shim), Chained: m.Hooks[name].Chained}, true
+	}
+	if changed {
+		_ = e.V.WriteJSON(hooksManifestFile, m)
+	}
 }
 
 func (e *Engine) describeManagers(st *HooksStatus, shadowed, engine string) {
@@ -440,6 +519,14 @@ func (e *Engine) HooksStatus() (*HooksStatus, error) {
 		}
 	}
 	e.describeManagers(st, shadowed, st.Engine)
+	st.Remotes, _ = e.compareRemotes()
+	if home, err := platform.UserDir(); err == nil && len(list) > 0 {
+		if b, err := os.ReadFile(list[0].Path); err == nil {
+			if pin := hooks.ShimPins(b).Home; platform.IsDir(pin) && platform.Canonical(pin) != platform.Canonical(home) {
+				st.Warnings = append(st.Warnings, "the hooks use the approval key in "+pin+", this shell uses "+home+": if you moved the folder, run 'agentready hooks install --replace' in your own terminal; otherwise unset "+platform.HomeEnv)
+			}
+		}
+	}
 	return st, nil
 }
 

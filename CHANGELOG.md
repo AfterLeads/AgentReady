@@ -9,6 +9,26 @@ The work for 1.1.0: guard rule packs, more adapters, repository and dependency c
 projects, everyday commands, messages in Arabic, signed merge evidence and GitHub rulesets.
 
 ### Added
+- Chat commands: `/agentready-lazy on|off|report|seen`, `/agentready-status`, `/agentready-approve`, `/agentready-deny`,
+  `/agentready-answer` and `/agentready-stop` in Claude Code, OpenCode, Cursor, Gemini CLI, and, typed as a message, in
+  Codex CLI, GitHub Copilot and Cline. AgentReady reads them from the message the person typed, before the agent sees
+  it, and writes the answer itself. The command files do nothing by themselves, and a subagent's prompt, a run without a
+  person or a command that arrives while the agent works is refused for everything that is the person's alone.
+  Approving takes the same command twice: the first shows AgentReady's own card. See
+  [docs/adapters.md](docs/adapters.md#chat-commands).
+- `agentready lazy on`, `lazy off` and `lazy status` switch Lazy mode with every setting it needs, in one change, and put
+  back what was there before. Changing only `profile: lazy` in the file left it half on, because the settings that
+  `init` writes win over the profile; `status`, `config validate`, `doctor` and the settings page now say so. When
+  somebody else than the person switches it off, the stricter settings stay. `agentready mandate grant` gives a plan that
+  was approved before a mandate, and `approval.lazy_at_terminal` keeps the switch at the terminal.
+- The settings page has a Lazy mode switch, lists the chat commands and where they work, says when work is stopped, when
+  a git remote is not trusted and when Lazy mode is only half on, offers to load again when the file has changed, and
+  explains the agent tools in Arabic too. Choosing a profile keeps the values you chose yourself, and going back to the
+  first one leaves nothing of the others behind.
+- `agentready remote trust [<remote>]` records, by a person, the address that protected branches follow; `init` records
+  the remotes it finds and prints them, and `hooks status` and `doctor` show them.
+- `LICENSE-0BSD`: the text of the licence of everything AgentReady writes into a project, named in the skills, the hook
+  shims, the plugins and the workflow file.
 - Plan mode chooses the workflow itself: the person describes what they want and never names a workflow, a size or
   how to split it. The planning agent picks one of six plan shapes (quick change, bug fix, one feature, several
   features, new product, same behaviour) or four routes (a change request, an import of plan documents, an
@@ -183,6 +203,43 @@ projects, everyday commands, messages in Arabic, signed merge evidence and GitHu
   it.
 
 ### Fixed
+- **Git hooks: a protected branch follows only what the trusted remote confirms.** The hooks believed `origin/main`, which
+  anyone with a shell can point at another commit. They now ask the remote itself, at the address a person trusted, with
+  settings that `git -c`, variables, an included file or another home folder cannot change. Variables given for one
+  command no longer change the key, the vault or the git program a hook uses; taking a branch out of
+  `git.protected_branches` frees it only after the policy change is approved; `git gc` works; and the check of the
+  message sees the lines that `git commit -m` keeps. A remote added after `init` needs one `agentready remote trust`.
+- **Guard: commands hidden inside other programs.** `awk`, `sed`, `vim`, `find -exec`, `tar`, `ssh`, `tmux`, containers,
+  databases, inline code, here-documents and many more run a command of their caller's; the guard now reads and judges
+  it, fills in variables and aliases, and asks when it cannot read one. AgentReady is recognised under another name, the
+  person's commands (`lazy on`, `mandate grant`, `remote trust` and so on) are denied to an agent while their `--help`
+  passes, and the agent tools' own command lines, services, sessions and texts that read as a decision are judged. The
+  sign-ins of agent tools count as secrets, `pip install -e git+…` as a new dependency, and `SHELLOPTS` and
+  `BASH_FUNC_…` are refused. A here-document with a commit message is no longer denied, and matching a pattern with many
+  `**` no longer takes exponential time.
+- **OpenCode.** The plugin takes nothing from its environment: `AGENTREADY_BIN` could put another program in the engine's
+  place. A plugin that is in place stays when its self-test fails later. For OpenCode 1.x, `opencode.json` and the agent
+  files are written in that version's form (before, 1.x did not start), `adapter status` and `doctor` say when the files
+  are for another version, AgentReady's rules always stand last, and taking the adapter out gives back your file as it
+  was.
+- **Saving settings.** Every save, from the page, the chat or the terminal, refuses (`AR-E1206`) when `config.yaml`
+  changed in between, and a save that cannot be recorded puts the file back. `agentready undo` of a settings change that
+  loosens protection shows what loosens and takes the person's code as the approval; before, it asked for the code and
+  then refused.
+- When git could not read one of its own settings files, or refused a folder that belongs to another user ("dubious
+  ownership", common on Windows drives), AgentReady said "no vault found" and advised `agentready init`. It now names
+  git's reason (`AR-E0304`). A command that a message tells you to run quotes its arguments, so Git Bash keeps the
+  backslashes of a Windows path.
+- Taking an adapter out of a JSON settings file gives it back exactly: a value that stood where the adapter's belongs, a
+  rule you had twice and characters such as `&&` come back as they were.
+- A test of the secret scan failed about once in a hundred runs, because it drew its secret at random.
+- A project with no code yet got `gates: []` from `init`. Every task must name a gate that exists, and only a human may
+  change `config.yaml`, so the agent's first plan failed `lint` with "gate is not defined" and the agent could not fix
+  it. When detection finds no command to run, `init` now writes the built-in repository checks (`files`, `conflicts`,
+  `portability`, `text`) and the secrets scan as gates, in every profile but `stop`; they need no confirmation, and the
+  human adds the build and test commands beside them later.
+- `agentready help adapter install` names the OpenCode live guard plugin under `--with` and shows
+  `adapter install opencode --with plugin` among its examples; before, the help named only Codex's parts.
 - `agentready init` adopted `config.yaml` as the approved policy itself, though the documentation says the first
   changing command after it does. So confirming the proposed gates or choosing `profile: lazy` right after `init`
   needed a `policy` request. `init` now leaves the policy alone, also when it runs again to continue a setup.

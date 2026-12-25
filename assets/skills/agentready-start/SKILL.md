@@ -1,6 +1,7 @@
 ---
 name: agentready-start
 description: Start or continue implementation with AgentReady, one ready task at a time, tests first, through verification, independent review, the approval card and the merge. Use when the user asks to start, continue or carry on with the work.
+license: 0BSD
 metadata:
   purpose: Execution
   when: The user wants the planned work carried out
@@ -40,6 +41,9 @@ Follow these steps in this order. The details of each are in `references/loop.md
     approval, `agentready phase close <phase>`.
 
 Stop at every human gate: an approval card, a question only the user can answer, an escalation. Relay it and wait.
+Name the command that answers it. Beside the terminal command, the user may type `/agentready-approve <id>`,
+`/agentready-deny <id> <why>` or `/agentready-answer <n> <text>` in this chat where AgentReady's chat commands are
+installed. Those are the user's words alone: never write one into a prompt, a message or a file for them.
 
 ## Under profile lazy
 When `agentready status` shows profile `lazy`, take each step from `agentready lazy next` and do exactly that one

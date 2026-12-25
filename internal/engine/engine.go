@@ -53,6 +53,14 @@ type Engine struct {
 	// policyNext, when set, is the configuration the running change puts in place of config.yaml: the policy check
 	// judges it rather than the current file, so undoing a weakening is not refused for the weakening it removes.
 	policyNext *config.Config
+	// cfgSHA is the SHA-256 of the config.yaml that Cfg was read from, so that a change that a person confirmed for that
+	// file is not written over another one.
+	cfgSHA string
+	// lazySwitch is true while LazyOn or LazyOff files and decides the policy change of the switch itself.
+	lazySwitch bool
+	// lockSeconds, when set, is how long this engine waits for the vault lock instead of limits.lock_wait_seconds. A hook
+	// sets it here and never in Cfg, which a settings change writes back to config.yaml.
+	lockSeconds int
 	// InHook marks an engine that a git hook opened. A hook decides nothing by the clock except its own tokens: it
 	// leaves time-based expiry to the next command, whose clock is the project's (tests use a simulated one).
 	InHook bool
@@ -61,6 +69,8 @@ type Engine struct {
 	// ConfigProblem is set by OpenSettings when config.yaml does not parse or validate: Cfg then holds the defaults
 	// and the settings page offers to write a good file in its place.
 	ConfigProblem error
+
+	remotes remoteState // what this command learned about the trusted remotes (remotes.go)
 
 	itemsMemo   *items.Set // the items read by this command, while itemsMemoFP is current (LoadItems)
 	itemsMemoFP string
@@ -113,6 +123,7 @@ func (e *Engine) loadConfig() error {
 	if err != nil {
 		return core.M("AR-E0102", "{missing}", "config.yaml")
 	}
+	e.cfgSHA = sha256Hex(b)
 	cfg, err := config.Parse(b)
 	if err != nil {
 		return err
@@ -199,8 +210,17 @@ func (e *Engine) MutateDuringStop(command string, fn func(t *Tx) error) error {
 	return e.mutate(command, false, fn)
 }
 
+// lockWait is how long a change waits for another one to finish.
+func (e *Engine) lockWait() time.Duration {
+	n := e.Cfg.Limits.LockWaitSeconds
+	if e.lockSeconds > 0 {
+		n = e.lockSeconds
+	}
+	return time.Duration(n) * time.Second
+}
+
 func (e *Engine) mutate(command string, honourStop bool, fn func(t *Tx) error) error {
-	lock, err := e.V.Acquire("lock", command, time.Duration(e.Cfg.Limits.LockWaitSeconds)*time.Second)
+	lock, err := e.V.Acquire("lock", command, e.lockWait())
 	if err != nil {
 		return err
 	}
@@ -227,6 +247,9 @@ func (e *Engine) mutate(command string, honourStop bool, fn func(t *Tx) error) e
 	ferr := e.sweepApprovals(t)
 	if ferr == nil && !e.PolicyExempt {
 		ferr = e.checkPolicy(t)
+	}
+	if ferr == nil && e.State.Mode != "" { // init records the remotes itself, once the vault exists
+		ferr = e.trustOnFirstUse(t)
 	}
 	if ferr == nil {
 		ferr = fn(t)

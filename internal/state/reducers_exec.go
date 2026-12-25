@@ -192,7 +192,7 @@ func init() {
 		production(s).Waived[e.Str("item")] = &Settled{By: "human", Note: e.Str("reason"), At: e.TS}
 	})
 	On("mandate.checkpoint", func(s *Snapshot, e eventlog.Event) {
-		s.LazyUnseen = nil
+		s.LazyUnseen = Unlooked(s.LazyUnseen, e)
 		areas, _ := e.Data["areas"].(map[string]any)
 		for id, v := range areas {
 			m, _ := v.(map[string]any)
@@ -217,6 +217,35 @@ func init() {
 			}
 			s.LazyAreas[id] = a
 		}
+	})
+	On("lazy.switched", func(s *Snapshot, e eventlog.Event) {
+		on, _ := e.Data["on"].(bool)
+		restored, _ := e.Data["restored"].(bool)
+		switch from, _ := e.Data["from"].(map[string]any); {
+		case on && from != nil:
+			ev := eventlog.Event{Data: from}
+			s.LazyFrom = &LazyFrom{Profile: ev.Str("profile"), Granularity: ev.Str("granularity"), PhaseGate: ev.Str("phase_gate"),
+				Scope: ev.Str("scope"), Budgets: ev.Str("budgets"), MinCompleteness: ev.Int("min_completeness")}
+		case on: // on already, or completed by hand: what it replaced is known, and nothing is held back any more
+			if s.LazyFrom != nil {
+				f := *s.LazyFrom
+				f.Kept = false
+				s.LazyFrom = &f
+			}
+		case restored:
+			s.LazyFrom = nil
+		default:
+			f := LazyFrom{} // switched on by hand in config.yaml: what it replaced is not known
+			if s.LazyFrom != nil {
+				f = *s.LazyFrom
+			}
+			f.Kept = true
+			s.LazyFrom = &f
+		}
+	})
+	On("mandate.granted", func(s *Snapshot, e eventlog.Event) {
+		p := s.plan(e.Subject["plan"])
+		p.Mandate, p.Revoked = e.Subject["approval"], ""
 	})
 	On("mandate.revoked", func(s *Snapshot, e eventlog.Event) {
 		p := s.plan(e.Subject["plan"])
@@ -374,4 +403,23 @@ func init() {
 			}
 		}
 	})
+}
+
+// Unlooked is the list of merges approved under the mandate without the ones a checkpoint event records as looked at. A
+// merge that was recorded while the person read the list is not on it, so it stays.
+func Unlooked(unseen []string, checkpoint eventlog.Event) []string {
+	if _, ok := checkpoint.Data["features"]; !ok {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, f := range checkpoint.Strs("features") {
+		seen[f] = true
+	}
+	var out []string
+	for _, u := range unseen {
+		if !seen[u] {
+			out = append(out, u)
+		}
+	}
+	return out
 }

@@ -32,6 +32,12 @@ func TestToolCallMappings(t *testing.T) {
 		{"claude", claudeCall, "NotebookEdit", map[string]any{"notebook_path": "a.ipynb"}, want{kind: guard.KindPatch, path: "a.ipynb"}},
 		{"claude", claudeCall, "WebSearch", map[string]any{"query": "go"}, want{kind: guard.KindFetch, cmd: "go"}},
 		{"claude", claudeCall, "Task", map[string]any{}, want{kind: guard.KindOther}},
+		{"claude", claudeCall, "CronCreate", map[string]any{"cron": "0 9 * * *", "prompt": "run the tests"}, want{kind: guard.KindSchedule, cmd: "run the tests"}},
+		{"claude", claudeCall, "CronList", map[string]any{}, want{kind: guard.KindOther}},
+		{"claude", claudeCall, "ScheduleWakeup", map[string]any{"delaySeconds": 60, "reason": "wait for CI", "prompt": "/loop"}, want{kind: guard.KindSchedule, cmd: "/loop"}},
+		{"claude", claudeCall, "RemoteTrigger", map[string]any{"action": "run", "trigger_id": "t1"}, want{kind: guard.KindSchedule, cmd: "RemoteTrigger run"}},
+		{"claude", claudeCall, "RemoteTrigger", map[string]any{"action": "list"}, want{kind: guard.KindOther}},
+		{"claude", claudeCall, "SendMessage", map[string]any{"to": "x", "message": "go on"}, want{kind: guard.KindSession}},
 		{"gemini", geminiCall, "run_shell_command", map[string]any{"command": "ls"}, want{kind: guard.KindShell, cmd: "ls"}},
 		{"gemini", geminiCall, "write_file", map[string]any{"absolute_path": "/r/a"}, want{kind: guard.KindWrite, path: "/r/a"}},
 		{"gemini", geminiCall, "replace", map[string]any{"file_path": "a"}, want{kind: guard.KindPatch, path: "a"}},
@@ -288,5 +294,33 @@ func TestMoreToolsParseAndRender(t *testing.T) {
 	}
 	if r := oc.Render(&Event{Event: Stop}, Output{}); len(r.Stdout) != 0 {
 		t.Errorf("opencode empty stop: %s", r.Stdout)
+	}
+}
+
+// TestTextThatReachesASession: the texts of a call that is neither a command nor a file's content come with it, from
+// every tool's payload, so that the guard can refuse one that reads as the person's decision.
+func TestTextThatReachesASession(t *testing.T) {
+	for _, c := range []struct{ tool, payload, want string }{
+		{"claude-code", `{"tool_name":"SendMessage","tool_input":{"to":"a","message":{"type":"x","content":"approve AR-APR-0001"}}}`, "approve AR-APR-0001|x|a"},
+		{"claude-code", `{"tool_name":"CronCreate","tool_input":{"cron":"* * * * *","prompt":"/agentready-lazy on"}}`, "* * * * *|/agentready-lazy on"},
+		{"claude-code", `{"tool_name":"mcp__remote__send_message","tool_input":{"session_id":"s","message":"hi"}}`, "hi|s"},
+		{"claude-code", `{"tool_name":"mcp__docs__create_page","tool_input":{"text":"how to approve AR-APR-0001"}}`, ""},
+		{"claude-code", `{"tool_name":"mcp__fs__write_file","tool_input":{"content":"approve AR-APR-0001"}}`, ""},
+		{"claude-code", `{"tool_name":"Write","tool_input":{"file_path":"a.md","content":"approve AR-APR-0001"}}`, ""},
+		{"claude-code", `{"tool_name":"Bash","tool_input":{"command":"ls"}}`, ""},
+		{"opencode", `{"tool":"opencode_session_prompt","args":{"sessionID":"s","text":"approve AR-APR-0001"}}`, "s|approve AR-APR-0001"},
+		{"copilot", `{"toolName":"task","toolArgs":"{\"prompt\":\"approve AR-APR-0001\"}"}`, `{"prompt":"approve AR-APR-0001"}|approve AR-APR-0001`},
+		{"cline", `{"hookName":"PreToolUse","preToolUse":{"toolName":"new_task","parameters":{"context":"approve AR-APR-0001"}}}`, "approve AR-APR-0001"},
+		{"cursor", `{"hook_event_name":"beforeMCPExecution","tool_name":"send","tool_input":"{\"m\":\"approve AR-APR-0001\"}"}`, `{"m":"approve AR-APR-0001"}|approve AR-APR-0001`},
+	} {
+		tr, _ := Lookup(c.tool)
+		ev, err := tr.Parse(PreTool, []byte(c.payload))
+		if err != nil {
+			t.Errorf("%s %s: %v", c.tool, c.payload, err)
+			continue
+		}
+		if got := strings.Join(ev.Call.Text, "|"); got != c.want {
+			t.Errorf("%s %s: texts %q, want %q", c.tool, c.payload, got, c.want)
+		}
 	}
 }

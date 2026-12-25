@@ -10,10 +10,19 @@ import (
 // HomeEnv overrides the user directory.
 const HomeEnv = "AGENTREADY_HOME"
 
+// PinnedHomeEnv is the user directory the hook shims fix. It comes before HomeEnv, which anyone can set for one git
+// command. A directory that cannot be read here (another user's, in a shared folder) is passed over.
+const PinnedHomeEnv = "AGENTREADY_PIN_HOME"
+
 // UserDir returns the per-user directory for keys and user settings:
 // %LOCALAPPDATA%\agentready, $XDG_DATA_HOME/agentready, ~/.local/share/agentready or
 // ~/Library/Application Support/agentready; AGENTREADY_HOME overrides it.
 func UserDir() (string, error) {
+	if v := os.Getenv(PinnedHomeEnv); v != "" {
+		if _, err := os.ReadDir(v); err == nil {
+			return filepath.Abs(v)
+		}
+	}
 	if v := os.Getenv(HomeEnv); v != "" {
 		return filepath.Abs(v)
 	}

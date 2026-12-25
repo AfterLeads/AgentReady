@@ -63,8 +63,12 @@ func (e *Engine) lazyNext(planID string) (*LazyStep, error) {
 			Why: e.State.Stop.Reason}, nil
 	}
 	if e.Cfg.Profile != "lazy" {
-		return &LazyStep{Who: StepPerson, What: "switch the project to profile lazy", Command: "agentready ui",
+		return &LazyStep{Who: StepPerson, What: "switch Lazy mode on", Command: "agentready lazy on",
 			Why: "profile is " + e.Cfg.Profile}, nil
+	}
+	if gaps := e.Cfg.LazyGaps(); len(gaps) > 0 {
+		return &LazyStep{Who: StepPerson, What: "switch Lazy mode on fully", Command: "agentready lazy on",
+			Why: "it is only half on: " + strings.Join(gaps, "; ")}, nil
 	}
 	s, err := e.LoadItems()
 	if err != nil {

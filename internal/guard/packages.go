@@ -39,6 +39,17 @@ func packagesOf(s Segment) []string {
 		}
 	}
 	switch s.Program {
+	case "pip", "pip3", "uv":
+		// "-e <source>" and "-r <file>" name what they install too; a local one is part of the project.
+		if pos[0] == "install" || pos[0] == "pip" || pos[0] == "add" {
+			for _, v := range optValues(s.argv, "ctif", "er", "--editable", "--requirement", "--requirements") {
+				if remotePackage(v) {
+					names = append(names, v)
+				}
+			}
+		}
+	}
+	switch s.Program {
 	case "npm", "pnpm", "yarn", "bun":
 		switch {
 		case pos[0] == "add" || pos[0] == "a" && s.Program == "bun":

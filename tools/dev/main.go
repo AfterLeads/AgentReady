@@ -675,7 +675,7 @@ func releaseScan() error {
 }
 
 // distTo builds every platform's archive into out, with SHA256SUMS and a CycloneDX bill of materials. Each archive
-// holds one folder, agentready_<version>_<os>_<arch>, with the binary, LICENSE and README.md, which is the layout
+// holds one folder, agentready_<version>_<os>_<arch>, with the binary, the two licence files and README.md, which is the layout
 // the install scripts expect.
 func distTo(out, version string) error {
 	if err := os.RemoveAll(out); err != nil {
@@ -703,7 +703,7 @@ func distTo(out, version string) error {
 		if st.Size() > maxBinary {
 			return fmt.Errorf("%s is %d bytes, over the budget of %d", name, st.Size(), maxBinary)
 		}
-		for _, f := range []string{"LICENSE", "README.md"} {
+		for _, f := range []string{"LICENSE", "LICENSE-0BSD", "README.md"} {
 			if err := copyFile(f, filepath.Join(dir, f)); err != nil {
 				return err
 			}

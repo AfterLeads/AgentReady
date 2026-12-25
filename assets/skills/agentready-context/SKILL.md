@@ -2,6 +2,7 @@
 name: agentready-context
 description: Understand how this project is run with AgentReady, where memory, specifications, plans, records and state live and what the rules are. Read-only. Use when you are new to the project or the user asks how the system works.
 allowed-tools: Read Grep Glob Bash(agentready context:*) Bash(agentready status:*) Bash(agentready version:*)
+license: 0BSD
 metadata:
   purpose: Read-only orientation
   when: You are new to the project, or the user asks how it is run

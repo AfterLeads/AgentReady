@@ -125,7 +125,7 @@ func TestAR_AC_11121_AdapterLifecycle(t *testing.T) {
 	}
 	st := data(t, r.Must(t, "adapter", "status", "--json"))
 	tool := st["tools"].([]any)[0].(map[string]any)
-	if tool["tool"] != "generic" || tool["probe"] != "ok" || tool["drifted"].(float64) != 0 || len(tool["matrix"].([]any)) != 10 {
+	if tool["tool"] != "generic" || tool["probe"] != "ok" || tool["drifted"].(float64) != 0 || len(tool["matrix"].([]any)) != 11 {
 		t.Fatalf("status: %v", tool)
 	}
 	if err := os.WriteFile(skill, []byte("edited by hand\n"), 0o644); err != nil {

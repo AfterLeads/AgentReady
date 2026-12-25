@@ -58,6 +58,7 @@ func newPRProject(t *testing.T) *prProject {
 		testkit.Git(t, filepath.Dir(remote), "init", "-q", "--bare", "-b", "main", remote)
 		testkit.Git(t, dir, "remote", "add", "origin", remote)
 		testkit.Git(t, dir, "-c", "core.hooksPath="+os.DevNull, "push", "-q", "origin", "main")
+		trustRemote(t, dir, "origin", nil)
 		setConfigLine(t, dir, `^(\s+)mode: local$`, "${1}mode: pr")
 		testkit.AcceptPolicy(t, dir, nil)
 	})

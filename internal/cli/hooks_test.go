@@ -69,6 +69,13 @@ func writeHook(t *testing.T, path, body string) {
 	}
 }
 
+// script writes a shell script that git runs through its own sh, also on Windows, and returns its path as sh reads it.
+func script(t *testing.T, path, body string) string {
+	t.Helper()
+	writeHook(t, path, body)
+	return "'" + filepath.ToSlash(path) + "'"
+}
+
 func skipOnWindows(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -324,6 +331,10 @@ func TestAR_AC_09051_ATaskCommitNeedsItsTrailerAndMergesAreExempt(t *testing.T) 
 	code, out := gitTry(t, p.dir, "commit", "-q", "-m", "feat(auth): a")
 	if code == 0 || !strings.Contains(out, "AR-E0955") || !strings.Contains(out, "Refs") {
 		t.Fatalf("no trailer: %d %s", code, out)
+	}
+	// Lines that look like comments stay in a message given with -m, so a trailer in front of them is not the last block.
+	if code, out := gitTry(t, p.dir, "commit", "-q", "-m", "feat(auth): a\n\nRefs: "+p.task+"\n# ------------------------ >8 ------------------------\n\nmore"); code == 0 || !strings.Contains(out, "AR-E0955") {
+		t.Fatalf("a trailer hidden from git: %d %s", code, out)
 	}
 	if code, out := gitTry(t, p.dir, "commit", "-q", "-m", "feat(auth): a\n\nRefs: AR-TASK-0999"); code == 0 || !strings.Contains(out, "AR-E0955") {
 		t.Fatalf("a task of no feature: %d %s", code, out)

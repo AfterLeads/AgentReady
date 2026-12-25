@@ -38,6 +38,7 @@ type Snapshot struct {
 	Verified      map[string]string      `json:"verified"`            // criterion → the run at a protected head whose passing test names it
 	Notes         []Note                 `json:"notes"`               // evidence notes (evidence add)
 	Hooks         string                 `json:"hooks"`               // "", installed
+	Remotes       map[string]string      `json:"remotes"`             // remote → the address last trusted; the sealed record is in the user's folder
 	Adapters      map[string]string      `json:"adapters"`            // tool → version
 	Items         map[string]string      `json:"items"`               // identifier → vault-relative file, for items AgentReady created
 	Policy        *Policy                `json:"policy"`              // the approved policy
@@ -46,6 +47,8 @@ type Snapshot struct {
 	LazyUnseen []string `json:"lazy_unseen,omitempty"`
 	// LazyAreas is the trust Lazy mode earned per area of the plan (an epic): its level and the accepted merges in a row.
 	LazyAreas map[string]*LazyArea `json:"lazy_areas,omitempty"`
+	// LazyFrom is what Lazy mode was switched on over, so that switching it off can put it back.
+	LazyFrom *LazyFrom `json:"lazy_from,omitempty"`
 	// Interview is what the Lazy mode interview settled for each plan.
 	Interview map[string]*Interview `json:"interview,omitempty"`
 	// Production is the production bar of Lazy mode: what the product handles, and the evidence for each item.
@@ -111,6 +114,19 @@ type Settled struct {
 	By   string `json:"by"`
 	Note string `json:"note"`
 	At   string `json:"at"`
+}
+
+// LazyFrom holds the settings Lazy mode replaced when it was switched on.
+type LazyFrom struct {
+	Profile         string `json:"profile"`
+	Granularity     string `json:"granularity"`
+	PhaseGate       string `json:"phase_gate"`
+	Scope           string `json:"scope"`
+	Budgets         string `json:"budgets"`
+	MinCompleteness int    `json:"min_completeness"`
+	// Kept is true once Lazy mode was switched off without a person: the settings it holds stricter are still in
+	// place, until a person switches it off too.
+	Kept bool `json:"kept,omitempty"`
 }
 
 // LazyArea is the track record of one area under Lazy mode.
@@ -451,7 +467,7 @@ func New() *Snapshot {
 	return &Snapshot{V: Version, LastHash: eventlog.Genesis, Protected: map[string]string{}, InitSteps: []string{},
 		Sessions: map[string]*Session{}, Plans: map[string]*Plan{}, Features: map[string]*Feature{}, Tasks: map[string]*Task{},
 		Reviews: map[string]*Review{}, Findings: map[string]*Finding{}, Approvals: map[string]*Approval{},
-		Escalations: map[string]*Escalation{}, Phases: map[string]*Phase{}, Changes: map[string]*Change{}, LastKnownGood: map[string]string{}, LKGRun: map[string]string{}, Verified: map[string]string{}, Notes: []Note{}, Adapters: map[string]string{}, LazyAreas: map[string]*LazyArea{}, Interview: map[string]*Interview{},
+		Escalations: map[string]*Escalation{}, Phases: map[string]*Phase{}, Changes: map[string]*Change{}, LastKnownGood: map[string]string{}, LKGRun: map[string]string{}, Verified: map[string]string{}, Notes: []Note{}, Adapters: map[string]string{}, Remotes: map[string]string{}, LazyAreas: map[string]*LazyArea{}, Interview: map[string]*Interview{},
 		Items: map[string]string{}}
 }
 
@@ -511,6 +527,9 @@ func (s *Snapshot) Normalise() {
 	}
 	if s.Adapters == nil {
 		s.Adapters = n.Adapters
+	}
+	if s.Remotes == nil {
+		s.Remotes = n.Remotes
 	}
 	if s.LazyAreas == nil {
 		s.LazyAreas = n.LazyAreas

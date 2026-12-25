@@ -552,7 +552,7 @@ func (e *Engine) syncBranch(place gitx.Repo, branch string) (bool, error) {
 	if _, ok, _ := e.Repo.RevParse("refs/remotes/" + remote + "/" + branch); !ok {
 		return false, nil
 	}
-	moved, err := place.FastForward(branch, "refs/remotes/"+remote+"/"+branch)
+	moved, err := e.followRemote(place, remote, branch)
 	if err != nil {
 		var ge *gitx.Error
 		if errors.As(err, &ge) {

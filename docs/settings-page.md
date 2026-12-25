@@ -20,7 +20,7 @@ The left side of the page lists the sections; together they hold every key of th
 
 | Section | What it covers |
 |---|---|
-| Overview | Where the file is, whether the project is set up, checks found in the project, recent saves with Undo, and under profile `lazy` the cockpit: whether the mandate holds, what waits on you, the merges approved since your last look and the trust each area earned |
+| Overview | Where the file is, whether the project is set up, checks found in the project, recent saves with Undo, whether work is stopped, git remotes you have not trusted, the [Lazy mode switch](#lazy-mode), the [commands you can type in your agent tool](#the-commands-in-your-agent-tool), and under profile `lazy` the cockpit: whether the mandate holds, what waits on you, the merges approved since your last look and the trust each area earned |
 | Checks | The commands that prove the work is done (gates) and when each one runs (task, feature, merge, phase, stop, release) |
 | Approvals | What needs your approval and at which step |
 | Lazy mode | What the engine may approve for you under profile `lazy`: the risk tiers, how separate the reviewers are, and the counts that stop a run |
@@ -34,7 +34,21 @@ The left side of the page lists the sections; together they hold every key of th
 | Project | The project's name, its parts and the profile |
 
 Choosing a profile (sandbox, lazy, guarded, phase-gated) fills in the settings that profile changes; you can still change
-each one after.
+each one after. A value you chose yourself stays, and going back to the profile you came from puts everything back.
+
+## Lazy mode
+
+The Overview says whether [Lazy mode](lazy.md) is on, off or only half on (and then why), with a button that switches it.
+The button does what `agentready lazy on` and `agentready lazy off` do: it changes every setting Lazy mode needs, or
+puts the earlier ones back. Nothing is written until you save, and until then the card offers to take the switch back.
+Switching either way loosens something, so your terminal asks for the code. When an agent switched Lazy mode off, the
+card says what still counts, and which settings stay stricter, until you switch it off yourself.
+
+## The commands in your agent tool
+
+The Overview lists the [chat commands](adapters.md#chat-commands), such as `/agentready-lazy on`, and in which of your
+installed tools they work. Where one needs an optional part (OpenCode's plugin, Codex's hooks) or the `prompt-hook`
+channel, a button takes you to that setting.
 
 ## Setting up your checks
 
@@ -62,15 +76,17 @@ If the file changed since the page loaded it (in an editor, or from another comm
 it; it offers to load the new version instead. If the file is broken, the page opens with the defaults and says what
 is wrong, so that saving writes a valid file again.
 
-**Undo.** Recent saves are listed on the Overview with an Undo button, and `agentready undo` lists them too. Undo
+**Undo.** Recent saves are listed on the Overview with an Undo button, and `agentready undo --list` lists them too; an
+undo that loosens protection asks for the code, on the page and in the terminal. Undo
 puts back the file as it was before that save.
 
 ## Changes that loosen protection
 
 Some changes make the project less protected: turning a check off, allowing an agent's network use, removing an
-adapter or turning off one of its optional parts (Codex's hooks, OpenCode's plugin), lowering an approval step. The page marks these settings with the word "protection". When a save loosens protection, the
-page does not write it straight away: your terminal shows what loosens and a four-letter code. Type the code there
-and press Enter to confirm, or press Enter alone to refuse. Changes that only make the project stricter need no code.
+adapter or turning off one of its optional parts (Codex's hooks, OpenCode's plugin), lowering an approval step,
+switching Lazy mode on. The page marks these settings with the word "protection". When a save loosens protection, the
+page does not write it straight away: your terminal shows what loosens and a four-letter code. Type the code there and
+press Enter to confirm, or press Enter alone to refuse. Changes that only make the project stricter need no code.
 
 This is the same rule as the rest of AgentReady: an agent cannot loosen your settings, because only the person at
 the terminal sees the code. For the same reason, `agentready ui` refuses to start when an agent runs it.

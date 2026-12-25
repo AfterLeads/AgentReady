@@ -110,7 +110,7 @@ func (e *Engine) phaseDoD(s *items.Set, id string) (*PhaseDoD, error) {
 		d.Gate = "auto"
 	}
 	d.Tag = PhaseTagName(e.Cfg.Git.Tags.Phase, ph.Phase, p.ID, n)
-	if ib := IntegrationBranch(p.ID, n); e.integrationMode() {
+	if ib := IntegrationBranch(p.ID, n); e.phaseIntegrates(s, ph.Phase, ib) {
 		if ok, _ := e.Repo.BranchExists(ib); ok {
 			d.Integration, d.Into, d.Target = ib, d.Target, ib
 		}
@@ -221,7 +221,7 @@ func (e *Engine) phaseDoD(s *items.Set, id string) (*PhaseDoD, error) {
 		p3.Command = "agentready evidence add --exit " + strings.Fields(p3.Detail[0])[0] + " --note \"<what shows it>\""
 	}
 	// Under Lazy mode the plan's last phase also needs every item of the production bar met or waived by a person.
-	if e.lazyOn() && n == len(p.Roadmap) && d.Status != "closed" {
+	if e.lazyHeld() && n == len(p.Roadmap) && d.Status != "closed" {
 		bar := e.Production()
 		switch {
 		case !bar.Answered:
@@ -355,7 +355,7 @@ func (e *Engine) phaseRequest(s *items.Set, id string) (*approval.Record, error)
 	r.Summary.Title = d.Title
 	r.Summary.Verify = e.verifySummary(d.Run)
 	r.Summary.Overview = phaseOverview(d)
-	if e.lazyOn() {
+	if e.lazyHeld() || len(e.State.LazyUnseen) > 0 {
 		for _, entry := range e.State.LazyUnseen {
 			r.Summary.Overview = append(r.Summary.Overview, "approved under the mandate, not looked at yet: "+entry)
 		}
@@ -372,6 +372,9 @@ func (e *Engine) phaseRequest(s *items.Set, id string) (*approval.Record, error)
 	}
 	if len(r.HumanTest) == 0 {
 		r.NoTest = "each feature of the phase passed its own review and approval; read the summary"
+		if len(e.State.LazyUnseen) > 0 {
+			r.NoTest = "each feature of the phase passed its own review; the summary names the ones the mandate approved for you"
+		}
 	}
 	return r, nil
 }
@@ -547,7 +550,7 @@ func (e *Engine) PhaseClose(id string) (*PhaseCloseResult, error) {
 	}
 	// The person approved a phase card that listed the merges the mandate approved and their hands-on checks: that is
 	// their look at them, so it counts as a checkpoint and they are not asked again.
-	if e.lazyOn() && d.Approval != "" && len(e.State.LazyUnseen) > 0 {
+	if d.Approval != "" && len(e.State.LazyUnseen) > 0 {
 		if look, err := e.MandateCheckpoint("phase gate "+d.Approval, nil, "approved the phase card that listed these merges"); err == nil {
 			res.Looked = look.Seen
 		}

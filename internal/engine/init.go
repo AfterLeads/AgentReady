@@ -41,6 +41,9 @@ type InitReport struct {
 	Done          []string      `json:"steps_done"`
 	Skipped       []string      `json:"steps_skipped"`
 	Next          []string      `json:"next"`
+	Notes         []string      `json:"notes,omitempty"` // what the adapters have to say about their install
+	// Remotes are the remotes protected branches follow, trusted at the first use: name → address.
+	Remotes map[string]string `json:"trusted_remotes,omitempty"`
 }
 
 // InitSteps are the recorded steps in order.
@@ -50,7 +53,7 @@ var InitSteps = []string{"exclude", "root-commit", "config", "root-file", "memor
 var HookInstaller func(t *Tx) error
 
 // AdapterInstaller installs one adapter; set by the adapter feature.
-var AdapterInstaller func(t *Tx, tool string) error
+var AdapterInstaller func(t *Tx, tool string) ([]string, error)
 
 // KitInstaller writes the kit (skills and agent roles) into the vault; set by the kit feature.
 var KitInstaller func(t *Tx) error
@@ -229,6 +232,9 @@ func Init(env Env, opt InitOptions) (*InitReport, error) {
 		cfg.Project.Projects[0].Types = append([]string{}, rep.Detected.Types...)
 		cfg.Gates = rep.Detected.Gates
 		cfg.GateProfiles = detect.Profiles(cfg.Gates)
+		if len(cfg.Gates) == 0 {
+			cfg.Gates, cfg.GateProfiles = HygieneGates()
+		}
 		if err := v.Write("config.yaml", RenderConfig(cfg)); err != nil {
 			return nil, err
 		}
@@ -316,12 +322,17 @@ func Init(env Env, opt InitOptions) (*InitReport, error) {
 				return false, core.M("AR-E0005", "{value}", strings.Join(opt.Adapters, ","), "{name}", "--adapters", "{reason}", "this build has no adapters", "{allowed}", "none")
 			}
 			for _, tool := range opt.Adapters {
-				if err := AdapterInstaller(t, tool); err != nil {
+				notes, err := AdapterInstaller(t, tool)
+				if err != nil {
 					return false, err
 				}
+				rep.Notes = append(rep.Notes, notes...)
 			}
 			return true, nil
 		}); err != nil {
+			return err
+		}
+		if err := e.trustOnFirstUse(t); err != nil {
 			return err
 		}
 		t.Commit("init: vault " + mode + " project, protecting " + rep.DefaultBranch)
@@ -331,14 +342,16 @@ func Init(env Env, opt InitOptions) (*InitReport, error) {
 		return nil, err
 	}
 	rep.NoChanges = rep.Resumed && len(rep.Done) == 0
+	rep.Remotes = e.State.Remotes
 	rep.Next = []string{}
-	unconfirmed := false
+	unconfirmed, own := false, false
 	for _, g := range e.Cfg.Gates {
 		unconfirmed = unconfirmed || g.Confirm
+		own = own || !strings.HasPrefix(g.Run, "builtin:")
 	}
 	switch {
-	case len(e.Cfg.Gates) == 0:
-		rep.Next = append(rep.Next, "add your project's checks (build, tests) under gates: in "+brand.VaultDir+"/config.yaml, or with 'agentready ui'")
+	case !own: // only the built-in repository checks, or none
+		rep.Next = append(rep.Next, "once the project has code, add its checks (build, tests) under gates: in "+brand.VaultDir+"/config.yaml, or with 'agentready ui'")
 	case unconfirmed:
 		rep.Next = append(rep.Next, "review "+brand.VaultDir+"/config.yaml and confirm the proposed gates, or use 'agentready ui'")
 	}
@@ -462,4 +475,22 @@ func plannedWrites(rep *InitReport, vdir string, prior *state.Snapshot, opt Init
 		add("the " + a + " adapter's files")
 	}
 	return out
+}
+
+// HygieneGates are the gates init writes when detection finds no command to run, as in a new project with no code
+// yet: the built-in repository checks and the secrets scan, which need no toolchain. Without them a task could name no
+// gate, so the agent could not finish a plan, and only a human may add gates. The human adds the project's build and
+// test commands beside them once they exist. They are built in, so they need no confirmation.
+func HygieneGates() ([]config.Gate, config.GateProfiles) {
+	g := func(id, run, tag string) config.Gate { return config.Gate{ID: id, Run: run, Tags: []string{tag}} }
+	gates := []config.Gate{
+		g("files", "builtin:files", "hygiene"),
+		g("conflicts", "builtin:conflicts", "hygiene"),
+		g("portability", "builtin:portability", "hygiene"),
+		g("text", "builtin:text", "hygiene"),
+		g("secrets", "builtin:secrets", "security"),
+	}
+	all := func() []string { return []string{"files", "conflicts", "portability", "text", "secrets"} }
+	return gates, config.GateProfiles{Task: []string{"files", "conflicts", "secrets"}, Feature: all(), Merge: all(),
+		Phase: all(), Stop: []string{}, Release: all()}
 }

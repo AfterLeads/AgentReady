@@ -36,6 +36,7 @@ type Command struct {
 type Skill struct {
 	Name         string            `yaml:"name" json:"name"`
 	Description  string            `yaml:"description" json:"description"`
+	License      string            `yaml:"license,omitempty" json:"license,omitempty"`
 	AllowedTools string            `yaml:"allowed-tools,omitempty" json:"allowed_tools,omitempty"`
 	Metadata     map[string]string `yaml:"metadata,omitempty" json:"metadata,omitempty"`
 	Dir          string            `yaml:"-" json:"dir"`

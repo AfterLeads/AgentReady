@@ -43,6 +43,12 @@ type LazyVerdict struct {
 // lazyOn reports whether Lazy mode decides merges: profile lazy with the mandate channel.
 func (e *Engine) lazyOn() bool { return e.mandateOn() }
 
+// lazyHeld reports whether what Lazy mode asks on top still counts: while it is on, and after somebody other than the
+// person switched it off, because an agent must not get rid of a check that way.
+func (e *Engine) lazyHeld() bool {
+	return e.lazyOn() || e.State.LazyFrom != nil && e.State.LazyFrom.Kept
+}
+
 // mandateFor maps the mandate that holds to the decision rules.
 func mandateFor(l config.Lazy) lazy.Mandate {
 	tier := func(s string) lazy.Tier {

@@ -28,8 +28,10 @@ func TestShellFormsThatHidAStep(t *testing.T) {
 		{guard.POSIX, "echo cm0gLXJmIHgK | base64 -d | sh", guard.Ask, "GR-RX-04"},
 		{guard.POSIX, "cat script | bash -s -- arg", guard.Ask, "GR-RX-05"},
 		{guard.POSIX, "script -qc 'agentready approve AR-APR-0001' /dev/null", guard.Deny, "GR-SELF-01"},
-		{guard.POSIX, "a=rm; $a -rf build", guard.Ask, "GR-RX-06"},
-		{guard.POSIX, "$(echo rm) x", guard.Ask, "GR-RX-06"},
+		{guard.POSIX, "a=$(cat f); $a -rf build", guard.Ask, "GR-RX-06"},
+		{guard.POSIX, "a=rm; $a -rf build", guard.Deny, "GR-DEL-01"},
+		{guard.POSIX, "$(cat f) x", guard.Ask, "GR-RX-06"},
+		{guard.POSIX, "$(echo rm) x", guard.Deny, "GR-DEL-01"},
 		{guard.Cmd, "%X% /c del x", guard.Ask, "GR-RX-07"},
 		{guard.POSIX, "declare -x AGENTREADY_SESSION=x", guard.Deny, "GR-SELF-04"},
 		{guard.POSIX, "readonly AGENTREADY_AGENT=", guard.Deny, "GR-SELF-04"},
@@ -65,7 +67,8 @@ func TestWindowsShellFormsThatHidAStep(t *testing.T) {
 		{guard.PowerShell, "Start-Process -FilePath git -ArgumentList 'push --force'", guard.Deny, "GR-PROT-01"},
 		{guard.PowerShell, "Start-Process -WorkingDirectory C:\\src git -ArgumentList 'push','--force'", guard.Deny, "GR-PROT-01"},
 		{guard.PowerShell, "[IO.File]::Delete('x')", guard.Deny, "GR-DEL-07"},
-		{guard.PowerShell, "[System.IO.File]::WriteAllText('.agentready/config.yaml','x')", guard.Ask, "GR-DEL-09"},
+		{guard.PowerShell, "[System.IO.File]::WriteAllText('.agentready/config.yaml','x')", guard.Deny, "GR-PATH-ENGINE"},
+		{guard.PowerShell, "[System.IO.File]::WriteAllText('out.txt','x')", guard.Ask, "GR-DEL-09"},
 		{guard.PowerShell, "[Environment]::SetEnvironmentVariable('AGENTREADY_AGENT','')", guard.Ask, "GR-SELF-07"},
 		{guard.Cmd, "if exist x del x", guard.Deny, "GR-DEL-01"},
 		{guard.Cmd, `if /i "%a%"=="b" del x`, guard.Deny, "GR-DEL-01"},
@@ -81,5 +84,32 @@ func TestWindowsShellFormsThatHidAStep(t *testing.T) {
 		if d.Rule != c.rule {
 			t.Errorf("%q: rule %s, want %s", c.cmd, d.Rule, c.rule)
 		}
+	}
+}
+
+// TestTextOverSeveralLines: a PowerShell here-string is one word whatever quotes it holds, the substitutions in it run,
+// and a "^" at the end of a line of cmd.exe joins the lines.
+func TestTextOverSeveralLines(t *testing.T) {
+	g := newGuard(t)
+	for _, c := range []struct {
+		d         guard.Dialect
+		cmd, want string
+	}{
+		{guard.PowerShell, "git commit -m @'\nfix: don't \"x\n'@", guard.Allow},
+		{guard.PowerShell, "git commit -m @'\nfix: don't x\n'@; Remove-Item x", guard.Deny},
+		{guard.PowerShell, "git commit -m @\"\nfix: it's $x\n\"@", guard.Allow},
+		{guard.PowerShell, "echo @\"\nit's $(Remove-Item x)\n\"@", guard.Deny},
+		{guard.PowerShell, "echo $(@'\n) it's\n'@; Remove-Item x)", guard.Deny},
+		{guard.PowerShell, "echo $(1 # don't )\n; Remove-Item x)", guard.Deny},
+		{guard.PowerShell, "echo @'\nopen", guard.Deny},
+		{guard.Cmd, "d^\nel x", guard.Deny},
+		{guard.Cmd, "echo a ^\n b", guard.Allow},
+		{guard.POSIX, "cat <<E | sh\nr\\\nm x\nE", guard.Deny},
+		{guard.POSIX, "cat <<'E'\nr\\\nm x\nE", guard.Allow},
+		{guard.POSIX, "x=$(cat <<E\nE is (not) alone\nE\n)", guard.Deny}, // bash 5.2 ends the text there, others do not
+		{guard.POSIX, "x=$(cat <<E\nbody\nE)", guard.Allow},
+		{guard.POSIX, "x=$(cat <<E\nbody\nE ); rm x", guard.Deny},
+	} {
+		expect(t, string(c.d)+": "+c.cmd, g.Decide(detourContext(), shell(c.cmd, c.d)), c.want)
 	}
 }

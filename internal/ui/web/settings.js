@@ -37,14 +37,32 @@
       addCheck: "Add a check", checkName: "Name", command: "Command", when: "Must pass:", details: "More settings",
       noGates: "No checks yet. Add one, or add a check AgentReady found in your project.",
       unsavedFirst: "Save or discard your changes first.", install: "Install", update: "Update", installed: "installed",
-      options: "Options:", removeTool: "Remove", toolDone: "Done.", presetSet: "The profile also set {n} settings to its own values.",
+      options: "Options:", removeTool: "Remove", toolDone: "Done.", toolSaid: "Done, with a word on what was left out", presetSet: "The profile also set {n} settings to its own values.",
       unknownErr: "Something went wrong. Reload the page and try again.", leave: "You have unsaved changes.",
       conflictNote: "Reload the page to see the file as it is now.", gateKey: "check {id}", newGate: "new check",
-      lazyTitle: "Lazy mode", lazyIntro: "Lazy mode merges into each phase's branch for you within the mandate you approved, and asks you only when it should. Run the commands below in your terminal.",
+      lazyTitle: "Lazy mode", lazyIntro: "AgentReady merges into each phase's branch for you within the mandate you approved, and asks you only when it should.",
       mandate: "Mandate", mandateActive: "holds", mandateNone: "none yet", mandateRevoked: "revoked", mandateVoid: "no longer holds",
       inboxTitle: "Waiting on you", inboxNone: "Nothing waits on you.", blocks: "the run waits for this",
       mergedTitle: "Merged for you since your last look", mergedOf: "{n} of at most", lookFirst: "look at this first",
-      trustTitle: "Trust earned per area", why: "Why:"
+      trustTitle: "Trust earned per area", why: "Why:",
+      lazyOn: "on", lazyOff: "off", lazyHalf: "only half on", lazyIs: "Lazy mode is",
+      lazyOffText: "Approvals follow your profile. With Lazy mode on, AgentReady approves the routine merges of a plan you approved, and stops for the risky ones. It approves nothing until you approve a plan at your terminal.",
+      lazyHalfText: "Nothing is approved for you, because these settings do not fit the lazy profile:",
+      lazyTurnOn: "Switch Lazy mode on", lazyTurnOff: "Switch Lazy mode off", lazyFull: "Switch it on fully",
+      lazyPicked: "{n} settings changed on this page. Press Review and save to apply them.",
+      lazyWillBe: "Not saved yet: it will be", lazyWaits: "Press Review and save to apply it, or take it back.", lazyBack: "Take it back",
+      lazyHeld: "Lazy mode was switched off without you, so the production bar still counts at the end of the plan until you switch it off yourself in your terminal:",
+      lazyKept: "Still stricter until then:",
+      cockpitTitle: "What Lazy mode is doing", cockpitIntro: "Run the commands below in your terminal.",
+      chatTitle: "Commands in your agent tool",
+      chatIntro: "Type these in the chat of your agent tool. AgentReady answers them itself, before the agent sees them; the same words written by an agent do nothing.",
+      chatIn: "They work in:", chatNone: "Install the adapter of your tool under Agent tools to use them.",
+      chatChannel: "Approving here also needs prompt-hook under Profile and approvals.", openApprovals: "Open Profile and approvals",
+      chatNeeds: "commands need the option {n}", chatGone: "the option {n} is on, but its file was not written; press Update under Agent tools to see why", openTools: "Open Agent tools", chatYes: "commands work",
+      stopTitle: "All work is stopped", stopText: "Every command that changes something refuses, saving here too, until you clear the stop in your terminal:",
+      remoteTitle: "A git remote is not the one you trusted", remoteNew: "A git remote is not trusted yet",
+      remoteWas: "Trusted address:", remoteChanged: "What changed:",
+      remoteText: "Protected branches do not follow it until you look at its address and run this in your terminal:"
     },
     ar: {
       title: "إعدادات AgentReady", file: "ملف الإعدادات:", overview: "نظرة عامة", discard: "تجاهل التغييرات",
@@ -81,14 +99,32 @@
       addCheck: "إضافة فحص", checkName: "الاسم", command: "الأمر", when: "يجب أن ينجح:", details: "إعدادات أخرى",
       noGates: "لا فحوص بعد. أضف فحصًا، أو أضف فحصًا وجده AgentReady في مشروعك.",
       unsavedFirst: "احفظ تغييراتك أو تجاهلها أولًا.", install: "تثبيت", update: "تحديث", installed: "مثبّت",
-      options: "خيارات:", removeTool: "إزالة", toolDone: "تم.", presetSet: "ضبط الوضع أيضًا {n} من الإعدادات على قيمه الخاصة.",
+      options: "خيارات:", removeTool: "إزالة", toolDone: "تم.", toolSaid: "تم، مع تنبيه إلى ما لم يُكتب", presetSet: "ضبط الوضع أيضًا {n} من الإعدادات على قيمه الخاصة.",
       unknownErr: "حدث خطأ. أعد تحميل الصفحة وحاول مرة أخرى.", leave: "لديك تغييرات غير محفوظة.",
       conflictNote: "أعد تحميل الصفحة لترى الملف كما هو الآن.", gateKey: "الفحص {id}", newGate: "فحص جديد",
-      lazyTitle: "الوضع الكسول", lazyIntro: "يدمج الوضع الكسول في فرع كل مرحلة نيابة عنك ضمن التفويض الذي وافقت عليه، ولا يسألك إلا حين يجب. شغّل الأوامر أدناه في الطرفية.",
+      lazyTitle: "الوضع الكسول", lazyIntro: "يدمج AgentReady في فرع كل مرحلة نيابة عنك ضمن التفويض الذي وافقت عليه، ولا يسألك إلا حين يجب.",
       mandate: "التفويض", mandateActive: "سارٍ", mandateNone: "لا يوجد بعد", mandateRevoked: "مسحوب", mandateVoid: "لم يعد ساريًا",
       inboxTitle: "بانتظارك", inboxNone: "لا شيء بانتظارك.", blocks: "التشغيل ينتظر هذا",
       mergedTitle: "ما دُمج نيابة عنك منذ آخر مراجعة", mergedOf: "{n} من أصل", lookFirst: "راجع هذا أولًا",
-      trustTitle: "الثقة المكتسبة في كل مجال", why: "السبب:"
+      trustTitle: "الثقة المكتسبة في كل مجال", why: "السبب:",
+      lazyOn: "مفعّل", lazyOff: "متوقف", lazyHalf: "مفعّل جزئيًا فقط", lazyIs: "الوضع الكسول",
+      lazyOffText: "تتبع الموافقات الوضع الذي اخترته. مع الوضع الكسول يوافق AgentReady على عمليات الدمج الروتينية في خطة وافقت عليها، ويتوقف عند الخطرة منها. ولا يوافق على شيء قبل أن توافق على خطة في الطرفية.",
+      lazyHalfText: "لا يُوافق على شيء نيابة عنك، لأن هذه الإعدادات لا تناسب الوضع lazy:",
+      lazyTurnOn: "تشغيل الوضع الكسول", lazyTurnOff: "إيقاف الوضع الكسول", lazyFull: "تشغيله بالكامل",
+      lazyPicked: "تغيّر {n} من الإعدادات في هذه الصفحة. اضغط مراجعة وحفظ لتطبيقها.",
+      lazyWillBe: "لم يُحفظ بعد، وسيصبح", lazyWaits: "اضغط مراجعة وحفظ لتطبيقه، أو تراجع عنه.", lazyBack: "تراجع عنه",
+      lazyHeld: "أُوقف الوضع الكسول من دونك، فتبقى شروط الجاهزية للإنتاج سارية في نهاية الخطة حتى توقفه أنت من الطرفية:",
+      lazyKept: "وتبقى هذه الإعدادات أشد حتى ذلك الحين:",
+      cockpitTitle: "ما يفعله الوضع الكسول", cockpitIntro: "شغّل الأوامر أدناه في الطرفية.",
+      chatTitle: "أوامر داخل أداة الوكيل",
+      chatIntro: "اكتب هذه الأوامر في محادثة أداة الوكيل. يجيب عنها AgentReady بنفسه قبل أن يراها الوكيل، ولا أثر للكلمات نفسها إذا كتبها وكيل.",
+      chatIn: "تعمل في:", chatNone: "ثبّت محوّل أداتك من صفحة أدوات الوكيل لاستعمالها.",
+      chatChannel: "الموافقة من هنا تحتاج أيضًا إلى تفعيل prompt-hook في الوضع والموافقات.", openApprovals: "فتح الوضع والموافقات",
+      chatNeeds: "تحتاج الأوامر إلى الخيار {n}", chatGone: "الخيار {n} مفعّل لكن ملفه لم يُكتب؛ اضغط تحديث في أدوات الوكيل لترى السبب", openTools: "فتح أدوات الوكيل", chatYes: "الأوامر تعمل",
+      stopTitle: "كل العمل متوقف", stopText: "يُرفض كل أمر يغيّر شيئًا، ومنه الحفظ هنا، حتى تلغي الإيقاف في الطرفية:",
+      remoteTitle: "أحد مستودعات git البعيدة ليس الذي وثقت به", remoteNew: "مستودع git بعيد لم تثق به بعد",
+      remoteWas: "العنوان الموثوق به:", remoteChanged: "ما تغيّر:",
+      remoteText: "لا تتبعه الفروع المحمية حتى تنظر في عنوانه وتشغّل هذا في الطرفية:"
     }
   };
   var storeKey = "agentready.lang";
@@ -100,6 +136,7 @@
   if (window.history && window.history.replaceState) { window.history.replaceState(null, "", "/"); }
 
   var state = null, orig = null, cur = null, section = "overview", timer = null, last = null, closed = false;
+  var touched = {}; // the settings the person changed by hand since the last load, by key
   var fields = {};
   boot.sections.forEach(function (s) { s.fields.forEach(function (f) { fields[f.key] = f; }); });
 
@@ -287,6 +324,17 @@
     return wrap;
   }
 
+  // choose puts a value the person picked into the page.
+  function choose(key, v) {
+    if (key === "profile") {
+      var n = useProfile(v);
+      render();
+      if (n) { toast(t("presetSet", n)); }
+      return;
+    }
+    set(cur, key, v);
+    touched[key] = clone(v);
+  }
   function fieldRow(f) {
     var value = get(cur, f.key);
     var row = el("div", { "class": "field" + (same(value, get(orig, f.key)) ? "" : " changed") });
@@ -298,8 +346,7 @@
       el("span", { "class": "help", text: tx(f.help) }),
       el("span", { "class": "key", text: f.key })]);
     var ctl = control(f, value, function (v) {
-      set(cur, f.key, v);
-      if (f.key === "profile") { applyPreset(v); }
+      choose(f.key, v);
       row.className = "field" + (same(get(cur, f.key), get(orig, f.key)) ? "" : " changed");
       changed();
     });
@@ -310,19 +357,54 @@
       var meta = el("div", { "class": "meta" }, [el("span", { text: t("def") + " " + show(d) })]);
       if (!same(d, value)) {
         meta.appendChild(el("button", { type: "button", "class": "link", text: t("reset"), onclick: function () {
-          set(cur, f.key, clone(d)); changed(); render();
+          choose(f.key, clone(d)); changed(); render();
         } }));
       }
       row.appendChild(meta);
     }
     return row;
   }
-  function applyPreset(profile) {
-    var preset = state.presets && state.presets[profile];
-    if (!preset) { return; }
+  // useProfile puts a profile and the settings it gives into the page, and answers how many settings that changed. It
+  // starts from what is saved each time, so going through several profiles leaves nothing of the ones in between, and
+  // from the settings Lazy mode replaced when it is the saved one. A value the person chose, saved or on this page,
+  // stays. Lazy mode needs some of them, so those change in any case, and never to something looser. full completes a
+  // Lazy mode that is saved half on; without it the way back to the saved profile is what is saved.
+  function people(list) { return (list || []).filter(function (c) { return c !== "mandate" && c !== "auto"; }); }
+  function useProfile(profile, full) {
+    var presets = state.presets || {}, next = presets[profile], ch = "approval.channels", n = 0;
+    var base = profile !== orig.profile && orig.profile === "lazy" && state.lazy_off ? state.lazy_off : orig;
+    var own = presets[base.profile] || {}, back = profile === base.profile, lazy = profile === "lazy" && (!back || full);
+    function put(k, v) { if (!same(get(cur, k), v)) { set(cur, k, clone(v)); n++; } }
+    cur.profile = profile;
+    if (!next) { return 0; }
+    function value(k) {
+      if (k in touched) { return touched[k]; }
+      if (lazy && state.lazy_on) { return get(state.lazy_on, k); }
+      return back || !same(get(base, k), own[k]) ? get(base, k) : next[k];
+    }
+    Object.keys(next).forEach(function (k) { if (k !== ch) { put(k, value(k)); } });
+    var list = ch in touched ? touched[ch] : get(base, ch);
+    if (lazy) {
+      ["approval.granularity", "scope.enforcement", "budgets.mode"].forEach(function (k) { put(k, next[k]); });
+      put("approval.phase_gate", "human");
+      put("planning.min_completeness", Math.max(get(cur, "planning.min_completeness") || 0, next["planning.min_completeness"] || 0));
+      list = (people(list).length ? people(list) : ["tty"]).concat(["mandate"]);
+    } else if (profile === "sandbox") {
+      list = back || (list || []).indexOf("auto") >= 0 ? list : next[ch];
+    } else if (!back || ch in touched) {
+      list = (people(list).length ? people(list) : ["tty"]).concat(profile === "lazy" ? ["mandate"] : []);
+    }
+    put(ch, list);
+    return n;
+  }
+  // The buttons of the Lazy mode card do what "agentready lazy on" and "agentready lazy off" do.
+  function switchLazy(on) {
+    useProfile(on ? "lazy" : (orig.profile === "lazy" && state.lazy_off ? state.lazy_off.profile : orig.profile), on);
+    changed();
     var n = 0;
-    Object.keys(preset).forEach(function (k) { if (!same(get(cur, k), preset[k])) { set(cur, k, clone(preset[k])); n++; } });
-    if (n) { toast(t("presetSet", n)); render(); }
+    boot.sections.forEach(function (sec) { n += changedKeys(sec); });
+    render();
+    if (n) { toast(t("lazyPicked", n)); }
   }
 
   // ---- checks (gates) ----
@@ -448,7 +530,7 @@
           with_ = with_.filter(function (x) { return x !== o.name; });
           if (cb.checked) { with_.push(o.name); }
         });
-        opts.appendChild(el("label", { title: o.summary }, [cb, el("span", { text: o.name })]));
+        opts.appendChild(el("label", { title: tx(o.summary) }, [cb, el("span", { text: o.name })]));
       });
       var buttons = el("div", { "class": "actions" }, [
         el("button", { type: "button", "class": "small", disabled: dirty(), text: a.installed ? t("update") : t("install"),
@@ -456,7 +538,9 @@
         a.installed ? el("button", { type: "button", "class": "danger", disabled: dirty(), text: t("removeTool"),
           onclick: function () { act({ kind: "remove", tool: a.name }, t("toolDone")); } }) : null]);
       wrap.appendChild(el("div", { "class": "tool" }, [el("div", {}, [el("b", { text: a.name }),
-        a.installed ? el("span", { "class": "badge new", text: t("installed") }) : null, el("small", { text: a.summary }),
+        a.installed ? el("span", { "class": "badge new", text: t("installed") }) : null,
+        a.chat ? el("span", { "class": "badge", text: t("chatYes") }) : (a.chat_needs ? el("span", { "class": "badge", text: t(a.chat_gone ? "chatGone" : "chatNeeds", a.chat_needs) }) : null),
+        el("small", { text: tx(a.summary) }),
         (a.options || []).length ? el("div", {}, [el("small", { text: t("options") }), opts]) : null]), buttons]));
     });
     return el("div", { "class": "field" }, [el("div", { "class": "label" }, [el("b", { text: tx(f.label) }),
@@ -503,8 +587,22 @@
         var cn = state.confirm_note[lang] || state.confirm_note.en;
         card.appendChild(el("div", { "class": "note" }, [el("p", {}, [el("b", { text: t("noTerminal") })]), el("p", { text: cn.why }), el("p", { text: cn["do"] })]));
       }
+      if (state.stop) {
+        card.appendChild(el("div", { "class": "note bad" }, [el("p", {}, [el("b", { text: t("stopTitle") }), state.stop.reason ? " (" : "",
+          state.stop.reason ? el("bdi", { text: state.stop.reason }) : "", state.stop.reason ? ")" : ""]),
+          el("p", {}, [t("stopText") + " ", el("code", { text: "agentready stop --clear" })])]));
+      }
+      (state.remotes || []).forEach(function (r) {
+        card.appendChild(el("div", { "class": "note" }, [
+          el("p", {}, [el("b", { text: t(r.state === "new" ? "remoteNew" : "remoteTitle") }), " ", el("code", { "class": "ltr", text: r.name + " " + r.url })]),
+          r.was ? el("p", {}, [t("remoteWas") + " ", el("code", { "class": "ltr", text: r.was })]) : null,
+          (r.changed || []).length ? el("p", {}, [t("remoteChanged") + " ", el("code", { "class": "ltr", text: r.changed.join(", ") })]) : null,
+          el("p", {}, [t("remoteText") + " ", el("code", { "class": "ltr", text: r.trust })])]));
+      });
       main.appendChild(card);
-      if (state.lazy) { main.appendChild(lazyCard(state.lazy)); }
+      if (!state.problem) { main.appendChild(lazySwitch()); }
+      if (state.lazy && !(state.lazy_gaps || []).length) { main.appendChild(lazyCard(state.lazy)); }
+      main.appendChild(chatCard());
       var saves = el("ul", { "class": "list" });
       (state.saves || []).slice(0, 8).forEach(function (u) {
         saves.appendChild(el("li", {}, [el("span", { text: u.what + " · " }), el("time", { text: (u.at || "").replace("T", " ").slice(0, 16) }), " ",
@@ -520,9 +618,55 @@
     main.appendChild(el("section", { "class": "card" }, [el("h2", { text: t("closeTitle") }), el("p", { "class": "intro", text: t("closeText") }),
       el("button", { type: "button", "class": "ghost", text: t("closeBtn"), onclick: closePage })]));
   }
+  function lazySwitch() {
+    var gaps = state.lazy_gaps || [], saved = orig.profile === "lazy", on = cur.profile === "lazy", kept = state.lazy_kept || [];
+    var waits = on !== saved || (on && gaps.length && dirty() && same(get(cur, "approval.granularity"), "phase") &&
+      (get(cur, "approval.channels") || []).indexOf("mandate") >= 0);
+    var half = saved && gaps.length;
+    var card = el("section", { "class": "card", id: "lazy-switch" }, [el("h2", { text: t("lazyTitle") }),
+      el("p", {}, [t("lazyIs") + " ", el("b", { text: t(half ? "lazyHalf" : saved ? "lazyOn" : "lazyOff") }), "."])]);
+    if (waits) {
+      card.appendChild(el("p", { "class": "note" }, [el("b", { text: t("lazyWillBe") + " " + t(on ? "lazyOn" : "lazyOff") + "." }), " " + t("lazyWaits")]));
+      card.appendChild(el("div", { "class": "actions" }, [el("button", { type: "button", "class": "ghost", id: "lazy-back", text: t("lazyBack"), onclick: function () {
+        useProfile(orig.profile); changed(); render();
+      } })]));
+      return card;
+    }
+    card.appendChild(el("p", { "class": "intro", text: t(half ? "lazyHalfText" : saved ? "lazyIntro" : "lazyOffText") }));
+    if (half) { card.appendChild(el("ul", { "class": "list" }, gaps.map(function (g) { return el("li", { text: tx(g) }); }))); }
+    if (state.lazy_held) {
+      card.appendChild(el("div", { "class": "note", id: "lazy-held" }, [el("p", {}, [t("lazyHeld") + " ", el("code", { "class": "ltr", text: "agentready lazy off" })]),
+        kept.length ? el("p", {}, [t("lazyKept") + " ", el("code", { "class": "ltr", text: kept.join(", ") })]) : null]));
+    }
+    var buttons = el("div", { "class": "actions" }, []);
+    if (!saved || half) { buttons.appendChild(el("button", { type: "button", "class": "primary", id: "lazy-on", text: t(saved ? "lazyFull" : "lazyTurnOn"), onclick: function () { switchLazy(true); } })); }
+    if (saved) { buttons.appendChild(el("button", { type: "button", "class": "ghost", id: "lazy-off", text: t("lazyTurnOff"), onclick: function () { switchLazy(false); } })); }
+    card.appendChild(buttons);
+    return card;
+  }
+  function openSection(id, label) {
+    return el("button", { type: "button", "class": "small", text: label, onclick: function () { section = id; render(); } });
+  }
+  function chatCard() {
+    var ready = (state.adapters || []).filter(function (a) { return a.chat; });
+    var waits = (state.adapters || []).filter(function (a) { return a.chat_needs; });
+    var hook = (get(state.config, "approval.channels") || []).indexOf("prompt-hook") >= 0;
+    return el("section", { "class": "card", id: "chat-commands" }, [el("h2", { text: t("chatTitle") }), el("p", { "class": "intro", text: t("chatIntro") }),
+      ready.length ? el("p", { text: t("chatIn") }) : (waits.length ? null : el("p", { text: t("chatNone") })),
+      ready.length ? el("ul", { "class": "list" }, ready.map(function (a) {
+        return el("li", {}, [el("b", { text: a.name }), tx(a.chat_how) ? ": " + tx(a.chat_how) : ""]);
+      })) : null,
+      el("div", {}, waits.map(function (a) {
+        return el("p", {}, [el("b", { text: a.name }), ": " + t(a.chat_gone ? "chatGone" : "chatNeeds", a.chat_needs) + " ", openSection("tools", t("openTools"))]);
+      })),
+      ready.length && !hook ? el("p", {}, [t("chatChannel") + " ", openSection("approvals", t("openApprovals"))]) : null,
+      el("ul", { "class": "list" }, (boot.chat_uses || []).map(function (u) {
+        return el("li", {}, [el("code", { "class": "ltr", text: u.form }), el("div", { "class": "intro", text: tx(u.what) })]);
+      }))]);
+  }
   function lazyCard(lz) {
     var word = { active: "mandateActive", revoked: "mandateRevoked", none: "mandateNone" }[lz.mandate] || "mandateVoid";
-    var card = el("section", { "class": "card" }, [el("h2", { text: t("lazyTitle") }), el("p", { "class": "intro", text: t("lazyIntro") }),
+    var card = el("section", { "class": "card" }, [el("h2", { text: t("cockpitTitle") }), el("p", { "class": "intro", text: t("cockpitIntro") }),
       el("p", {}, [t("mandate") + ": ", el("b", { text: t(word) }), lz.reason && lz.mandate !== "active" ? " (" + lz.reason + ")" : ""])]);
     card.appendChild(el("h3", { text: t("inboxTitle") }));
     if (!(lz.inbox || []).length) { card.appendChild(el("p", { "class": "none", text: t("inboxNone") })); }
@@ -560,7 +704,8 @@
   function render() {
     applyLang();
     if (closed) { return; }
-    var main = document.getElementById("main");
+    var main = document.getElementById("main"), active = document.activeElement;
+    var inside = active && main.contains(active), focus = inside ? active.id : "";
     main.textContent = "";
     if (!state) { return; }
     document.getElementById("path").textContent = state.config_path;
@@ -568,9 +713,19 @@
     var s = boot.sections.filter(function (x) { return x.id === section; })[0];
     if (s && state.exists) { sectionPage(main, s); } else { section = "overview"; overview(main); }
     bar();
+    if (inside) { // the page was drawn again: the keyboard stays where it was
+      var again = document.getElementById(focus) || (focus.indexOf("lazy-") === 0 &&
+        (document.getElementById("lazy-back") || document.getElementById("lazy-on") || document.getElementById("lazy-off"))) || main;
+      again.focus({ preventScroll: true });
+    }
   }
 
   // ---- checking and saving ----
+  // moved reports an error that says the file is no longer what this page shows, which loading it again settles.
+  function moved(e) { return e.code === "AR-E1202" || e.code === "AR-E1206"; }
+  function reloadButton(cls) {
+    return el("button", { type: "button", "class": cls, text: t("reload"), onclick: function () { closeSheet(); load(); } });
+  }
   function bar() {
     var footer = document.getElementById("bar"), st = document.getElementById("status"), rv = document.getElementById("review");
     footer.hidden = !dirty();
@@ -578,7 +733,11 @@
     st.className = "status";
     st.textContent = "";
     if (!last) { st.textContent = t("checking"); rv.disabled = true; return; }
-    if (last.error) { st.className = "status bad"; st.textContent = t("problem") + " " + last.error.what + (last.error.why ? " (" + last.error.why + ")" : ""); rv.disabled = true; return; }
+    if (last.error) {
+      st.className = "status bad"; st.textContent = t("problem") + " " + last.error.what + (last.error.why ? " (" + last.error.why + ")" : ""); rv.disabled = true;
+      if (moved(last.error)) { st.appendChild(document.createTextNode(" ")); st.appendChild(reloadButton("small")); }
+      return;
+    }
     var n = (last.check.changes || []).length;
     var msg = n === 1 ? t("oneChange") : t("nChanges", n);
     if ((last.check.weakens || []).length) { msg += " · " + t("nWeaken", last.check.weakens.length); }
@@ -639,7 +798,7 @@
         el("button", { type: "button", "class": "ghost", text: t("cancel"), onclick: closeSheet })]);
     });
   });
-  document.getElementById("discard").addEventListener("click", function () { cur = clone(orig); last = null; render(); });
+  document.getElementById("discard").addEventListener("click", function () { cur = clone(orig); touched = {}; last = null; render(); });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && !document.getElementById("sheet").hidden && !document.querySelector("#sheet .spin")) { closeSheet(); }
   });
@@ -647,15 +806,22 @@
 
   function failed(res) {
     var e = errOf(res);
-    var conflict = res.status === 409 && e.code === "AR-E1202";
-    sheet(t("failedTitle"), [errNode(e)], [
-      conflict ? el("button", { type: "button", "class": "primary", text: t("reload"), onclick: function () { closeSheet(); load(); } }) : null,
+    sheet(t("failedTitle"), [errNode(e)], [moved(e) ? reloadButton("primary") : null,
       el("button", { type: "button", "class": "ghost", text: t("close"), onclick: closeSheet })].filter(Boolean));
+  }
+  // finished ends an action: with what an install left out or wants to say, when there is something.
+  function finished(result, done) {
+    var said = [];
+    ((result && result.adapters) || []).forEach(function (c) { said = said.concat(c.skipped || [], c.notes || []); });
+    load();
+    if (!said.length) { closeSheet(); toast(done); return; }
+    sheet(t("toolSaid"), [el("ul", { "class": "list ltr" }, said.map(function (x) { return el("li", { dir: "ltr", text: x }); }))],
+      [el("button", { type: "button", "class": "primary", text: t("close"), onclick: closeSheet })]);
   }
   function act(action, done) {
     sheet(t("checking"), [el("p", {}, [el("span", { "class": "spin" }), t("checking")])], []);
     api("POST", "/api/apply", action).then(function (res) {
-      if (res.status === 200) { closeSheet(); toast(done); load(); return; }
+      if (res.status === 200) { finished(res.data.result, done); return; }
       if (res.status === 202) { wait(res.data, done); return; }
       failed(res);
     });
@@ -666,7 +832,7 @@
       api("GET", "/api/pending?id=" + encodeURIComponent(p.id)).then(function (res) {
         if (res.status !== 200) { failed(res); return; }
         if (res.data.state === "waiting") { window.setTimeout(poll, 1000); return; }
-        if (res.data.state === "done") { closeSheet(); toast(done); load(); return; }
+        if (res.data.state === "done") { finished(res.data.result, done); return; }
         failed({ status: 400, data: { error: res.data.error } });
       });
     }
@@ -691,6 +857,18 @@
     toastTimer = window.setTimeout(function () { n.hidden = true; }, 4000);
   }
 
+  // complete adds the settings that the file leaves out at their value of "nothing", so that a setting switched on and
+  // off again counts as unchanged.
+  function complete(c) {
+    boot.sections.forEach(function (sec) {
+      sec.fields.forEach(function (f) {
+        if ((f.covers || []).length || get(c, f.key) !== undefined && get(c, f.key) !== null) { return; }
+        var empty = { bool: false, int: 0, multi: [], list: [], objects: [] }[f.kind];
+        set(c, f.key, empty === undefined ? "" : empty);
+      });
+    });
+    return c;
+  }
   function load() {
     return api("GET", "/api/state").then(function (res) {
       if (res.status !== 200) {
@@ -700,9 +878,10 @@
         return;
       }
       state = res.data;
-      orig = clone(state.config);
-      cur = clone(state.config);
+      orig = complete(clone(state.config));
+      cur = clone(orig);
       last = null;
+      touched = {};
       render();
     });
   }

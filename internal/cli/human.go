@@ -11,9 +11,18 @@ import (
 )
 
 // AgentMarkers are environment variables whose presence means an agent runs the command. They disable the human
-// channel. AGENTREADY_AGENT is set by every adapter and launcher, CLAUDECODE by the tool itself, and
-// AGENTREADY_SESSION points at a live agent session, so a shell that carries it acts for that session.
-var AgentMarkers = []string{"AGENTREADY_AGENT", "CLAUDECODE", "AGENTREADY_SESSION"}
+// channel. AGENTREADY_AGENT is set by every adapter and launcher, the others by the agent tools themselves for the
+// commands their agent runs (see agentMarks), and AGENTREADY_SESSION points at a live agent session, so a shell that
+// carries it acts for that session.
+var AgentMarkers = append([]string{"AGENTREADY_AGENT", "AGENTREADY_SESSION"}, toolMarks()...)
+
+func toolMarks() []string {
+	var out []string
+	for _, m := range agentMarks {
+		out = append(out, m.name)
+	}
+	return out
+}
 
 // CodeAlphabet avoids characters that are easy to confuse.
 const CodeAlphabet = "ACDEFHJKMNPRTVWXY3479"
@@ -31,7 +40,9 @@ func (c *Ctx) HumanChannel(what string) error {
 // names the very command (hooks install --replace, not hooks install, which does something else).
 func (c *Ctx) typed() string {
 	parts := []string{c.Cmd.Path}
-	parts = append(parts, c.Args...)
+	for _, a := range c.Args { // a path may hold spaces and, on Windows, backslashes that Git Bash would drop
+		parts = append(parts, core.ShellArg(a))
+	}
 	if c.flags != nil {
 		c.flags.Visit(func(f *flag.Flag) {
 			if b, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
@@ -43,19 +54,11 @@ func (c *Ctx) typed() string {
 				values = *m
 			}
 			for _, v := range values {
-				parts = append(parts, "--"+f.Name, quoteArg(v))
+				parts = append(parts, "--"+f.Name, core.ShellArg(v))
 			}
 		})
 	}
 	return strings.Join(parts, " ")
-}
-
-// quoteArg quotes a flag value for a shell when it holds anything but plain characters.
-func quoteArg(v string) string {
-	if v != "" && strings.Trim(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.,:/@=+") == "" {
-		return v
-	}
-	return "'" + strings.ReplaceAll(v, "'", `'"'"'`) + "'"
 }
 
 // agentMarker returns the first agent marker set in the environment, or "".

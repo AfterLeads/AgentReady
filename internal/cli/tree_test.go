@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/afterleads/agentready/assets"
+	"github.com/afterleads/agentready/internal/guard"
 )
 
 // sandbox moves the test into an empty folder with its own home, so that no command touches the repository.
@@ -67,6 +70,42 @@ func TestAR_AC_12021_EveryCommandsJSONOutputIsAnEnvelope(t *testing.T) {
 				t.Errorf("%s: a failure needs an error with code, what, why and do: %v", c.Path, env)
 			}
 		}
+	}
+}
+
+// TestTheGuardKeepsEveryHumanCommandFromAgents: a command that is only a person's is never allowed in an agent's shell,
+// whichever role the agent has; its help is.
+func TestTheGuardKeepsEveryHumanCommandFromAgents(t *testing.T) {
+	b, err := assets.Kit.ReadFile("rules/guard.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := guard.LoadRules(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := guard.New(rules)
+	n := 0
+	for _, c := range Commands() {
+		if c.Who != WhoHuman {
+			continue
+		}
+		n++
+		for _, role := range []string{guard.Implementer, guard.Reviewer, guard.Explorer} {
+			ctx := &guard.Context{Role: role, Root: "/work/app", VaultDir: ".agentready", UnknownCommand: "allow", Network: "ask"}
+			call := func(line string) guard.Decision {
+				return g.Decide(ctx, guard.Call{Kind: guard.KindShell, Command: line, Dialect: guard.POSIX, Cwd: "/work/app"})
+			}
+			if d := call("agentready " + c.Path); d.Decision != guard.Deny {
+				t.Errorf("%s: agentready %s is %s (%s)", role, c.Path, d.Decision, d.Rule)
+			}
+			if d := call("agentready " + c.Path + " --help"); d.Decision != guard.Allow {
+				t.Errorf("%s: agentready %s --help is %s (%s)", role, c.Path, d.Decision, d.Rule)
+			}
+		}
+	}
+	if n < 10 {
+		t.Fatalf("only %d human commands", n)
 	}
 }
 

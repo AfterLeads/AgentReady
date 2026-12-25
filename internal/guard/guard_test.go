@@ -137,7 +137,7 @@ func TestAR_AC_10051_ProtectedPaths(t *testing.T) {
 		}
 	}
 	for _, p := range []string{"src/a.go", ".agentready/kit/overrides/agentready-plan/extra.md", ".agentready/memory/components/x.md",
-		".agentready/specs/requirements/new.md", ".claude/agents/my-own.md"} {
+		".agentready/specs/requirements/new.md"} {
 		expect(t, p, g.Decide(ctx, write(p)), guard.Allow)
 	}
 	// A patch that deletes a file is a delete request.
@@ -245,6 +245,8 @@ func TestAR_AC_10151_RoleMatrix(t *testing.T) {
 		{"vault import x", ""}, {"hook agent --tool claude-code --event pre-tool", ""},
 		{"check accept", ""}, {"evidence key", ""}, {"mcp pin github", ""}, {"ui --no-open", ""},
 		{"evidence list", "IRE"}, {"mcp list", "IRE"},
+		{"lazy on", ""}, {"lazy off", "I"}, {"lazy status", "IRE"}, {"mandate show", "IRE"}, {"mandate grant", ""}, {"remote trust", ""}, {"remote trust origin", ""},
+		{"key status", "IRE"}, {"key rotate", ""}, {"approve --help", "IRE"}, {"lazy on --help", "IRE"}, {"key rotate -h", "IRE"},
 	}
 	roles := map[byte]string{'I': guard.Implementer, 'R': guard.Reviewer, 'E': guard.Explorer}
 	for _, m := range matrix {
@@ -391,6 +393,39 @@ func TestSessionsAndSchedulesLeaveNoGap(t *testing.T) {
 	}
 }
 
+// TestTextThatReadsAsADecision: a schedule, a message, a trigger or any other tool may not carry the person's decision,
+// whatever the tool is called; a file may mention it.
+func TestTextThatReadsAsADecision(t *testing.T) {
+	g := newGuard(t)
+	for _, c := range []struct {
+		call guard.Call
+		want string
+	}{
+		{guard.Call{Kind: guard.KindSchedule, Name: "CronCreate", Text: []string{"/agentready-lazy on"}}, guard.Deny},
+		{guard.Call{Kind: guard.KindSchedule, Name: "CronCreate", Text: []string{"run the tests"}}, guard.Ask},
+		{guard.Call{Kind: guard.KindSchedule, Name: "automation_create", Command: "prompt approve AR-APR-0001"}, guard.Deny},
+		{guard.Call{Kind: guard.KindSession, Name: "SendMessage", Text: []string{"deny AR-RQ-0002, please"}}, guard.Deny},
+		{guard.Call{Kind: guard.KindSession, Name: "SendMessage", Text: []string{"go on"}}, guard.Ask},
+		{guard.Call{Kind: guard.KindOther, Name: "mcp__x__anything", Text: []string{"a", "approve AR-APR-0001"}}, guard.Deny},
+		{guard.Call{Kind: guard.KindOther, Name: "Skill", Text: []string{"agentready:approve", "AR-APR-0001"}}, guard.Deny},
+		{guard.Call{Kind: guard.KindOther, Name: "Skill", Text: []string{"agentready-plan"}}, guard.Allow},
+		{guard.Call{Kind: guard.KindOther, Name: "Task", Text: []string{"read AR-APR-0001 and report"}}, guard.Allow},
+		{guard.Call{Kind: guard.KindFetch, Name: "WebFetch", Command: "http://localhost:4096/s?m=approve AR-APR-0001"}, guard.Deny},
+		{guard.Call{Kind: guard.KindWrite, Name: "Write", Paths: []string{"docs/a.md"}, Text: []string{"approve AR-APR-0001"}}, guard.Allow},
+	} {
+		d := g.Decide(detourContext(), c.call)
+		expect(t, c.call.Name, d, c.want)
+		if c.want == guard.Deny && d.Rule != "GR-AGENT-04" {
+			t.Errorf("%s: rule %s", c.call.Name, d.Rule)
+		}
+	}
+	// The file tools cannot write the chat's own card file either, wherever the call runs.
+	for _, p := range []string{".agentready/tmp/chat-cards.json", "/work/proj/.agentready/tmp/chat-cards.json", "src/../.agentready/tmp/chat-cards.json"} {
+		expect(t, p, g.Decide(detourContext(), write(p)), guard.Deny)
+	}
+	expect(t, "tmp", g.Decide(detourContext(), write(".agentready/tmp/notes.md")), guard.Allow)
+}
+
 // TestLazySelfProtection: an agent cannot answer the person's questions, waive the production bar, record the
 // checkpoint, start the driver or give a stuck step its hint; reading the rescue stays allowed.
 func TestLazySelfProtection(t *testing.T) {
@@ -429,7 +464,8 @@ func TestTesterWritesTestsOnly(t *testing.T) {
 		expect(t, c, g.Decide(ctx, shell(c, guard.POSIX)), guard.Allow)
 	}
 	for _, c := range []string{"agentready review start AR-REV-0001", "agentready task done AR-TASK-0001", "git commit -m x",
-		"git add a_test.go", "agentready interview round --found 0"} {
+		"git add a_test.go", "agentready interview round --found 0", "agentready lazy on", "agentready lazy off",
+		"agentready remote trust origin"} {
 		expect(t, c, g.Decide(ctx, shell(c, guard.POSIX)), guard.Deny)
 	}
 	if guard.RoleOf("agentready-tester") != guard.Tester {

@@ -7,6 +7,7 @@ package guard
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -46,6 +47,7 @@ type Call struct {
 	Dialect  Dialect  `json:"dialect,omitempty"`
 	Paths    []string `json:"paths,omitempty"`
 	Deletes  []string `json:"deletes,omitempty"` // files a patch deletes
+	Text     []string `json:"text,omitempty"`    // texts of a call that is no command and touches no file: prompts, messages
 	Cwd      string   `json:"cwd,omitempty"`
 	Agent    Agent    `json:"agent"`
 	Attested bool     `json:"attested,omitempty"` // the tool states which agent makes the call
@@ -101,10 +103,21 @@ type Context struct {
 	LookalikeIgnore   []string                // deps.lookalike_ignore
 	Approved          map[string]ApprovedItem // project-relative paths of approved specification and plan items
 	AdapterFiles      []string                // project-relative paths (globs) that adapters own
+	EngineFiles       []string                // the engine's own binary (absolute), so that a link to it is judged as the engine
 	Timeout           time.Duration           // the decision budget before failing closed; 0: two seconds
 	// Resolve turns a clean absolute slash path into the file system's own spelling of it (symbolic links, Windows
 	// short names), so that a path and the project's root compare alike however each was written; nil: as written.
 	Resolve func(string) string
+
+	engine []string // EngineFiles as the file system spells them
+	known  *lookups
+}
+
+// lookups is what one decision has found out about the file system, so that it asks once.
+type lookups struct {
+	paths map[string]string // Resolve's answers
+	roots []string          // see secretRoots
+	above []string          // the folders above them, as patterns are compared with them
 }
 
 // ApprovedItem is an approved item's file and whether a change request is open for its plan.
@@ -272,8 +285,20 @@ func stopDenial(ctx *Context) Decision {
 }
 
 func (g *Guard) decide(ctx *Context, call Call) Decision {
+	own := *ctx
+	own.known, own.engine = &lookups{paths: map[string]string{}}, nil
+	ctx = &own
+	for _, f := range ctx.EngineFiles {
+		if f != "" {
+			own.engine = append(own.engine, strings.TrimSuffix(fold(ctx.abs(f, "/")), ".exe"))
+		}
+	}
 	role := g.role(ctx, call)
 	v := &verdict{}
+	if d, ok := textDecision(call); ok && !ctx.Stopped {
+		d.Role = role
+		return d
+	}
 	readOnlyRole := role == Reviewer || role == Explorer
 	switch call.Kind {
 	case KindRead:
@@ -316,7 +341,7 @@ func (g *Guard) decide(ctx *Context, call Call) Decision {
 			Reason:      "the work is scheduled to run later, unattended, and what it runs then is not checked by AgentReady's guard",
 			Alternative: "do the step now in this session, or ask the human to schedule it"})
 	case KindShell:
-		segs, err := Analyze(call.Command, dialectOf(call))
+		segs, err := ctx.analysis(call).analyze(call.Command, dialectOf(call), feed{}, 0)
 		if err != nil {
 			return Decision{Decision: Deny, Rule: "GR-FAIL-PARSE", Category: "fail-closed", Role: role,
 				Reason:      "the command could not be read with confidence (unbalanced quotes, an unfinished substitution or here-document, or nesting too deep), so it is denied",
@@ -333,6 +358,10 @@ func (g *Guard) decide(ctx *Context, call Call) Decision {
 		for _, s := range segs {
 			c := call
 			c.Cwd = w.dir
+			if s.Program != engineName && s.raw != "" && ctx.engineFile(w.dir, s.raw, s.Dialect) {
+				s.Program, s.Args = engineName, engineArgs(s.argv)
+				stripValues(&s)
+			}
 			sctx := ctx
 			if w.branch != ctx.Branch {
 				copied := *ctx
@@ -355,6 +384,24 @@ func (g *Guard) decide(ctx *Context, call Call) Decision {
 		}
 	}
 	return v.result(role)
+}
+
+// textDecision denies a call of a tool other than the shell and the file tools whose text reads as the person's
+// decision. Which tool it is does not matter: a schedule, a message, a trigger or another agent's prompt can all bring
+// the text to a session, which takes it for the person's.
+func textDecision(call Call) (Decision, bool) {
+	switch call.Kind {
+	case KindShell, KindRead, KindWrite, KindPatch:
+		return Decision{}, false
+	}
+	for _, t := range append([]string{call.Command}, call.Text...) {
+		if decides(t) {
+			return Decision{Decision: Deny, Rule: "GR-AGENT-04", Category: "agent-bypass", Segment: call.Name,
+				Reason:      "the text reads as the person's own decision, which an agent session may take it for",
+				Alternative: "relay the card to the human and stop"}, true
+		}
+	}
+	return Decision{}, false
 }
 
 // sessionDecision judges a call that starts, moves or prompts another agent session. A session in a folder outside
@@ -381,6 +428,17 @@ func sessionDecision(ctx *Context, call Call) Decision {
 	return Decision{Decision: Allow}
 }
 
+// analysis starts reading a call's command line with what the context knows: the project's folder and the engine's
+// binary, looked for from the call's folder.
+func (ctx *Context) analysis(call Call) *analysis {
+	a := newAnalysis()
+	a.root, a.guarded = ctx.Root, ctx.ProtectedBranches
+	if len(ctx.engine) > 0 {
+		a.engine = func(w string) bool { return ctx.engineFile(call.Cwd, w, dialectOf(call)) }
+	}
+	return a
+}
+
 func dialectOf(c Call) Dialect {
 	switch strings.ToLower(string(c.Dialect)) {
 	case "powershell", "pwsh":
@@ -393,7 +451,8 @@ func dialectOf(c Call) Dialect {
 
 // segment judges one segment and reports whether it is read-only.
 func (g *Guard) segment(ctx *Context, call Call, role string, s Segment, v *verdict) bool {
-	checks := func(name string, s Segment) bool { return g.when(ctx, name, s) }
+	s.agent = agentUse(s)
+	checks := func(name string, s Segment) bool { return g.when(ctx, call.Cwd, name, s) }
 	matched, allowed, read := false, false, false
 	for _, r := range g.Rules.List {
 		if r.Pack != "" && !contains(ctx.Packs, r.Pack) {
@@ -473,14 +532,82 @@ func (g *Guard) segment(ctx *Context, call Call, role string, s Segment, v *verd
 		}
 	}
 	for _, p := range s.Reads {
-		v.add(g.checkPath(ctx, call, role, p, opRead))
+		d, done := ctx.patternRead(call, p)
+		if !done {
+			d = g.checkPath(ctx, call, role, p, opRead)
+		}
+		if d.Segment == "" {
+			d.Segment = s.Text
+		}
+		v.add(d)
+	}
+	for _, r := range s.deep {
+		if d, ok := ctx.deepSecret(call, r); ok {
+			v.add(d)
+		}
+	}
+	for _, p := range s.moved {
+		if d, _, ok := ctx.holdsEngine(call, p); ok {
+			v.add(d)
+		}
+	}
+	for _, p := range s.fills {
+		if d, root, ok := ctx.holdsEngine(call, p); ok && !root {
+			d.Decision, d.Rule = Ask, "GR-PATH-FILL"
+			d.Reason = "the command writes files the guard does not see into a folder that holds AgentReady's own"
+			d.Alternative = "copy the files you mean by name"
+			v.add(d)
+		}
+	}
+	for _, p := range s.touched {
+		// Code names the file and may write it: what would be denied is asked about.
+		if d := g.checkPath(ctx, call, role, p, opWrite); d.Decision == Deny && d.Rule != "GR-SCOPE" && d.Rule != "GR-ROLE" {
+			d.Decision, d.Segment = Ask, s.Text
+			d.Reason = "the inline code names " + p + " and can change it: " + d.Reason
+			v.add(d)
+		}
+	}
+	if s.agent == agentRun {
+		v.add(agentRunFolder(ctx, call, s))
 	}
 	if w := ctx.keyWord(call.Cwd, s); w != "" {
 		d := keyDenial(w)
 		d.Segment = s.Text
 		v.add(d)
 	}
-	return read && len(s.Writes) == 0
+	if s.Program == "" && (len(s.Env) == 0 || s.Wrapper) && !s.Hidden {
+		read = true // a redirection alone, or what stands around commands that are judged themselves
+	}
+	return read && len(s.Writes) == 0 && !s.Hidden
+}
+
+// agentRunFolder denies starting an agent tool in a folder outside the project, where the project's adapter, and with
+// it the guard, is not loaded.
+func agentRunFolder(ctx *Context, call Call, s Segment) Decision {
+	dir := call.Cwd
+	if f := agentFolder(s); f != "" {
+		p, ok := ctx.expandHome(f, s.Dialect)
+		if !ok {
+			return Decision{Decision: Allow} // asked about as any agent run is
+		}
+		dir = ctx.abs(p, dir)
+	}
+	if dir == unknownDir {
+		return Decision{Decision: Allow}
+	}
+	if !within(ctx.abs(dir, "/"), ctx.abs(ctx.Root, "/")) {
+		return Decision{Decision: Deny, Rule: "GR-SESSION-01", Category: "agent-bypass", Segment: s.Text,
+			Reason:      "a session in a folder outside the project runs without AgentReady's guard",
+			Alternative: "work in this project; for work elsewhere, the human opens a session in that folder"}
+	}
+	return Decision{Decision: Allow}
+}
+
+// wildcardOnly reports whether a shell word is a pattern whose last name has no letter of its own, such as "*" or
+// "src/*.*": the shell's "*" passes over hidden files, and names none.
+func wildcardOnly(p string) bool {
+	base := p[strings.LastIndexAny(p, `/\`)+1:]
+	return strings.ContainsAny(base, "*?") && base[0] != '.' && strings.Trim(base, "*?.") == ""
 }
 
 func roleDenial(role, what string) Decision {
@@ -490,8 +617,27 @@ func roleDenial(role, what string) Decision {
 }
 
 // when computes the rule table's named checks.
-func (g *Guard) when(ctx *Context, name string, s Segment) bool {
+func (g *Guard) when(ctx *Context, cwd, name string, s Segment) bool {
 	switch name {
+	case "hidden-command":
+		return s.Hidden
+	case "piped-code":
+		return s.piped
+	case "agent-window":
+		return s.types
+	case "computed-call":
+		return s.call && strings.HasPrefix(s.Program, "$") // PowerShell's "& $x" runs whatever $x holds
+	case agentDecision, agentService, agentResume, agentRun, agentSetup:
+		return s.agent == name
+	case "carries-engine":
+		return ctx.carriesEngine(cwd, s)
+	case "protected-ref":
+		return protectedRef(ctx, s)
+	case "forge-write":
+		return forgeWrite(s)
+	case "path-checkout":
+		pos := s.Positional()
+		return len(pos) == 2 && looksLikeFile.MatchString(pos[1]) && !contains(ctx.ProtectedBranches, pos[1])
 	case "push-protected":
 		pos := s.Positional()
 		for _, a := range s.Args {
@@ -507,12 +653,17 @@ func (g *Guard) when(ctx *Context, name string, s Segment) bool {
 			if i := strings.LastIndexByte(ref, ':'); i >= 0 {
 				dst = ref[i+1:]
 			}
-			dst = strings.TrimPrefix(strings.TrimPrefix(dst, "+"), "refs/heads/")
+			dst = branchName(dst)
 			if dst == "HEAD" || dst == "@" {
 				dst = ctx.Branch
 			}
-			if contains(ctx.ProtectedBranches, dst) {
+			if remoteRef(ctx, dst) {
 				return true
+			}
+			for _, b := range ctx.ProtectedBranches {
+				if ok, _ := path.Match(dst, b); ok || dst == b { // "refs/heads/*" names every branch
+					return true
+				}
 			}
 		}
 	case "merge-protected":
@@ -523,4 +674,91 @@ func (g *Guard) when(ctx *Context, name string, s Segment) bool {
 		return len(g.lookalikes(ctx, s)) > 0
 	}
 	return false
+}
+
+// looksLikeFile matches a word with a file extension: "git checkout src/main.go" overwrites the file, while a branch
+// is rarely called so.
+var looksLikeFile = newPattern(`\.[a-z][a-z0-9]{0,5}$`)
+
+// branchName is the branch a ref names.
+func branchName(ref string) string {
+	ref = strings.TrimPrefix(ref, "+")
+	for _, p := range []string{"refs/heads/", "heads/"} {
+		if b, ok := strings.CutPrefix(ref, p); ok {
+			return b
+		}
+	}
+	return ref
+}
+
+// remoteRef reports whether a ref is this repository's record of a protected branch on a remote.
+func remoteRef(ctx *Context, ref string) bool {
+	rest, ok := strings.CutPrefix(strings.TrimPrefix(ref, "+"), "refs/remotes/")
+	if !ok {
+		return false
+	}
+	_, b, _ := strings.Cut(rest, "/")
+	return contains(ctx.ProtectedBranches, b)
+}
+
+// protectedRef reports whether a git command moves, renames or replaces a protected branch without a merge or a push:
+// a fetch or a pull into it, a rename, or HEAD's own reference.
+func protectedRef(ctx *Context, s Segment) bool {
+	pos := s.Positional()
+	if len(pos) == 0 {
+		return false
+	}
+	protected := func(b string) bool { return b != "" && contains(ctx.ProtectedBranches, b) }
+	switch pos[0] {
+	case "fetch", "pull":
+		for _, ref := range pos[1:] {
+			src, dst, ok := strings.Cut(ref, ":")
+			if ok && remoteRef(ctx, dst) && (pos[1] == "." || strings.ContainsAny(pos[1], `/\`) || !strings.HasSuffix(dst, "/"+pos[1]+"/"+branchName(strings.TrimPrefix(src, "+")))) {
+				return true // the git hooks take this ref for what the remote holds
+			}
+			if !ok || strings.Contains(ref, "://") || strings.HasPrefix(ref, "git@") || !protected(branchName(dst)) {
+				continue
+			}
+			// "git fetch origin main:main" only brings the branch up to its own state on the remote.
+			if src != branchName(dst) || pos[1] == "." || strings.ContainsAny(pos[1], `/\`) {
+				return true
+			}
+		}
+		// "git pull . feat/x" on a protected branch is a merge into it.
+		return pos[0] == "pull" && protected(ctx.Branch) && len(pos) > 2 && branchName(pos[2]) != ctx.Branch
+	case "branch":
+		if !contains(s.Args, "-m") && !contains(s.Args, "--move") {
+			return false
+		}
+		return len(pos) < 3 && protected(ctx.Branch) || len(pos) > 1 && protected(pos[1]) || len(pos) > 2 && protected(pos[2])
+	case "symbolic-ref":
+		return len(pos) > 2 || contains(s.Args, "-d") || contains(s.Args, "--delete")
+	}
+	return false
+}
+
+// forgePath matches the API paths and mutations that merge, approve, or move or unprotect a branch on the forge.
+var forgePath = newPattern(`(?i)/merges?(\?|$)|/git/refs(/|$)|/protection(/|$)|/rulesets(/|$)|/pulls/[0-9]+/reviews|` +
+	`\b(merge(PullRequest|Branch)|enablePullRequestAutoMerge|(update|delete)Refs?|(add|submit)PullRequestReview|(update|delete)BranchProtectionRule)\b`)
+
+// forgeWrite reports whether a call of the forge's API merges, approves, or moves or unprotects a branch.
+func forgeWrite(s Segment) bool {
+	writes, target := false, false
+	for i, a := range s.argv {
+		f, v, has := strings.Cut(a, "=")
+		switch f {
+		case "-X", "--method":
+			if !has && i+1 < len(s.argv) {
+				v = s.argv[i+1]
+			}
+			if strings.EqualFold(v, "GET") || strings.EqualFold(v, "HEAD") {
+				return false
+			}
+			writes = true
+		case "-f", "-F", "--field", "--raw-field", "--input":
+			writes = true
+		}
+		target = target || forgePath.MatchString(a)
+	}
+	return writes && target
 }

@@ -17,7 +17,8 @@ import (
 // with OpenCode's own tool name and arguments (checked against OpenCode 1.x and 2.6 in December 2026: 2.x names a
 // file "path" where 1.x says "filePath", and gives a shell call a "workdir"). The
 // answer is {"decision","reason","alternative","rule","context"}; a stop answer whose gates failed is
-// {"decision":"feedback","reason":...}, which the plugin gives the agent as its next message.
+// {"decision":"feedback","reason":...}, which the plugin gives the agent as its next message. A chat command that the
+// person ran comes with "command": true and is answered {"decision":"answered","reason":...}, which the plugin shows.
 type openCode struct{}
 
 func (openCode) Parse(event string, payload []byte) (*Event, error) {
@@ -37,6 +38,15 @@ func (openCode) Parse(event string, payload []byte) (*Event, error) {
 	case UserPrompt:
 		p := str(m, "prompt")
 		ev.Prompt = &p
+		ev.Command, _ = m["command"].(bool)
+		switch why := str(m, "not_person"); {
+		case why != "":
+			ev.NotPerson = why
+		case !ev.Command:
+			// Any program with the password of OpenCode's service can send a session text, and a command file can expand to
+			// it, so text alone is not a person's decision; the plugin's own command is.
+			ev.NotPerson = "OpenCode counts a decision only when you run it as a command, such as /agentready-approve AR-APR-0001"
+		}
 	case PreTool, PostTool:
 		name := str(m, "tool")
 		if name == "" {
@@ -137,6 +147,10 @@ func (openCode) Render(ev *Event, out Output) Reply {
 	case Stop:
 		if out.Feedback != "" {
 			a.Decision, a.Reason = Feedback, out.Feedback
+		}
+	case UserPrompt:
+		if out.Answer != "" {
+			a.Decision, a.Reason = Answered, out.Answer
 		}
 	}
 	if a == (jsonAnswer{}) {

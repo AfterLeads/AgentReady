@@ -10,6 +10,11 @@
     "tool": "cline",
     "kind": "other",
     "name": "mcp__github__create_issue",
+    "text": [
+      "{}",
+      "github",
+      "create_issue"
+    ],
     "cwd": "/work/app",
     "agent": {}
   },

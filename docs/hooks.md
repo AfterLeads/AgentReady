@@ -74,9 +74,45 @@ loosening signing, raising or removing a size limit, ignoring more files or turn
 ### Why `--no-verify` does not get past
 
 `git commit --no-verify` skips `pre-commit` and `commit-msg`, but not `reference-transaction`, which git runs for
-every ref update. That hook refuses any change to a protected branch that is not a fast-forward to the
-remote-tracking branch (`git pull`) or an update the engine itself makes with a one-time token. Resets, `git branch
--f`, `git update-ref` and deletions of a protected branch are refused the same way.
+every ref update. That hook refuses any change to a protected branch that is not a fast-forward to what its remote has
+(`git pull`, see below) or an update the engine itself makes with a one-time token. Resets, `git branch -f`, `git
+update-ref` and deletions of a protected branch are refused the same way.
+
+### A protected branch follows its remote
+
+`git pull` may move `main`, so something has to say which commits came from the remote. The remote-tracking ref
+(`origin/main`) cannot: it is a file in `.git` that any program can write. The hook takes it only as a hint which remote
+to ask. It then asks that remote itself, with one `git ls-remote`, and lets the branch move when the new commit is the
+remote's own tip or an ancestor of it. A pull that moves a protected branch therefore costs one more connection;
+everything else, `git fetch` included, costs nothing.
+
+The question goes to the remote you trusted, not to whatever `.git/config` says at that moment:
+
+- The first use records every configured remote: its address, after `url.*.insteadOf`, and the git settings that decide
+  which server answers and whether it is checked (`remote.<name>.uploadpack` and `vcs`; `core.sshCommand` and
+  `ssh.variant` for ssh; loosened `http.*` certificate settings; a proxy where no certificate names the server). `init`
+  is the first use of a new project. A project set up by an older version records them at its first changing command.
+- When one of them changes, or a remote is added later, a protected branch does not follow that remote (`AR-E1020`)
+  until a person runs `agentready remote trust [<remote>]` in their own terminal. It shows the old and the new address,
+  asks for the typed code, records what it showed, and says whether the remote answers.
+- The record lies beside the approval key in your user folder, outside the repository, sealed with that key. It holds no
+  password: user names, passwords and tokens in an address are left out, and settings are kept as salted hashes. The
+  worklog has an event for each trusted remote (`remote.trusted`) with the address alone.
+- Git runs from a folder outside the repository, with the settings that were just compared, the git program, `PATH` and
+  home folder of the record, and at most 15 seconds. Settings given with `git -c` never count; variables such as
+  `GIT_CONFIG_*`, `GIT_SSH_COMMAND` and `GIT_SSL_*` count only with the value they had when the remotes were trusted. If
+  you use `GIT_SSH_COMMAND`, have it set when you run `agentready init` or `agentready remote trust`, or put the command
+  in `core.sshCommand`.
+
+`agentready hooks status` and `agentready doctor` show each remote and whether it is the trusted one.
+
+A tip that a trusted remote confirmed is remembered in the vault (`state/cache/remote-tips.json`), sealed as well, so
+moving to it again needs no network. When the remote does not answer and nothing was confirmed, the move is refused
+(`AR-E1021`): connect and repeat the command. An ssh key with a passphrase needs an ssh agent, because nobody can answer
+a prompt inside a hook. When the remote moved on between your fetch and the question (`AR-E1022`), pull again.
+
+`git fetch origin main:main` is refused, because it writes `main` before the tracking ref; use `git fetch origin`
+followed by `git merge --ff-only origin/main`.
 
 ### Tokens
 
@@ -92,9 +128,14 @@ The first installation records a *protection base* for every protected branch: i
 (`protection.started`). A branch added to `git.protected_branches` later gets its base when the policy is adopted.
 A later `hooks install` or `hooks repair` never moves a base; `hooks install --replace` records it again.
 
-`pre-push` accepts the history of a protected branch up to its base, commits already on the remote, and merge commits
-made by `agentready merge`. Anything else reached the branch while the hooks were not in force and is refused with
-`AR-E0957`; a human decides what to do with it.
+`pre-push` accepts the history of a protected branch up to its base, commits the remote already has by its own answer
+to the push, merge commits made by `agentready merge`, and what a trusted remote confirmed. Anything else reached the
+branch while the hooks were not in force and is refused with `AR-E0957`; a human decides what to do with it. The
+consistency check applies the same rules ([recovery.md](recovery.md#the-consistency-check)). It is the same for every
+address you push to; whether an agent may push at all is the guard's business ([guard.md](guard.md)).
+
+A branch that a human approved as protected stays protected when `config.yaml` no longer lists it, until a human
+approves that change too.
 
 ## Existing hooks and hook managers
 
@@ -182,6 +223,12 @@ hook refuses with a message that names the missing path, and `hooks status` show
 hooks repair`, run with the engine at its new place, rewrites the shims. `AGENTREADY_ENGINE` (an absolute path)
 overrides the path the shims are written with, for packaged installs.
 
+Each shim also fixes the user folder (with the approval key), the git program and, when it is not in its usual place,
+the vault, so that a variable set for one git command (`AGENTREADY_HOME`, `PATH`, `GIT_EXEC_PATH`, `AGENTREADY_VAULT`)
+gives the hooks no other key, git or rules. `hooks repair` keeps what the shims have; after you moved the user folder, run
+`agentready hooks install --replace` in your own terminal. A hook manager that calls the engine directly has no such
+pins.
+
 ## Bypass for a human
 
 If AgentReady blocks all work because of a bug, a human can run one git command without any hook:
@@ -199,4 +246,5 @@ the event log records each refusal (`hook.blocked`) with its code. See [limits.m
 |---|---|
 | `AGENTREADY_ENGINE` | absolute path written into the shims (default: the running binary) |
 | `AGENTREADY_TOKEN` | set by the engine for its own guarded git commands; useless without the sealed token file |
+| `AGENTREADY_PIN_HOME`, `AGENTREADY_PIN_GIT`, `AGENTREADY_PIN_GIT2` | set by the shims for the engine they start: the user folder and the git program recorded when the hooks were installed |
 | `AGENTREADY_IN_ENGINE` | set for git commands the engine runs, so that `post-commit` does not record what the engine records itself; it allows nothing |

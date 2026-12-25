@@ -155,6 +155,15 @@ func TestUserDirOverrideAndPrivateKeys(t *testing.T) {
 	if err != nil || got != dir {
 		t.Fatal(got, err)
 	}
+	pinned := t.TempDir()
+	t.Setenv(PinnedHomeEnv, pinned) // what a hook shim fixes comes before the variable of one command
+	if got, err := UserDir(); err != nil || got != pinned {
+		t.Fatal(got, err)
+	}
+	t.Setenv(PinnedHomeEnv, filepath.Join(pinned, "gone"))
+	if got, err := UserDir(); err != nil || got != dir {
+		t.Fatal("a pinned folder that is not there is passed over", got, err)
+	}
 	key := filepath.Join(dir, "keys", "k")
 	if err := WritePrivate(key, []byte("secret")); err != nil {
 		t.Fatal(err)

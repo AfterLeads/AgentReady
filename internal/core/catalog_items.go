@@ -18,6 +18,8 @@ func init() {
 		"AR-E0716": {CatBlocked, "the workflow of {plan} changes only through a change request", "the approval sealed the workflow with the rest of the plan", "open one with 'agentready pcr open', switch the workflow, then 'agentready pcr propose'"},
 		"AR-E0717": {CatUsage, "a workflow needs its reason", "the approval card shows the person why this workflow fits their request: one line of at most {max} characters", "pass --reason \"…\" with one line"},
 		"AR-E0714": {CatBlocked, "{item} cannot be met by a note: {n}", "{why}", "set out the matrix with 'agentready production matrix', give each cell its outcome and test with 'agentready production cell', then record the evidence"},
+		"AR-E0718": {CatHuman, "Lazy mode cannot be switched {way} from here", "{why}", "run 'agentready lazy {way}' in your own terminal; it shows every change first and asks for a code"},
+		"AR-E0719": {CatConflict, "{plan} takes no mandate", "{why}", "{do}"},
 		"AR-E0712": {CatNotFound, "the vault defines no item {ids}", "impact follows identifiers of requirements, criteria, specifications, decisions, features and tasks", "check the spelling of each identifier (an alias also works), then run 'agentready impact' again"},
 		"AR-E0841": {CatBlocked, "{plan} has an approved baseline (revision {rev}); a new revision needs a change request", "after approval a plan changes only through a change request, which carries the diff, the checks and the impact (AR-REQ-0207)", "{do}"},
 		"AR-E0842": {CatBlocked, "{unit} rests on items under change in {pcr}", "{files} changed under the open change request; work on them waits for its decision", "wait for the decision ('agentready pcr show {pcr}'), or work on a task that does not depend on them ('agentready next')"},

@@ -12,6 +12,9 @@
     "kind": "fetch",
     "name": "execute",
     "command": "return await fetch(\"https://example.com\").then(r =\u003e r.status)",
+    "text": [
+      "return await fetch(\"https://example.com\").then(r =\u003e r.status)"
+    ],
     "cwd": "/work/app",
     "agent": {
       "type": "build"

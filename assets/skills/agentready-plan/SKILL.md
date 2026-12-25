@@ -1,6 +1,7 @@
 ---
 name: agentready-plan
 description: Create or change plans and specifications with AgentReady from what the person describes, choosing the workflow (quick change, bug fix, feature, several features, new product, same behaviour, change, import, investigation) itself, through nine checked stages up to a human approval request. Never implements. Use when the user wants something planned, specified, extended, changed or adopted.
+license: 0BSD
 metadata:
   purpose: Plans and specifications
   when: The user describes something to build, fix or change, in their own words, or points to plan documents
@@ -80,7 +81,7 @@ templates are in `references/stages.md`; what the self-check and the review reje
    separate agent or session; you never review your own plan). Fix its findings, propose again and request the next
    round until the verdict is PASS.
 9. **Approval request.** `agentready approval request --plan <plan>`; show the user the card exactly as printed and
-   stop. Only a human approves.
+   stop. Only a human approves, and a plan that grants a Lazy mode mandate only at their own terminal.
 
 ## Under profile lazy
 `agentready status` names the profile. Under `lazy` the engine later approves routine work for the person, so the

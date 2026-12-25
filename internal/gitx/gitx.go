@@ -24,8 +24,42 @@ const MinVersion = "2.34.0"
 
 // Repo is a git working tree.
 type Repo struct {
-	Dir   string   // working directory for git
-	Extra []string // extra environment, e.g. GIT_INDEX_FILE
+	Dir     string        // working directory for git
+	Extra   []string      // extra environment, e.g. GIT_INDEX_FILE
+	Git     string        // the program to run; empty means Program()
+	Env     []string      // the whole environment in place of the process's, when not nil
+	Timeout time.Duration // bounds one command; 0 means five minutes
+
+	genuine bool
+}
+
+// PinnedGitEnv and PinnedGit2Env name the git program the hook shims fix, and the one to use when that is gone, so that
+// a PATH given to one git command cannot put another git in its place.
+const (
+	PinnedGitEnv  = "AGENTREADY_PIN_GIT"
+	PinnedGit2Env = "AGENTREADY_PIN_GIT2"
+)
+
+// Program is the git the engine runs: the pinned one, otherwise git on the PATH.
+func Program() string {
+	for _, k := range []string{PinnedGitEnv, PinnedGit2Env} {
+		if p := platform.Getenv(k); filepath.IsAbs(p) && platform.Exists(p) {
+			return p
+		}
+	}
+	return "git"
+}
+
+// devNull is the null device as git itself names it on every system (git for Windows translates it).
+const devNull = "/dev/null"
+
+// Genuine reads the history as the commits themselves state it. Replacement objects, grafts and the commit-graph file
+// lie in .git, where whoever can write there can use them to give a commit another parent; a decision about a protected
+// branch must not follow them.
+func (r Repo) Genuine() Repo {
+	r.Extra = append(append([]string{}, r.Extra...), "GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+devNull)
+	r.genuine = true
+	return r
 }
 
 // Error is a git command that exited non-zero.
@@ -143,7 +177,21 @@ func (r Repo) Run(args ...string) (string, error) {
 
 // RunBytes runs git with optional standard input and returns raw standard output.
 func (r Repo) RunBytes(stdin []byte, args ...string) ([]byte, error) {
-	c := platform.Cmd{Args: append(append([]string{"git"}, longPaths...), args...), Dir: r.Dir, Env: r.inherited(), Extra: append(append([]string{}, baseEnv...), r.Extra...), Timeout: 5 * time.Minute}
+	prog, env, timeout := r.Git, r.Env, r.Timeout
+	if prog == "" {
+		prog = Program()
+	}
+	if env == nil {
+		env = r.inherited()
+	}
+	if timeout == 0 {
+		timeout = 5 * time.Minute
+	}
+	argv := append([]string{prog}, longPaths...)
+	if r.genuine {
+		argv = append(argv, "-c", "core.commitGraph=false")
+	}
+	c := platform.Cmd{Args: append(argv, args...), Dir: r.Dir, Env: env, Extra: append(append([]string{}, baseEnv...), r.Extra...), Timeout: timeout}
 	if stdin != nil {
 		c.Stdin = bytes.NewReader(stdin)
 	}
@@ -153,6 +201,9 @@ func (r Repo) RunBytes(stdin []byte, args ...string) ([]byte, error) {
 			return nil, core.M("AR-E0301", "{min}", MinVersion)
 		}
 		return nil, core.Internal(err)
+	}
+	if res.TimedOut {
+		return res.Stdout, &Error{Args: args, Code: res.ExitCode, Stderr: "no answer within " + timeout.String()}
 	}
 	if res.ExitCode != 0 {
 		return res.Stdout, &Error{Args: args, Code: res.ExitCode, Stderr: string(res.Stderr)}
@@ -178,17 +229,22 @@ func Wrap(err error) error {
 		return nil
 	}
 	if ge, ok := err.(*Error); ok {
-		return core.M("AR-E0304", "{cmd}", "git "+strings.Join(ge.Args, " "), "{reason}", firstLine(ge.Stderr))
+		return core.M("AR-E0304", "{cmd}", "git "+strings.Join(ge.Args, " "), "{reason}", Reason(ge.Stderr))
 	}
 	return err
 }
 
-func firstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return s[:i]
+// Reason is the line of git's output that says what went wrong: the first that is no hint or warning. ssh and a remote
+// speak before git's own summary.
+func Reason(stderr string) string {
+	for _, l := range strings.Split(stderr, "\n") {
+		l = strings.TrimSpace(l)
+		low := strings.ToLower(l)
+		if l != "" && !strings.HasPrefix(low, "hint:") && !strings.HasPrefix(low, "warning:") {
+			return strings.TrimPrefix(l, "fatal: ")
+		}
 	}
-	return s
+	return "git gave no reason"
 }
 
 var versionRE = regexp.MustCompile(`(\d+)\.(\d+)(?:\.(\d+))?`)
@@ -239,7 +295,14 @@ func CheckVersion() (string, error) {
 	return v, nil
 }
 
-// TopLevel returns the root of the working tree containing dir, or "" when dir is not in a repository.
+// noWorkTree reports whether git found no working tree, as opposed to one it could not look at: a settings file it
+// cannot read or a folder that belongs to someone else is a problem to name, not a missing project.
+func (e *Error) noWorkTree() bool {
+	return strings.Contains(e.Stderr, "not a git repository") || strings.Contains(e.Stderr, "must be run in a work tree")
+}
+
+// TopLevel returns the root of the working tree containing dir, or "" when dir is not in a repository. Any other
+// failure of git is an error that names git's reason.
 func TopLevel(dir string) (string, error) {
 	key, cache := filepath.Clean(dir), cacheable(dir)
 	if cache {
@@ -249,10 +312,10 @@ func TopLevel(dir string) (string, error) {
 	}
 	out, err := Repo{Dir: dir}.Run("rev-parse", "--show-toplevel")
 	if err != nil {
-		if _, isGit := err.(*Error); isGit {
+		if ge, isGit := err.(*Error); isGit && ge.noWorkTree() {
 			return "", nil
 		}
-		return "", err
+		return "", Wrap(err)
 	}
 	if cache && out != "" {
 		rememberTopLevel(key, out)

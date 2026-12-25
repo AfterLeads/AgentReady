@@ -51,7 +51,7 @@ written back in the tool's own format.
 |---|---|
 | `pre-tool` | The guard decides; a denial or an ask is recorded as `guard.decision` |
 | `session-start` | Answers the orientation: the status in at most 40 lines, ending with the next command and the file to read |
-| `user-prompt` | A message that is exactly `approve <ID>` or `deny <ID> [note]` decides that approval through the `prompt-hook` channel, when `approval.channels` lists it; anything else is ignored |
+| `user-prompt` | Answers a [chat command](#chat-commands) the person typed, and keeps the message from the agent where the tool allows it; anything else passes |
 | `post-tool` | Notes the shell command; observations are folded into one `cmd.observed` event at the next checkpoint |
 | `stop`, `session-end` | Records a checkpoint for the leased task; `stop` also runs the stop gates (below) |
 | `pre-compact` | Records a checkpoint and answers the orientation |
@@ -92,6 +92,46 @@ Choices made where the tools differ:
   reason. Copilot gets `deny` and `ask` as they are.
 - Shell commands seen after the fact are buffered in the vault's `tmp/observed.jsonl` (the last 50) instead of
   being committed one by one, so a busy session does not create a vault commit per command.
+
+## Chat commands
+
+In a tool with hooks you steer AgentReady from the chat. The command is read from the message you type, before the
+agent sees it, and AgentReady writes the answer itself, so it costs no model call where the tool lets a hook answer.
+
+| Command | What it does | Who |
+|---|---|---|
+| `/agentready-lazy` | How Lazy mode stands and what waits on you | anyone |
+| `/agentready-lazy on` | Switches Lazy mode on, with every setting it needs | only you |
+| `/agentready-lazy off` | Switches it off and puts your earlier settings back | anyone; the stricter settings go back only for you |
+| `/agentready-lazy report`, `seen` | What was merged for you since your last look; `seen` shows it, and the same command again records that you looked | anyone; `seen` only you |
+| `/agentready-status` | The project's state, what waits on you and the next step | anyone |
+| `/agentready-approve [ID]` | Lists what waits; with an ID, shows AgentReady's own card of it, and the same command again within 30 minutes approves it | only you |
+| `/agentready-deny ID <what you saw>` | Denies it; the agent gets your words | only you |
+| `/agentready-answer [n] [text]` | Lists the agent's open questions, or answers one | only you |
+| `/agentready-stop [why]` | Stops all agent work at once; clearing it is yours, at the terminal | anyone |
+
+**Why an agent cannot use them.** The command files do nothing by themselves: only the tool's own hook for a typed
+message starts anything. A message counts as yours only when the tool says that a person typed it: a subagent's prompt,
+a run without a person, another agent tool's session and, in OpenCode, a command that arrives while the agent is
+running a tool are refused for everything that is yours alone. The guard denies an agent the commands and tools that
+would write such a message ([guard.md](guard.md)). A program the agent wrote, running as you outside a sandbox, can still
+call the hook; see [limits.md](limits.md) for what lowers that risk.
+
+**What stays at your terminal**, because it widens what the engine may do or undoes a safeguard: approving a plan that
+grants a Lazy mode mandate (you can turn it down in the chat), `mandate grant`, any other policy approval, `stop --clear`, turning a merge down,
+`remote trust` and `key rotate`. `approve`, `deny` and `seen` work in the chat only while `approval.channels` lists
+`prompt-hook`; without it the command shows the card and names the terminal command.
+
+| Tool | How you type them |
+|---|---|
+| Claude Code, Gemini CLI | `/agentready-…` from the command list |
+| OpenCode (with the plugin) | `/agentready-…` from the command list; a command without anything after it takes Enter twice, once to pick it and once to send it |
+| Codex CLI (with hooks) | without the slash: `agentready-lazy on`, because Codex keeps `/` for its own commands |
+| Cursor | `/agentready-…`; some versions do not run every hook, so check with `agentready status` when no answer comes |
+| GitHub Copilot | as a message; the agent passes the answer on, so `approve`, `deny` and `seen` are done at the terminal |
+| Cline | as a message, on macOS and Linux |
+
+Except in OpenCode, the older messages `approve AR-APR-0001` and `deny AR-APR-0001 the reason` work the same way.
 
 ## Tools
 
@@ -148,10 +188,12 @@ deleted, not executable), Claude Code blocks the call instead of running it ungu
 by its absolute path, a program named `agentready` earlier on the search path is never run by the hooks. After
 moving the engine, run `agentready adapter update`; `doctor` reports a hook that no longer answers.
 
-**Approving from the chat.** With `prompt-hook` in `approval.channels`, a chat message that is exactly
-`approve AR-APR-0001` (or `deny AR-APR-0001 the reason`) decides that approval as the human, sealed as usual, with
-channel `prompt-hook`. The same words inside a longer message, or on several lines, decide nothing. Adding the
-channel is a policy change, approved at a terminal; policy approvals themselves are never decided from the chat.
+**Approving from the chat.** With `prompt-hook` in `approval.channels`, `/agentready-approve AR-APR-0001` shows
+AgentReady's own card, and the same command again approves it, sealed as usual, with channel `prompt-hook`. The first
+message only shows the card, so that you decide on what AgentReady says and not on what the agent says about it; a card
+that changed in between is shown again. The same words inside a longer message, or on several lines, decide nothing.
+Adding the channel is a policy change, approved at a terminal; policy approvals themselves are never decided from the
+chat. See [Chat commands](#chat-commands).
 
 **Checkpoints.** After each shell call the hook notes the command (never its output) and takes a checkpoint when
 `limits.checkpoint_minutes` have passed since the hook's last one. `Stop`, `PreCompact` and `SessionEnd` always
@@ -166,34 +208,41 @@ command that restores it.
 
 ## OpenCode
 
-`agentready adapter install opencode` targets OpenCode's current configuration format (V2, checked December 2026):
+`agentready adapter install opencode` writes the files for the major version that `opencode --version` reports, 1.x or
+2.x (checked December 2026). When OpenCode is not found it writes them for 2.x and says so; OpenCode 1.x does not
+start with that form, so run `agentready adapter update opencode` in a terminal that finds OpenCode. After a change of
+OpenCode's major version, `adapter status` and `doctor` ask for the same update.
 
 - the five skills in `.opencode/skills/` and a thin command per skill in `.opencode/commands/` (`/agentready-start`
   and so on), for clients that do not offer skills as slash commands;
-- the four roles in `.opencode/agents/`; the reviewer and the explorer are subagents with `permissions` that deny
+- the four roles in `.opencode/agents/`; the reviewer and the explorer are subagents with `permissions` (1.x:
+  `permission`) that deny
   edits and allow only the read-only `agentready` commands (with `help` and `explain`; the reviewer also runs the
   plan checks). A rule matches a whole command, so these roles run one command per call, without pipes or `&&`. A
   subagent shares its parent's folder, so the reviewer passes `--session <its id>` on every command: without it a
   command acts for the implementer's session;
 - its part of `opencode.json` (or `.opencode/opencode.json` when `opencode.json` is tracked): an `instructions`
-  entry for `.agentready/AGENTREADY.md`, and deny rules in the ordered `permissions` list, generated from the guard
-  policy the same way as for Claude Code (`shell` command prefixes, `read` secret files, `edit` the vault's own
-  paths).
+  entry for `.agentready/AGENTREADY.md`, and deny rules, generated from the guard policy the same way as for Claude
+  Code (`shell` command prefixes, `read` secret files, `edit` the vault's own paths). They go into the ordered
+  `permissions` list of 2.x, or into the `permission` patterns per tool of 1.x.
 
 OpenCode applies the last rule that matches, so AgentReady's rules are appended after yours: a broad allow of yours
-does not undo them. Rules you put under an agent in `agents.<id>.permissions` come later still and can; keep them
-narrow. A configuration file with comments (JSONC) is refused rather than rewritten without them.
+does not undo them. A single word of yours for a tool of 1.x (`"bash": "ask"`) stays as the first of its patterns, and
+taking the adapter out gives your file back as it was. Rules you put under an agent in `agents.<id>.permissions` come
+later still and can; keep them narrow. A configuration file with comments (JSONC) is refused rather than rewritten
+without them.
 
 **The live guard plugin.** OpenCode has no command hooks; it loads plugins. `agentready adapter install opencode
 --with plugin` adds `.opencode/plugins/agentready.ts`, which calls `agentready hook agent --tool opencode` by the
-engine's absolute path (or `AGENTREADY_BIN`):
+engine's absolute path:
 
 - every tool call goes through the guard before it runs; when the engine cannot answer in 15 seconds, the call is
   blocked. A call the guard asks about shows OpenCode's own permission prompt on 2.x where it has one, and is
   blocked with the reason on 1.x, whose plugins cannot ask;
 - each model request carries the orientation, and a compaction keeps it (`pre-compact` also takes a checkpoint);
-- a message that is exactly `approve <ID>` or `deny <ID> [note]` decides the approval through `prompt-hook`, as for
-  Claude Code; the prompt of a subagent's session, which an agent writes, never does;
+- the [chat commands](#chat-commands) are commands of the plugin itself: OpenCode hands them over before a model is
+  called, and AgentReady's answer appears in the chat. Other text, such as a plain `approve <ID>`, the prompt of a
+  subagent's session or a command that arrives while the agent runs a tool, decides nothing;
 - when the agent ends its turn, the stop gates run and their failures go back to it; a subagent's session counts
   for the session that started it.
 
@@ -210,9 +259,10 @@ hold).
 OpenCode 1.x and 2.x load plugins differently, so the plugin is written for the major version `opencode --version`
 reports. It is written only when its self-test passes: OpenCode answers its version, and the engine at its recorded
 path denies a write to the vault's `config.yaml` and allows a read of `README.md` when called as the plugin calls it.
-Otherwise the plugin is left out (and one written before is taken out) and the install says why. `adapter status`
-runs the self-test again and shows it as `Plugin`; `doctor` warns when it fails. After installing or upgrading
-OpenCode, run `agentready adapter update opencode`. `--with none` turns the plugin off (a human decision, asked at the terminal like `adapter remove`).
+Otherwise a new plugin is left out, one that is in place stays (so that nobody switches the live guard off by making
+the test fail), and the install says why. `adapter status` runs the self-test again and shows it as `Plugin`; `doctor`
+warns when it fails. After installing or upgrading OpenCode, run `agentready adapter update opencode`. `--with none`
+turns the plugin off (a human decision, asked at the terminal like `adapter remove`).
 
 **Without the plugin.** A call is not checked by the guard as it happens: the declarative rules and the git hooks
 are the enforcement, and the agent identity, approval from the chat and automatic checkpoints are not available.
@@ -232,9 +282,8 @@ The orientation comes from the first command, `agentready session start`.
   root.
 
 Cursor's hooks are best effort: some versions have been reported not to fire every hook, so the git hooks and the
-engine's gates stay the enforcement. When `approval.channels` lists `prompt-hook`, a chat message that is exactly
-`approve <ID>` or `deny <ID>` decides the approval, but Cursor's prompt hook cannot answer in the chat, so check the
-result with `agentready status`.
+engine's gates stay the enforcement. The same holds for the [chat commands](#chat-commands): when no answer comes, check
+with `agentready status`.
 
 ## Codex CLI
 
@@ -248,9 +297,8 @@ have marked as trusted:
   still check what they do.
 - `--with hooks`: its part of `.codex/hooks.json`: `PreToolUse` for every tool (shell commands and `apply_patch`,
   whose patch is read for the files it adds, changes and deletes), `SessionStart` for the orientation, and the
-  record-keeping events, and `UserPromptSubmit`, so `approve <ID>` in the chat works as in Claude Code when
-`approval.channels` lists `prompt-hook`. Codex runs a new hook only after you review and trust it with `/hooks` in
-Codex.
+  record-keeping events, and `UserPromptSubmit` for the [chat commands](#chat-commands), typed without the slash. Codex
+  runs a new hook only after you review and trust it with `/hooks` in Codex.
 
 ```
 agentready adapter install codex --with agents,hooks
@@ -261,9 +309,9 @@ the terminal like `adapter remove`).
 
 ## Gemini CLI, GitHub Copilot, Cline and Windsurf
 
-- **Gemini CLI** runs the hooks in `.gemini/settings.json`: `BeforeTool` for every tool (shell commands, file
-  writes, edits and reads), `BeforeAgent` (prompt approvals), `SessionStart` (orientation), `AfterAgent` (stop
-  gates) and the record-keeping events. Skills come from `.agents/skills/`, and the pointer block goes into
+- **Gemini CLI** runs the hooks in `.gemini/settings.json`: `BeforeTool` for every tool (shell commands, file writes,
+  edits and reads), `BeforeAgent` (the [chat commands](#chat-commands)), `SessionStart` (orientation), `AfterAgent`
+  (stop gates) and the record-keeping events. Skills come from `.agents/skills/`, and the pointer block goes into
   `GEMINI.md` unless git tracks it; the orientation then still arrives with `SessionStart`.
 - **GitHub Copilot** (the coding agent and Copilot CLI) runs `.github/hooks/agentready.json`, whose hooks have a
   bash and a PowerShell form so they run on every platform. The rules go into an instructions file of their own,

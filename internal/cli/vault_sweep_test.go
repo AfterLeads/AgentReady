@@ -1,9 +1,11 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -396,5 +398,43 @@ func TestAR_AC_01143_VaultCommitsUseTheEngineIdentityWhateverTheUserConfigured(t
 	}
 	if sig := testkit.Git(t, vault, "log", "-1", "--format=%G?"); sig != "N" {
 		t.Fatalf("the vault commit is signed: %q", sig)
+	}
+}
+
+// A folder with no code gives detection nothing to run, and only a human may add gates. Init writes the built-in
+// repository checks and the secrets scan instead of no gate, so a new task names gates that exist and the agent can
+// write and propose the first plan before the project has a build.
+func TestInitWithNothingDetectedWritesTheBuiltInChecks(t *testing.T) {
+	testkit.Isolate(t)
+	empty := t.TempDir()
+	r := &testkit.Runner{Dir: empty}
+	r.Must(t, "init")
+	cfg := data(t, r.Must(t, "config", "get", "gate_profiles", "--json"))
+	b, _ := json.Marshal(cfg)
+	for _, w := range []string{`"task":["files","conflicts","secrets"]`, `"merge":["files","conflicts","portability","text","secrets"]`} {
+		if !strings.Contains(string(b), w) {
+			t.Fatalf("gate_profiles has no %s: %s", w, b)
+		}
+	}
+	text, err := os.ReadFile(filepath.Join(empty, ".agentready", "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if regexp.MustCompile(`(?m)^\s+confirm: true`).Match(text) || !strings.Contains(string(text), "run: builtin:secrets") {
+		t.Fatalf("built-in checks need no confirmation:\n%s", text)
+	}
+	if res := r.Must(t, "config", "validate"); !strings.Contains(res.Stdout, "5 gates") {
+		t.Fatalf("validate: %s", res.Stdout)
+	}
+	if res := r.Must(t, "status"); strings.Contains(res.Stdout, "not confirmed") {
+		t.Fatalf("status asks to confirm a built-in check:\n%s", res.Stdout)
+	}
+
+	// A project whose detection proposes commands keeps exactly those.
+	existing := testkit.ExistingProject(t)
+	(&testkit.Runner{Dir: existing}).Must(t, "init")
+	text, _ = os.ReadFile(filepath.Join(existing, ".agentready", "config.yaml"))
+	if strings.Contains(string(text), "builtin:") {
+		t.Fatalf("detected gates are not replaced:\n%s", text)
 	}
 }

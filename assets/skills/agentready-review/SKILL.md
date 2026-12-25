@@ -1,6 +1,7 @@
 ---
 name: agentready-review
 description: Review a feature or a plan independently and adversarially with AgentReady, run the verification yourself, answer every checklist and record findings with evidence, then submit a verdict. Use as the Reviewer, never for work you wrote yourself.
+license: 0BSD
 metadata:
   purpose: Independent review
   when: A review was requested and you are the Reviewer

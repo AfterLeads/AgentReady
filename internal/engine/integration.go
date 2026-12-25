@@ -26,6 +26,21 @@ func IsIntegration(branch string) bool { return strings.HasPrefix(branch, Integr
 // then branch from and merge into their phase's integration branch; one approval at the phase gate covers it.
 func (e *Engine) integrationMode() bool { return e.Policy().Granularity == "phase" }
 
+// phaseIntegrates reports whether a phase works on its integration branch: in integration-branch mode, and also after
+// the mode was left (Lazy mode switched off, another profile) once a feature of the phase targets that branch. Its merged
+// features are only there, so the phase finishes as it began.
+func (e *Engine) phaseIntegrates(s *items.Set, phase, branch string) bool {
+	if e.integrationMode() {
+		return true
+	}
+	for id, f := range s.Features {
+		if fs := e.State.Features[id]; f.Phase == phase && fs != nil && fs.Branch != "" && e.targetOf(fs) == branch {
+			return true
+		}
+	}
+	return false
+}
+
 // featureIntegration returns the integration branch a feature works against in integration-branch mode.
 func (e *Engine) featureIntegration(s *items.Set, f *items.Feature) (string, error) {
 	if f.Phase == "" {

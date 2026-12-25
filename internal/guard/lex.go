@@ -2,7 +2,6 @@ package guard
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 )
 
@@ -36,12 +35,31 @@ type tok struct {
 	whole bool
 	// quoted is set when the word is nothing but one quoted string: in PowerShell a value, never a command.
 	quoted bool
-	body   string // here-document body, on a "<<" redirection
+	lit    bool   // some part of the word is quoted or escaped
+	refs   []ref  // what the shell fills in inside the word
+	brace  bool   // an unquoted "{" in a POSIX word, which the shell may expand to several words
+	glob   bool   // an unquoted "*", "?" or "[" in a POSIX word
+	proc   bool   // a process substitution (<(…) or >(…)): the word names a file with the command's output
+	call   bool   // PowerShell's "&" stands in front of the word, so it is run whatever it is
+	body   string // here-document body, on a "<<" redirection; its refs and subs are those of the body
+}
+
+// listSep stands in a PowerShell word for a comma outside quotes, which makes the word a list of values.
+const listSep = "\x1f"
+
+// ref is one place in a word that the shell fills in when the command runs: a variable, or the substitution subs[sub].
+type ref struct {
+	at, end int    // where it stands in the word's value
+	name    string // the variable's name; "" for a substitution or an expansion the guard does not follow
+	other   string // the default of ${name:-other}
+	sub     int    // the substitution's index, or -1
+	open    rune   // what opens the substitution: '$' or '(' (its output or value), '{' (a script block), '<' (a file)
+	quoted  bool   // inside double quotes: its value stays one word
 }
 
 // psAssignHead is the target of a PowerShell assignment with its operator but the "=": $a, $env:NAME, $a.b, $a[0],
 // ${a b}, then optionally + - * / % or ??.
-var psAssignHead = regexp.MustCompile(`^\$[A-Za-z_{][\w:{}.\[\]]*([-+*/%]|\?\?)?$`)
+var psAssignHead = newPattern(`^\$[A-Za-z_{][\w:{}.\[\]]*([-+*/%]|\?\?)?$`)
 
 type lexer struct {
 	s       []rune
@@ -49,6 +67,8 @@ type lexer struct {
 	d       Dialect
 	out     []tok
 	pending []int // indexes of "<<" redirections whose body starts after the next newline
+	call    bool  // PowerShell's "&" was just read
+	scan    *scanner
 }
 
 // lex splits a command into words, separators and redirections, honouring the dialect's quoting.
@@ -67,12 +87,51 @@ func (l *lexer) peek(k int) rune {
 	return 0
 }
 
+// join takes line continuations (a backslash and a newline, which a POSIX shell drops wherever they stand outside
+// single quotes) out of the operator at the cursor (n characters at most) or, for n = 2, out of a "$" and the
+// character after it, by moving those characters to the right and the cursor with them.
+func (l *lexer) join(n int) {
+	if l.d != POSIX {
+		return
+	}
+	var keep [4]rune
+	k, cut := 0, false
+	j := l.i
+	for ; j < len(l.s) && k < n; j++ {
+		if l.s[j] == '\\' {
+			if j+1 >= len(l.s) || l.s[j+1] != '\n' {
+				break
+			}
+			j++
+			cut = true
+			continue
+		}
+		if k > 0 && n > 2 && !strings.ContainsRune("&|;<>-(", l.s[j]) {
+			break // the operator ends here
+		}
+		keep[k] = l.s[j]
+		k++
+	}
+	if cut {
+		l.i = j - k
+		copy(l.s[l.i:], keep[:k])
+	}
+}
+
+// continued reports whether the line goes on after the cursor's character: "\" in POSIX shell, "^" in cmd.exe.
+func (l *lexer) continued() bool {
+	return l.peek(1) == '\n' && (l.d == POSIX && l.peek(0) == '\\' || l.d == Cmd && l.peek(0) == '^')
+}
+
 func (l *lexer) emitSep(v string) {
 	l.out = append(l.out, tok{kind: tSep, val: v})
 }
 
 func (l *lexer) run() error {
 	for l.i < len(l.s) {
+		if strings.ContainsRune("&|;<>", l.s[l.i]) {
+			l.join(4)
+		}
 		c := l.s[l.i]
 		switch {
 		case c == '\n':
@@ -83,19 +142,13 @@ func (l *lexer) run() error {
 			}
 		case c == ' ' || c == '\t' || c == '\r':
 			l.i++
-		case c == '\\' && l.d == POSIX && l.peek(1) == '\n':
+		case l.continued() || c == '`' && l.d == PowerShell && l.peek(1) == '\n':
 			l.i += 2 // line continuation
-		case c == '`' && l.d == PowerShell && l.peek(1) == '\n':
-			l.i += 2
-		case c == '^' && l.d == Cmd && l.peek(1) == '\n':
-			l.i += 2
 		case c == '<' && l.d == PowerShell && l.peek(1) == '#':
 			// A block comment <# … #>: what follows it on the line still runs.
-			end := strings.Index(string(l.s[l.i+2:]), "#>")
-			if end < 0 {
+			if l.i = l.after("#>", l.i+2); l.i < 0 {
 				return errUnparsable
 			}
-			l.i += 2 + len([]rune(string(l.s[l.i+2:])[:end])) + 2
 		case c == '#' && l.d != Cmd:
 			for l.i < len(l.s) && l.s[l.i] != '\n' {
 				l.i++
@@ -117,6 +170,7 @@ func (l *lexer) run() error {
 			}
 			if c == '&' && l.d == PowerShell { // the call operator
 				l.i++
+				l.call = true
 				continue
 			}
 			start := l.i
@@ -136,6 +190,7 @@ func (l *lexer) run() error {
 					continue
 				}
 			}
+			w.call, l.call = l.call, false
 			l.out = append(l.out, w)
 		}
 	}
@@ -257,10 +312,15 @@ func (l *lexer) redirect(op string) error {
 	return nil
 }
 
-// heredocs reads the bodies of the here-documents opened on the line just ended.
+// heredocs reads the bodies of the here-documents opened on the line just ended. The shell fills in the variables and
+// substitutions of a body whose delimiter has no quotes, as in a double-quoted string.
 func (l *lexer) heredocs() error {
 	for _, at := range l.pending {
-		delim := l.out[at+1].val
+		word := l.out[at+1]
+		delim := word.val
+		if len(word.subs) > 0 {
+			return errUnparsable // the shell takes the delimiter as it is written
+		}
 		strip := strings.HasSuffix(l.out[at].val, "<<-")
 		var body []string
 		found := false
@@ -270,12 +330,12 @@ func (l *lexer) heredocs() error {
 				end++
 			}
 			line := string(l.s[l.i:end])
+			last := end == len(l.s)
 			l.i = min(end+1, len(l.s))
-			check := line
 			if strip {
-				check = strings.TrimLeft(line, "\t")
+				line = strings.TrimLeft(line, "\t")
 			}
-			if check == delim {
+			if line == delim || last && strings.TrimRight(line, " \t") == delim { // the last line of a substitution: "EOF )"
 				found = true
 				break
 			}
@@ -284,10 +344,31 @@ func (l *lexer) heredocs() error {
 		if !found {
 			return errUnparsable
 		}
-		l.out[at].body = strings.Join(body, "\n")
+		op := &l.out[at]
+		op.body = strings.Join(body, "\n")
+		if !word.lit && strings.ContainsAny(op.body, "$`\\") {
+			t, err := expansions(op.body, l.d)
+			if err != nil {
+				return err
+			}
+			op.body, op.refs, op.subs = t.val, t.refs, t.subs
+		}
 	}
 	l.pending = nil
 	return nil
+}
+
+// expansions reads text that the shell expands as in double quotes while a quote in it is an ordinary character: a
+// here-document's body, or the inside of a "${…}".
+func expansions(text string, d Dialect) (tok, error) {
+	l := &lexer{s: []rune(text), d: d}
+	var b strings.Builder
+	t := tok{kind: tWord, quoted: true}
+	if err := l.dquote(&b, &t, false); err != nil {
+		return t, err
+	}
+	t.val = b.String()
+	return t, nil
 }
 
 // word reads one word, unquoting it and collecting the substitutions inside it.
@@ -299,6 +380,16 @@ func (l *lexer) word() (tok, error) {
 	quoted := false
 loop:
 	for l.i < len(l.s) {
+		if l.continued() {
+			l.i += 2
+			continue
+		}
+		switch l.s[l.i] {
+		case '&', '|', ';', '<', '>':
+			l.join(4)
+		case '$':
+			l.join(2)
+		}
 		c := l.s[l.i]
 		if isSpace(c) || c == '\n' {
 			break
@@ -322,8 +413,32 @@ loop:
 		}
 		parts++
 		switch {
+		case l.d == PowerShell && c == '@' && l.hereString() > 0:
+			subOnly, quoted, t.lit = false, parts == 1, true
+			start, end := l.hereString(), l.after("\n"+string(l.s[l.i+1])+"@", l.i+2)
+			if end < 0 {
+				return t, errUnparsable
+			}
+			text := string(l.s[start:max(start, end-3)])
+			if l.s[l.i+1] == '"' {
+				in, err := expansions(text, l.d)
+				if err != nil {
+					return t, err
+				}
+				for _, r := range in.refs {
+					r.at, r.end = r.at+b.Len(), r.end+b.Len()
+					if r.sub >= 0 {
+						r.sub += len(t.subs)
+					}
+					t.refs = append(t.refs, r)
+				}
+				t.subs = append(t.subs, in.subs...)
+				text = in.val
+			}
+			b.WriteString(text)
+			l.i = end
 		case c == '\'' && l.d != Cmd:
-			subOnly, quoted = false, parts == 1
+			subOnly, quoted, t.lit = false, parts == 1, true
 			end := l.find('\'', l.i+1)
 			if end < 0 {
 				return t, errUnparsable
@@ -333,13 +448,17 @@ loop:
 			if l.d == PowerShell && l.i < len(l.s) && l.s[l.i] == '\'' { // '' inside a PowerShell literal
 				b.WriteRune('\'')
 			}
-		case c == '"':
-			subOnly, quoted = false, parts == 1
-			if err := l.dquote(&b, &t); err != nil {
+		case c == '"', c == '$' && l.d == POSIX && l.peek(1) == '"': // $"…" is translated text
+			if c == '$' {
+				l.i++
+			}
+			l.i++
+			subOnly, quoted, t.lit = false, parts == 1, true
+			if err := l.dquote(&b, &t, true); err != nil {
 				return t, err
 			}
 		case c == '$' && l.d == POSIX && l.peek(1) == '\'':
-			subOnly = false
+			subOnly, t.lit = false, true
 			end := l.i + 2
 			for end < len(l.s) && l.s[end] != '\'' {
 				if l.s[end] == '\\' {
@@ -352,20 +471,25 @@ loop:
 			}
 			b.WriteString(ansiC(l.s[l.i+2 : end]))
 			l.i = end + 1
-		case (c == '$' && l.peek(1) == '(' && l.d != Cmd) || (c == '@' && l.peek(1) == '(' && l.d == PowerShell):
+		case c == '$' && l.d == POSIX && l.peek(1) == '(':
+			whole, err := l.substitution(&b, &t, false)
+			if err != nil {
+				return t, err
+			}
+			subOnly = subOnly && whole
+		case (c == '$' || c == '@') && l.peek(1) == '(' && l.d == PowerShell:
 			inner, err := l.balanced(l.i+2, '(', ')')
 			if err != nil {
 				return t, err
 			}
-			t.subs = append(t.subs, inner)
-			b.WriteString("$()")
+			t.addSub(&b, inner, '$', false)
 		case (c == '<' || c == '>') && l.d == POSIX && l.peek(1) == '(':
 			inner, err := l.balanced(l.i+2, '(', ')')
 			if err != nil {
 				return t, err
 			}
-			t.subs = append(t.subs, inner)
-			b.WriteString("$()")
+			t.addSub(&b, inner, '<', false)
+			t.proc = true
 		case (c == '(' || c == '{') && l.d == PowerShell:
 			closer := ')'
 			if c == '{' {
@@ -375,26 +499,20 @@ loop:
 			if err != nil {
 				return t, err
 			}
-			t.subs = append(t.subs, inner)
-			b.WriteString("$()")
+			t.addSub(&b, inner, c, false)
 		case c == '`' && l.d == POSIX:
-			end := l.find('`', l.i+1)
-			if end < 0 {
-				return t, errUnparsable
+			inner, err := l.backtick(false)
+			if err != nil {
+				return t, err
 			}
-			t.subs = append(t.subs, string(l.s[l.i+1:end]))
-			b.WriteString("$()")
-			l.i = end + 1
-		case c == '$' && l.peek(1) == '{' && l.d == POSIX:
+			t.addSub(&b, inner, '$', false)
+		case c == '$' && l.peek(1) == '{' && l.d != Cmd:
 			subOnly = false
-			end := l.find('}', l.i+2)
-			if end < 0 {
-				return t, errUnparsable
+			if err := l.expansion(&b, &t, false); err != nil {
+				return t, err
 			}
-			b.WriteString(string(l.s[l.i : end+1]))
-			l.i = end + 1
 		case c == '\\' && l.d == POSIX:
-			subOnly = false
+			subOnly, t.lit = false, true
 			if l.i+1 < len(l.s) {
 				b.WriteRune(l.s[l.i+1])
 			}
@@ -413,6 +531,18 @@ loop:
 			l.i += 2
 		default:
 			subOnly = false
+			if v, end := l.variable(parts == 1); v != "" {
+				t.addVar(&b, v, false)
+				l.i = end
+				continue
+			}
+			switch {
+			case l.d == POSIX:
+				t.brace = t.brace || c == '{'
+				t.glob = t.glob || c == '*' || c == '?' || c == '['
+			case l.d == PowerShell && c == ',':
+				c = []rune(listSep)[0]
+			}
 			b.WriteRune(c)
 			l.i++
 		}
@@ -423,13 +553,20 @@ loop:
 	return t, nil
 }
 
-// dquote reads a double-quoted string at the cursor.
-func (l *lexer) dquote(b *strings.Builder, t *tok) error {
-	l.i++
+// dquote reads the inside of a double-quoted string and its closing quote; with closed unset it reads to the end of the
+// text, where a quote is an ordinary character.
+func (l *lexer) dquote(b *strings.Builder, t *tok, closed bool) error {
 	for l.i < len(l.s) {
+		if l.d == POSIX && l.continued() {
+			l.i += 2
+			continue
+		}
+		if l.s[l.i] == '$' {
+			l.join(2)
+		}
 		c := l.s[l.i]
 		switch {
-		case c == '"':
+		case c == '"' && closed:
 			if l.d == PowerShell && l.peek(1) == '"' {
 				b.WriteRune('"')
 				l.i += 2
@@ -437,46 +574,256 @@ func (l *lexer) dquote(b *strings.Builder, t *tok) error {
 			}
 			l.i++
 			return nil
-		case c == '\\' && l.d == POSIX && strings.ContainsRune("$`\"\\\n", l.peek(1)):
+		case c == '\\' && l.d == POSIX && l.peek(1) != 0 && (strings.ContainsRune("$`\\", l.peek(1)) || l.peek(1) == '"' && closed):
 			b.WriteRune(l.peek(1))
 			l.i += 2
-		case c == '`' && l.d == PowerShell:
+		case c == '`' && l.d == PowerShell && l.peek(1) != 0:
 			b.WriteRune(l.peek(1))
 			l.i += 2
-		case c == '$' && l.peek(1) == '(' && l.d != Cmd:
+		case c == '$' && l.peek(1) == '(' && l.d == POSIX:
+			if _, err := l.substitution(b, t, true); err != nil {
+				return err
+			}
+		case c == '$' && l.peek(1) == '(' && l.d == PowerShell:
 			inner, err := l.balanced(l.i+2, '(', ')')
 			if err != nil {
 				return err
 			}
-			t.subs = append(t.subs, inner)
-			b.WriteString("$()")
+			t.addSub(b, inner, '$', true)
 		case c == '`' && l.d == POSIX:
-			end := l.find('`', l.i+1)
-			if end < 0 {
-				return errUnparsable
+			inner, err := l.backtick(closed)
+			if err != nil {
+				return err
 			}
-			t.subs = append(t.subs, string(l.s[l.i+1:end]))
-			b.WriteString("$()")
-			l.i = end + 1
+			t.addSub(b, inner, '$', true)
+		case c == '$' && l.d != Cmd && l.peek(1) == '{':
+			if err := l.expansion(b, t, true); err != nil {
+				return err
+			}
 		default:
+			if v, end := l.variable(false); v != "" {
+				t.addVar(b, v, true)
+				l.i = end
+				continue
+			}
 			b.WriteRune(c)
 			l.i++
 		}
 	}
-	return errUnparsable
+	if closed {
+		return errUnparsable
+	}
+	return nil
+}
+
+// scanner returns the reader that finds the ends of nested text; it is kept, so that the whole text has one budget.
+func (l *lexer) scanner() *scanner {
+	if l.scan == nil {
+		l.scan = newScanner(l.s)
+	}
+	return l.scan
+}
+
+// substitution reads a "$(…)" or an arithmetic "$((…))" at the cursor; whole is false for arithmetic, which runs
+// nothing but the substitutions inside it.
+func (l *lexer) substitution(b *strings.Builder, t *tok, quoted bool) (whole bool, err error) {
+	if l.peek(2) == '(' {
+		if end := l.scanner().arith(l.i + 3); end > 0 {
+			text := string(l.s[l.i:end])
+			in, err := expansions(string(l.s[l.i+3:end-2]), l.d)
+			if err != nil {
+				return false, err
+			}
+			l.i = end
+			t.addVar(b, text, quoted)
+			t.subs = append(t.subs, in.subs...)
+			return false, nil
+		}
+	}
+	inner, err := l.balanced(l.i+2, '(', ')')
+	if err == nil {
+		t.addSub(b, inner, '$', quoted)
+	}
+	return true, err
+}
+
+// backtick reads a "`…`" at the cursor and returns its commands, from which the shell takes the backslashes in front of
+// "`", "\" and "$" (and of a quote inside double quotes).
+func (l *lexer) backtick(quoted bool) (string, error) {
+	end := l.scanner().backtick(l.i + 1)
+	if end < 0 {
+		return "", errUnparsable
+	}
+	inner := l.s[l.i+1 : end-1]
+	l.i = end
+	var b strings.Builder
+	for i := 0; i < len(inner); i++ {
+		if inner[i] == '\\' && i+1 < len(inner) && (strings.ContainsRune("`\\$", inner[i+1]) || quoted && inner[i+1] == '"') {
+			i++
+		}
+		b.WriteRune(inner[i])
+	}
+	return b.String(), nil
+}
+
+// expansion reads a "${…}" at the cursor. A substitution inside it ("${x:-$(rm y)}") runs like any other.
+func (l *lexer) expansion(b *strings.Builder, t *tok, quoted bool) error {
+	start := l.i
+	if l.d == PowerShell { // ${env:NAME} and ${a b}: a variable whose name may hold any character
+		end := l.find('}', start+2)
+		if end < 0 {
+			return errUnparsable
+		}
+		name := strings.Map(func(r rune) rune {
+			if nameRune(r, true) || r == ':' {
+				return r
+			}
+			return '_'
+		}, string(l.s[start+2:end]))
+		l.i = end + 1
+		t.addVar(b, "$"+name, quoted)
+		return nil
+	}
+	end := l.scanner().brace(start+2, quoted)
+	if end < 0 { // a quote that closes nothing, such as ${x%'}: up to the first brace
+		if end = l.find('}', start+2) + 1; end == 0 {
+			return errUnparsable
+		}
+	}
+	inner := string(l.s[start+2 : end-1])
+	l.i = end
+	t.addVar(b, strings.ReplaceAll(string(l.s[start:end]), "\\\n", ""), quoted)
+	if strings.Contains(inner, "$(") || strings.Contains(inner, "$\\\n") || strings.Contains(inner, "`") {
+		in, err := expansions(inner, l.d)
+		if err != nil {
+			return err
+		}
+		t.subs = append(t.subs, in.subs...)
+	}
+	return nil
+}
+
+// addSub records a substitution; "$()" stands for its output in the word.
+func (t *tok) addSub(b *strings.Builder, text string, open rune, quoted bool) {
+	t.refs = append(t.refs, ref{at: b.Len(), end: b.Len() + len("$()"), sub: len(t.subs), open: open, quoted: quoted})
+	t.subs = append(t.subs, text)
+	b.WriteString("$()")
+}
+
+// addVar records a variable, which stays in the word as it is written.
+func (t *tok) addVar(b *strings.Builder, text string, quoted bool) {
+	name := strings.Trim(text, "${}%!")
+	other := ""
+	if strings.HasPrefix(text, "${") {
+		for _, op := range []string{":-", "-", ":=", "="} {
+			if n, o, ok := strings.Cut(name, op); ok && isName(n) {
+				name, other = n, o
+				break
+			}
+		}
+		if !isName(name) && !isDigits(name) {
+			name = "" // ${x//a/b}, ${!x} and the like: not followed
+		}
+	} else if strings.HasPrefix(text, "$((") {
+		name = "" // a number the guard does not compute
+	}
+	t.refs = append(t.refs, ref{at: b.Len(), end: b.Len() + len(text), name: name, other: other, sub: -1, quoted: quoted})
+	b.WriteString(text)
+}
+
+// variable returns the plain variable at the cursor as it is written ("$x", "$env:X", "%X%", "!X!") and the place after
+// it, or "". first is set at the start of a word, where PowerShell's "@x" gives a command the values of $x.
+func (l *lexer) variable(first bool) (string, int) {
+	c := l.s[l.i]
+	if l.d == Cmd {
+		if c != '%' && c != '!' {
+			return "", 0
+		}
+		end := l.i + 1
+		for end < len(l.s) && nameRune(l.s[end], end > l.i+1) {
+			end++
+		}
+		if end == l.i+1 || end >= len(l.s) || l.s[end] != c {
+			return "", 0
+		}
+		return string(l.s[l.i : end+1]), end + 1
+	}
+	splat := l.d == PowerShell && c == '@' && first
+	if c != '$' && !splat {
+		return "", 0
+	}
+	if l.d == POSIX && l.peek(1) != 0 && strings.ContainsRune("@*#?$!-0123456789", l.peek(1)) {
+		return string(l.s[l.i : l.i+2]), l.i + 2
+	}
+	name := []rune{'$'}
+	end := l.i + 1
+	for end < len(l.s) {
+		if l.d == POSIX && l.s[end] == '\\' && end+1 < len(l.s) && l.s[end+1] == '\n' {
+			end += 2
+			continue
+		}
+		if !nameRune(l.s[end], len(name) > 1) {
+			break
+		}
+		name = append(name, l.s[end])
+		end++
+	}
+	if len(name) == 1 {
+		return "", 0
+	}
+	if splat && end < len(l.s) && !isSpace(l.s[end]) && !strings.ContainsRune("\n;|&", l.s[end]) {
+		return "", 0
+	}
+	if l.d == PowerShell && end+1 < len(l.s) && l.s[end] == ':' && nameRune(l.s[end+1], false) { // $env:NAME, $script:x
+		for name, end = append(name, ':'), end+1; end < len(l.s) && nameRune(l.s[end], true); end++ {
+			name = append(name, l.s[end])
+		}
+	}
+	return string(name), end
+}
+
+func isName(s string) bool {
+	for i, r := range s {
+		if !nameRune(r, i > 0) {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // balanced returns the text from start to the closer that balances the opener before start, skipping quoted text,
-// and moves the cursor past the closer.
+// comments and here-documents, and moves the cursor past the closer.
 func (l *lexer) balanced(start int, open, closer rune) (string, error) {
+	if l.d == POSIX {
+		end := l.scanner().sub(start)
+		if end < 0 {
+			return "", errUnparsable
+		}
+		l.i = end
+		return string(l.s[start : end-1]), nil
+	}
 	depth := 1
 	for j := start; j < len(l.s); j++ {
 		switch c := l.s[j]; {
-		case c == '\\' && l.d == POSIX:
+		case c == '`':
 			j++
-		case c == '`' && l.d == PowerShell:
-			j++
-		case c == '\'' && l.d != Cmd:
+		case c == '@' && j+1 < len(l.s) && l.hereStringAt(j) > 0:
+			k := l.after("\n"+string(l.s[j+1])+"@", j+2)
+			if k < 0 {
+				return "", errUnparsable
+			}
+			j = k - 1
+		case c == '<' && j+1 < len(l.s) && l.s[j+1] == '#':
+			k := l.after("#>", j+2)
+			if k < 0 {
+				return "", errUnparsable
+			}
+			j = k - 1
+		case c == '#' && (j == start || isSpace(l.s[j-1]) || strings.ContainsRune("\n;|&({", l.s[j-1])):
+			for j+1 < len(l.s) && l.s[j+1] != '\n' {
+				j++
+			}
+		case c == '\'':
 			k := l.find('\'', j+1)
 			if k < 0 {
 				return "", errUnparsable
@@ -485,7 +832,7 @@ func (l *lexer) balanced(start int, open, closer rune) (string, error) {
 		case c == '"':
 			k := j + 1
 			for k < len(l.s) && l.s[k] != '"' {
-				if (l.s[k] == '\\' && l.d == POSIX) || (l.s[k] == '`' && l.d == PowerShell) {
+				if l.s[k] == '`' {
 					k++
 				}
 				k++
@@ -505,6 +852,37 @@ func (l *lexer) balanced(start int, open, closer rune) (string, error) {
 		}
 	}
 	return "", errUnparsable
+}
+
+// hereString returns where the text of a PowerShell here-string (@'…'@ or @"…"@) at the cursor starts, or 0.
+func (l *lexer) hereString() int { return l.hereStringAt(l.i) }
+
+func (l *lexer) hereStringAt(i int) int {
+	if i+2 >= len(l.s) || l.s[i] != '@' || l.s[i+1] != '\'' && l.s[i+1] != '"' {
+		return 0
+	}
+	for i += 2; i < len(l.s) && isSpace(l.s[i]); i++ {
+		continue
+	}
+	if i < len(l.s) && l.s[i] == '\n' {
+		return i + 1
+	}
+	return 0
+}
+
+// after returns the place after the next occurrence of a text from a place on, or -1.
+func (l *lexer) after(text string, from int) int {
+	t := []rune(text)
+search:
+	for j := from; j+len(t) <= len(l.s); j++ {
+		for k, r := range t {
+			if l.s[j+k] != r {
+				continue search
+			}
+		}
+		return j + len(t)
+	}
+	return -1
 }
 
 // ansiC is the value of the inside of a $'…' string: bash's backslash escapes decoded, so that $'\x72m' reads as rm.

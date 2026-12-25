@@ -12,6 +12,13 @@
     "kind": "schedule",
     "name": "automation_create",
     "command": "shell echo x \u003e .agentready/config.yaml",
+    "text": [
+      "echo x \u003e .agentready/config.yaml",
+      "shell",
+      "t",
+      "in 10 minutes",
+      "at"
+    ],
     "cwd": "/work/app",
     "agent": {
       "type": "build"

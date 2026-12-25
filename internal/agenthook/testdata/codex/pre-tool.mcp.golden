@@ -10,6 +10,9 @@
     "tool": "codex",
     "kind": "other",
     "name": "mcp__github__create_issue",
+    "text": [
+      "x"
+    ],
     "cwd": "/work/app",
     "agent": {}
   },

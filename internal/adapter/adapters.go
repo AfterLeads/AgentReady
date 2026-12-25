@@ -30,6 +30,9 @@ type File struct {
 	Mode string
 	// Alt is where the file goes instead when Path is tracked by git (the engine changes no tracked file).
 	Alt string
+	// AltData, when set, renders the content for Alt from the tracked file at Path, which the tool reads beneath it, and
+	// from what the user's own file at Alt says.
+	AltData func(path, alt []byte) []byte
 	// Exec marks a script the tool runs itself (Cline's hooks): it is written executable.
 	Exec bool
 }
@@ -40,6 +43,7 @@ type Input struct {
 	Tree     []Command // the engine's command tree
 	VaultDir string    // the vault directory relative to the project (".agentready")
 	Engine   string    // the engine's absolute path, as hooks call it
+	Home     string    // the user folder with the approval key, which the OpenCode plugin pins
 	// AgentsMD is true when the pointer block goes into AGENTS.md (privacy.agents_md, decided by the engine).
 	AgentsMD bool
 	// Rules is the guard's rule table, from which tool permission rules are generated.
@@ -53,6 +57,9 @@ type Input struct {
 	// PluginFormat is the OpenCode major version the plugin is written for ("1" or "2"), set by the engine only when
 	// the plugin's self-test passed; empty leaves the plugin out.
 	PluginFormat string
+	// OpenCodeMajor is the OpenCode major version opencode.json is written for ("1" or "2"); empty means 2. Version 1
+	// does not start with the permission rules of version 2.
+	OpenCodeMajor string
 }
 
 // With reports whether an optional part is turned on.
@@ -74,6 +81,19 @@ type Tool struct {
 	Files  func(in Input) ([]File, error)
 	// Options are the optional parts a user can turn on with adapter install --with, each with what it adds.
 	Options map[string]string
+	// ChatOption is the optional part the chat commands need, "" when the adapter always has them. ChatRow says how they
+	// work in the tool.
+	ChatOption string
+}
+
+// ChatRow is this tool's cell of the matrix for the chat commands; "—" when it has none.
+func (t *Tool) ChatRow() string {
+	for i, row := range MatrixRows {
+		if strings.HasPrefix(row, "Chat commands") && i < len(t.Matrix) {
+			return t.Matrix[i]
+		}
+	}
+	return "—"
 }
 
 var tools = map[string]*Tool{}
@@ -107,6 +127,7 @@ var MatrixRows = []string{
 	"Guard on tool calls",
 	"Agent identity attested to the guard",
 	"Prompt-hook approval",
+	"Chat commands such as /agentready-lazy",
 	"Session-start orientation",
 	"Automatic checkpoints and command observation",
 }
@@ -135,7 +156,7 @@ func SkillFiles(in Input, dir string) ([]File, error) {
 
 func init() {
 	Register(&Tool{Name: "generic", Summary: "any tool that reads AGENTS.md (pointer block and skills under .agents/skills/)",
-		Matrix: []string{"active", "active", "`AGENTS.md`", "file read", "separate session", "—", "—", "—", "first command", "—"},
+		Matrix: []string{"active", "active", "`AGENTS.md`", "file read", "separate session", "—", "—", "—", "—", "first command", "—"},
 		Files:  genericFiles})
 }
 

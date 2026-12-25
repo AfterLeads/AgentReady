@@ -54,14 +54,41 @@ func RunChained(cwd, name string, args []string, stdin []byte, stdout, stderr io
 	return res.ExitCode, p, nil
 }
 
-// HookTouchesGuardedRefs is the fast pre-filter of reference-transaction: only branches and tags are ever examined.
+// HookTouchesGuardedRefs is the fast pre-filter of reference-transaction: only branches and tags are ever examined. A
+// file system that ignores case takes Refs/Heads/main for refs/heads/main, so the prefix is compared without case.
 func HookTouchesGuardedRefs(updates []hooks.RefUpdate) bool {
 	for _, u := range updates {
-		if strings.HasPrefix(u.Ref, "refs/heads/") || strings.HasPrefix(u.Ref, "refs/tags/") {
+		if r := strings.ToLower(u.Ref); strings.HasPrefix(r, "refs/heads/") || strings.HasPrefix(r, "refs/tags/") {
 			return true
 		}
 	}
 	return false
+}
+
+// HookInRepo refuses to decide when git works on another repository than the one whose vault was found from the
+// hook's directory: 'git --git-dir=<here> --work-tree=<elsewhere>' runs this repository's hooks in the other folder.
+func (e *Engine) HookInRepo() error {
+	dir := e.getenv("GIT_DIR")
+	if dir == "" {
+		return nil // git found the repository from this directory, as the engine did
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(e.Env.Cwd, dir)
+	}
+	common := dir
+	if b, err := os.ReadFile(filepath.Join(dir, "commondir")); err == nil { // a linked worktree
+		if common = strings.TrimSpace(string(b)); !filepath.IsAbs(common) {
+			common = filepath.Join(dir, common)
+		}
+	}
+	own, err := e.commonDir()
+	if err != nil {
+		return err
+	}
+	if common = platform.Canonical(common); common != own && !platform.SameFile(common, own) {
+		return errors.New("git works on " + common + ", but this folder belongs to " + own + "; run git in the project's own folder, without --git-dir and --work-tree")
+	}
+	return nil
 }
 
 // tokenFor returns the valid engine token for ref, or nil.
@@ -329,6 +356,9 @@ func (e *Engine) HookCommitMsg(file string) error {
 		return nil
 	}
 	msg := string(b)
+	if e.getenv("GIT_EDITOR") != ":" { // git sets ":" when no editor opens, and then stores comment lines too
+		msg = hooks.CleanMessage(msg)
+	}
 	trailer := e.Cfg.Git.Commit.Trailer
 	if trailer == "" {
 		trailer = "Refs"
@@ -407,48 +437,25 @@ func (e *Engine) HookPreMergeCommit() error {
 	return nil
 }
 
-// HookRefTx examines the prepared reference transaction: a protected branch is created or moved only with a token or
-// at, or by fast-forward to, its remote-tracking ref; it is never deleted; a tag is deleted only with a token.
+// HookRefTx examines the prepared reference transaction: a protected branch is created or moved only with a token, or
+// to a commit its remote confirms it has on that branch, and then only forward; it is never deleted; a tag is deleted
+// only with a token.
 func (e *Engine) HookRefTx(updates []hooks.RefUpdate) error {
 	for _, u := range updates {
-		switch {
-		case strings.HasPrefix(u.Ref, "refs/heads/"):
-			b := strings.TrimPrefix(u.Ref, "refs/heads/")
-			if !e.protected(b) {
-				continue
+		if b := e.guardedBranch(u.Ref); b != "" {
+			if err := e.guardMove(b, u); err != nil {
+				return err
 			}
-			if u.Deleted() {
-				return core.M("AR-E0956", "{what}", "deleting the protected branch "+b, "{why}", "a protected branch is never deleted",
-					"{do}", "a human removes it from git.protected_branches first (a policy change) if it really must go")
-			}
-			if u.Old == u.New { // rewritten in place (git reset --merge, git merge --abort): nothing moves
-				continue
-			}
-			if t := e.tokenFor(u.Ref); t != nil && (t.New == "" || t.New == u.New) && (t.Old == "" || t.Old == u.Old || u.Created()) {
-				continue
-			}
-			ff := u.Created()
-			if !ff {
-				ff, _ = e.Work.IsAncestor(u.Old, u.New)
-			}
-			if ff && e.atRemoteTip(b, u.New) {
-				continue
-			}
-			what := "moving the protected branch " + b
-			switch {
-			case u.Created():
-				what = "creating the protected branch " + b
-			case !ff:
-				what = "rewriting the protected branch " + b + " (not a fast-forward)"
-			}
-			return core.M("AR-E0956", "{what}", what+" to "+gitx.ShortOid(u.New),
-				"{why}", "only 'agentready merge' moves "+b+", or a fast-forward to "+e.Cfg.Git.Remote+"/"+b+"; this also stops 'git commit --no-verify', resets and force moves",
-				"{do}", "undo the attempt; work on a feature branch and merge with 'agentready merge'")
-		case strings.HasPrefix(u.Ref, "refs/tags/") && u.Deleted():
+			continue
+		}
+		if e.isTag(u.Ref) && u.Deleted() {
 			if t := e.tokenFor(u.Ref); t != nil && (t.Old == "" || t.Old == u.Old || hooks.ZeroOid(u.Old)) {
 				continue
 			}
-			name := strings.TrimPrefix(u.Ref, "refs/tags/")
+			if e.packing(u) {
+				continue
+			}
+			name := u.Ref[len("refs/tags/"):]
 			return core.M("AR-E0956", "{what}", "deleting the tag "+name, "{why}", "tags and archive/ tags are deleted only through an approved request",
 				"{do}", "agentready request delete-tag "+name+" --reason \"…\"")
 		}
@@ -456,22 +463,90 @@ func (e *Engine) HookRefTx(updates []hooks.RefUpdate) error {
 	return nil
 }
 
-// atRemoteTip reports whether oid is the tip of a remote-tracking ref of the branch.
-func (e *Engine) atRemoteTip(branch, oid string) bool {
-	for _, tip := range e.remoteTips(branch) {
-		if tip == oid {
-			return true
+// guardedBranch returns the protected branch that the ref names, or "". Where file names ignore case, refs/heads/Main
+// is written to the file of refs/heads/main.
+func (e *Engine) guardedBranch(ref string) string {
+	const heads = "refs/heads/"
+	if b, ok := strings.CutPrefix(ref, heads); ok && e.protected(b) {
+		return b
+	}
+	if len(ref) <= len(heads) || !strings.EqualFold(ref[:len(heads)], heads) {
+		return ""
+	}
+	for _, b := range e.protectedBranches() {
+		if strings.EqualFold(ref[len(heads):], b) && e.ignoresCase() {
+			return b
 		}
 	}
-	return false
+	return ""
 }
 
-func (e *Engine) remoteTips(branch string) []string {
-	out, err := e.Work.Run("for-each-ref", "--format=%(objectname)", "refs/remotes/*/"+branch)
-	if err != nil || out == "" {
+func (e *Engine) isTag(ref string) bool {
+	const tags = "refs/tags/"
+	return strings.HasPrefix(ref, tags) || (len(ref) > len(tags) && strings.EqualFold(ref[:len(tags)], tags) && e.ignoresCase())
+}
+
+func (e *Engine) ignoresCase() bool {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return true
+	}
+	v, _ := e.Repo.Config("core.ignorecase")
+	return v == "true"
+}
+
+// guardMove decides one update of the protected branch b.
+func (e *Engine) guardMove(b string, u hooks.RefUpdate) error {
+	if u.Deleted() {
+		if e.packing(u) {
+			return nil
+		}
+		return core.M("AR-E0956", "{what}", "deleting the protected branch "+b, "{why}", "a protected branch is never deleted",
+			"{do}", "a human removes it from git.protected_branches first (a policy change) if it really must go")
+	}
+	// Where the branch is now: git passes a zero old value when the caller named none, which is no creation.
+	cur, here, err := e.Work.RevParse("refs/heads/" + b)
+	if err != nil {
+		return err
+	}
+	if u.Old == u.New || (here && cur == u.New) { // rewritten in place (git reset --merge, git pack-refs): nothing moves
 		return nil
 	}
-	return strings.Fields(out)
+	if t := e.tokenFor("refs/heads/" + b); t != nil && (t.New == "" || t.New == u.New) && (t.Old == "" || t.Old == u.Old || u.Created()) {
+		return nil
+	}
+	what := "moving the protected branch " + b
+	forward := true
+	if !here {
+		what = "creating the protected branch " + b
+	} else if forward, _ = e.Work.Genuine().IsAncestor(cur, u.New); !forward {
+		what = "rewriting the protected branch " + b + " (not a fast-forward)"
+	}
+	why, do := "only 'agentready merge' moves "+b+", or a fast-forward to what "+e.Cfg.Git.Remote+" has; this also stops 'git commit --no-verify', resets and force moves",
+		"undo the attempt; work on a feature branch and merge with 'agentready merge'"
+	if forward {
+		ok, d := e.vouched(b, u.New, false)
+		switch {
+		case ok:
+			return nil
+		case d != nil && d.Err != nil:
+			return d.Err
+		case d != nil:
+			why = d.Text
+			do = "run 'git fetch " + d.Remote + "' to put " + d.Remote + "/" + b + " right, and find out where the commit came from; work on a feature branch and merge with 'agentready merge'"
+		}
+	}
+	return core.M("AR-E0956", "{what}", what+" to "+gitx.ShortOid(u.New), "{why}", why, "{do}", do)
+}
+
+// packing reports whether the deletion is git moving the ref from its own file into packed-refs ('git gc'): the ref
+// then has the same value there, and packed-refs is not locked, which it is while a packed ref is deleted.
+func (e *Engine) packing(u hooks.RefUpdate) bool {
+	common, err := e.commonDir()
+	if err != nil || hooks.ZeroOid(u.Old) || platform.Exists(filepath.Join(common, "packed-refs.lock")) {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(common, "packed-refs"))
+	return err == nil && strings.Contains("\n"+strings.ReplaceAll(string(b), "\r\n", "\n"), "\n"+u.Old+" "+u.Ref+"\n")
 }
 
 // HookPrePush refuses refs under refs/agentready/, remote deletions, non-fast-forward updates and, on a protected
@@ -491,7 +566,7 @@ func (e *Engine) HookPrePush(remote string, updates []hooks.PushUpdate) error {
 				return core.M("AR-E0957", "{what}", p.RemoteRef+" on "+remote+" has commits this clone does not have", "{why}", "the push would replace them (not a fast-forward)",
 					"{do}", "git fetch "+remote+", then integrate the remote work and push again")
 			}
-			if ff, _ := e.Work.IsAncestor(p.RemoteOid, p.LocalOid); !ff {
+			if ff, _ := e.Work.Genuine().IsAncestor(p.RemoteOid, p.LocalOid); !ff {
 				return core.M("AR-E0957", "{what}", "it is not a fast-forward of "+p.RemoteRef, "{why}", "a force push rewrites history others may have",
 					"{do}", "integrate the remote work (git pull --rebase on your own feature branch) and push without force")
 			}
@@ -503,30 +578,66 @@ func (e *Engine) HookPrePush(remote string, updates []hooks.PushUpdate) error {
 		if !e.protected(b) {
 			continue
 		}
-		if c := e.unaccounted(b, p); c != "" {
-			return core.M("AR-E0957", "{what}", "the commit "+gitx.ShortOid(c)+" on the protected branch "+b+" is not accounted for",
-				"{why}", "it is no engine merge, in no remote-tracking ref of "+b+" and not within its protection base: it reached "+b+" while the hooks were not in force",
+		if c, d := e.unaccounted(b, p, false); c != "" {
+			if d != nil && d.Err != nil {
+				return d.Err
+			}
+			why := "it is no engine merge, on no trusted remote's " + b + " and not within its protection base: it reached " + b + " while the hooks were not in force"
+			if d != nil {
+				why += "; " + d.Text
+			}
+			return core.M("AR-E0957", "{what}", "the commit "+gitx.ShortOid(c)+" on the protected branch "+b+" is not accounted for", "{why}", why,
 				"{do}", "a human decides: move it to a feature branch and reset "+b+", or accept it by resolving an integrity escalation")
 		}
 	}
 	return nil
 }
 
-// unaccounted returns the first first-parent commit of the pushed range that is not accounted for, or "".
-func (e *Engine) unaccounted(branch string, p hooks.PushUpdate) string {
-	args := []string{"rev-list", "--first-parent", p.LocalOid}
+// unaccounted returns the first first-parent commit of the pushed range that is not accounted for, or "", and why no
+// remote vouches for it (nil when no tracking ref even hints at one). Commits are accounted for by the value the
+// remote itself reports in a push, by the protection base, as engine merges, and by tips a trusted remote confirmed;
+// a remote is asked when its tracking ref holds the commit and nothing else accounts for it. fetch is passed on to
+// vouched.
+func (e *Engine) unaccounted(branch string, p hooks.PushUpdate, fetch bool) (string, *doubt) {
+	for i := 0; ; i++ {
+		c := e.unexplained(branch, p)
+		if c == "" {
+			return "", nil
+		}
+		confirmed := false
+		var first *doubt
+		for _, remote := range e.hints(branch, c) {
+			d := e.vouches(remote, branch, c, fetch)
+			if confirmed = d == nil; confirmed {
+				break // its tip explains this commit; a later one may be another remote's
+			}
+			if first == nil {
+				first = d
+			}
+		}
+		if !confirmed || i == maxRemoteTips {
+			return c, first
+		}
+	}
+}
+
+// unexplained walks the first parents of the pushed commit and returns the oldest one that neither the remote's own
+// value, the protection base, an engine merge nor a remembered tip explains, or "".
+func (e *Engine) unexplained(branch string, p hooks.PushUpdate) string {
+	args := []string{"rev-list", "--first-parent", "--ignore-missing", p.LocalOid}
 	if !hooks.ZeroOid(p.RemoteOid) {
 		args = append(args, "^"+p.RemoteOid)
 	}
 	if base := e.State.Protected[branch]; base != "" {
-		if ok, _ := e.Work.Ok("cat-file", "-e", base+"^{commit}"); ok {
-			args = append(args, "^"+base)
-		}
+		args = append(args, "^"+base)
 	}
 	for _, tip := range e.remoteTips(branch) {
 		args = append(args, "^"+tip)
 	}
-	out, err := e.Work.Run(args...)
+	if !e.hasCommit(p.LocalOid) {
+		return p.LocalOid
+	}
+	out, err := e.Work.Genuine().Run(args...)
 	if err != nil {
 		return p.LocalOid
 	}
@@ -633,9 +744,7 @@ func (e *Engine) RecordHookBlock(name string, cause error) {
 		code, what = ce.Code, ce.What
 	}
 	e.PolicyExempt = true
-	if e.Cfg.Limits.LockWaitSeconds > 2 {
-		e.Cfg.Limits.LockWaitSeconds = 2
-	}
+	e.lockSeconds = min(e.Cfg.Limits.LockWaitSeconds, 2)
 	_ = e.MutateDuringStop("hook "+name, func(t *Tx) error {
 		return t.Emit(eventlog.Event{Type: "hook.blocked", Data: map[string]any{"hook": name, "code": code, "what": what}})
 	})

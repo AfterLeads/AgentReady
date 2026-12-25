@@ -108,7 +108,7 @@ func testPath(p string) bool {
 // CheckTypeMatches checks, for a conventional-commit message, that a docs commit changes only documentation and a
 // test commit only tests: the type is the reviewer's first clue to what a commit does.
 func CheckTypeMatches(msg string, paths []string) []string {
-	header, _, _ := strings.Cut(CleanMessage(msg), "\n")
+	header, _, _ := strings.Cut(asStored(msg), "\n")
 	m := conventional.FindStringSubmatch(header)
 	if m == nil {
 		return nil

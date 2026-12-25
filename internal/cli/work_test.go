@@ -375,6 +375,7 @@ func TestAR_AC_09021_FeatureStartFetchesFastForwardsAndValidatesName(t *testing.
 	remote := filepath.Join(t.TempDir(), "remote.git")
 	testkit.Git(t, p.dir, "init", "-q", "--bare", remote)
 	testkit.Git(t, p.dir, "remote", "add", "origin", remote)
+	trustRemote(t, p.dir, "origin", p.r.Clock)
 	testkit.Git(t, p.dir, "push", "-q", "origin", "main")
 	// Someone else pushes to main.
 	other := filepath.Join(t.TempDir(), "other")

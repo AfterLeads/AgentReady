@@ -368,11 +368,18 @@ func (e *Engine) prSyncOne(fid string) (*PRSyncItem, error) {
 		if err := e.Repo.Fetch(remote, it.Target); err != nil {
 			return nil, core.M("AR-E0807", "{base}", it.Target, "{remote}", remote, "{reason}", firstLine(err.Error()))
 		}
-		parents, err := e.Repo.Run("rev-list", "--parents", "-n", "1", it.Commit)
+		parents, err := e.Repo.Genuine().Run("rev-list", "--parents", "-n", "1", it.Commit)
 		p := strings.Fields(parents)
 		// The merge commit must be on the remote's target, not merely in this repository: a commit made here with
-		// plumbing is no merge on GitHub.
-		onRemote, _ := e.Repo.IsAncestor(it.Commit, "refs/remotes/"+remote+"/"+it.Target)
+		// plumbing is no merge on GitHub. The trusted remote itself says so, since the tracking ref is a local file.
+		onRemote := false
+		if err == nil {
+			d := e.vouches(remote, it.Target, it.Commit, true)
+			if d != nil && d.Err != nil {
+				return nil, d.Err
+			}
+			onRemote = d == nil
+		}
 		switch {
 		case err != nil || !onRemote:
 			cause = "the merge commit " + gitx.ShortOid(it.Commit) + " of pull request #" + strconv.Itoa(fs.PR) + " is not on " + remote + "/" + it.Target
@@ -403,7 +410,7 @@ func (e *Engine) prSyncOne(fid string) (*PRSyncItem, error) {
 		place = gitx.Repo{Dir: tw}
 	}
 	if dirty, _ := e.dirtyIn(place); len(dirty) == 0 {
-		moved, err := place.FastForward(it.Target, "refs/remotes/"+remote+"/"+it.Target)
+		moved, err := e.followRemote(place, remote, it.Target)
 		if err != nil {
 			var ge *gitx.Error
 			if errors.As(err, &ge) {

@@ -11,6 +11,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/afterleads/agentready/internal/approval"
 	"github.com/afterleads/agentready/internal/brand"
 	"github.com/afterleads/agentready/internal/config"
 	"github.com/afterleads/agentready/internal/core"
@@ -171,6 +172,14 @@ func runInit(c *Ctx) (any, error) {
 		c.Printf("AgentReady is set up\n")
 	}
 	c.Printf("  project        %s\n  vault          %s\n  mode           %s\n  protected      %s\n", rep.Root, rep.Vault, rep.Mode, rep.DefaultBranch)
+	remotes := make([]string, 0, len(rep.Remotes))
+	for r := range rep.Remotes {
+		remotes = append(remotes, r)
+	}
+	sort.Strings(remotes)
+	for _, r := range remotes {
+		c.Printf("  trusted remote %s %s (protected branches follow it)\n", approval.Printable(r), approval.Printable(rep.Remotes[r]))
+	}
 	if rep.CreateRepo {
 		c.Printf("  repository     %s\n", map[bool]string{true: "will be created", false: "created"}[rep.DryRun])
 	}
@@ -194,6 +203,9 @@ func runInit(c *Ctx) (any, error) {
 	}
 	if len(rep.Skipped) > 0 {
 		c.Printf("  steps skipped  %s\n", strings.Join(rep.Skipped, ", "))
+	}
+	for _, n := range rep.Notes {
+		c.Printf("  note: %s\n", n)
 	}
 	c.Printf("Next:\n")
 	for _, n := range rep.Next {
@@ -482,7 +494,11 @@ func runConfigValidate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	c.Printf("config.yaml is valid (profile %s, %s)\n", e.Cfg.Profile, core.Count(len(e.Cfg.Gates), "gate"))
-	return map[string]any{"valid": true, "profile": e.Cfg.Profile, "gates": len(e.Cfg.Gates)}, nil
+	warning := e.LazyWarning()
+	if warning != "" {
+		c.Printf("Note: %s\n", warning)
+	}
+	return map[string]any{"valid": true, "profile": e.Cfg.Profile, "gates": len(e.Cfg.Gates), "note": warning}, nil
 }
 
 type keyInfo struct {
@@ -571,6 +587,7 @@ func runSessionStart(c *Ctx) (any, error) {
 	}
 	var id string
 	var integrity []string
+	unconfirmed := e.AskAboutProtected()
 	err = e.Mutate("session start", func(t *engine.Tx) error {
 		wt := e.WorktreeName()
 		for _, s := range e.State.LiveSessions() {
@@ -620,6 +637,9 @@ func runSessionStart(c *Ctx) (any, error) {
 	c.Printf("\n")
 	for _, x := range integrity {
 		c.Printf("Integrity escalation %s is open: nothing starts or merges until a human decides ('agentready resume --check').\n\n", x)
+	}
+	for _, x := range unconfirmed {
+		c.Printf("Not confirmed: %s.\nNothing starts from it or merges into it until 'agentready resume --check' passes.\n\n", approval.Printable(x))
 	}
 	st, err := runStatus(c)
 	if err != nil {
@@ -798,14 +818,7 @@ func runStop(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = e.MutateDuringStop("stop", func(t *engine.Tx) error {
-		if err := t.Emit(eventlog.Event{Type: "stop.set", Data: map[string]any{"reason": reason}}); err != nil {
-			return err
-		}
-		t.Commit("stop: " + reason)
-		return e.V.Write("state/STOP", []byte(reason+"\n"))
-	})
-	if err != nil {
+	if err = e.StopWork(reason); err != nil {
 		return nil, err
 	}
 	c.Printf("Work is stopped: %s\nEvery changing command now refuses. A human clears the stop with: agentready stop --clear\n", reason)

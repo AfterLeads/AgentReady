@@ -16,29 +16,34 @@ func GlobMatch(pattern, name string) bool {
 	return matchSegs(strings.Split(pattern, "/"), strings.Split(name, "/"))
 }
 
+// matchSegs matches the segments of a pattern against those of a path. Only the last "**" seen is ever tried again with
+// one more segment: what an earlier one could still take, the later one can take too. So the work grows with the
+// product of the two lengths, however many "**" a pattern holds.
 func matchSegs(pat, name []string) bool {
-	for len(pat) > 0 {
-		if pat[0] == "**" {
-			rest := pat[1:]
-			if len(rest) == 0 {
-				return true
+	p, n := 0, 0
+	star, from := -1, 0 // the last "**" and the first segment it does not take yet
+	for n < len(name) {
+		if p < len(pat) && pat[p] == "**" {
+			star, from = p, n
+			p++
+			continue
+		}
+		if p < len(pat) {
+			if ok, err := path.Match(pat[p], name[n]); err == nil && ok {
+				p, n = p+1, n+1
+				continue
 			}
-			for i := 0; i <= len(name); i++ {
-				if matchSegs(rest, name[i:]) {
-					return true
-				}
-			}
+		}
+		if star < 0 {
 			return false
 		}
-		if len(name) == 0 {
-			return false
-		}
-		if ok, err := path.Match(pat[0], name[0]); err != nil || !ok {
-			return false
-		}
-		pat, name = pat[1:], name[1:]
+		from++
+		p, n = star+1, from
 	}
-	return len(name) == 0
+	for p < len(pat) && pat[p] == "**" {
+		p++
+	}
+	return p == len(pat)
 }
 
 // GlobAny reports whether the path matches any of the patterns.

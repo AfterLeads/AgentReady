@@ -23,6 +23,8 @@ var RoleTools = []string{ToolGeneric, ToolClaude, ToolOpenCode, ToolCursor, Tool
 type RoleOptions struct {
 	ReviewModel string   // review.model: the reviewer's model override; empty means the tool's default
 	TestGlobs   []string // the test files the tester may write: tests.globs, or the built-in test patterns
+	// OpenCodeMajor is the OpenCode version the agent files are for, as Input.OpenCodeMajor.
+	OpenCodeMajor string
 }
 
 // ReadOnly reports whether a role may not change files (the reviewer and the explorer).
@@ -153,24 +155,41 @@ func RenderRole(r *Role, tool string, o RoleOptions) ([]byte, bool) {
 			line("model: ", yamlString(model))
 		}
 		if r.Limited() {
-			line("permissions:")
-			rule := func(action, resource, effect string) {
-				line("  - action: ", action)
-				line("    resource: ", yamlString(resource))
-				line("    effect: ", effect)
-			}
-			rule("edit", "*", "deny")
-			if r.TestsOnly() { // the last matching rule wins: test files only
+			// the last matching rule wins: everything denied first, then what the role may do
+			edit, shell := [][2]string{{"*", "deny"}}, [][2]string{{"*", "deny"}}
+			if r.TestsOnly() {
 				for _, g := range o.testGlobs() {
-					rule("edit", g, "allow")
+					edit = append(edit, [2]string{g, "allow"})
 					if s := strings.TrimPrefix(g, "**/"); s != g {
-						rule("edit", s, "allow")
+						edit = append(edit, [2]string{s, "allow"})
 					}
 				}
 			}
-			rule("shell", "*", "deny")
 			for _, c := range shellAllow(r) {
-				rule("shell", c, "allow")
+				shell = append(shell, [2]string{c, "allow"})
+			}
+			if o.OpenCodeMajor == "1" {
+				line("permission:")
+				for _, p := range []struct {
+					name  string
+					rules [][2]string
+				}{{"edit", edit}, {"bash", shell}} {
+					line("  ", p.name, ":")
+					for _, x := range p.rules {
+						line("    ", yamlString(x[0]), ": ", x[1])
+					}
+				}
+			} else {
+				line("permissions:")
+				rule := func(action string, rules [][2]string) {
+					for _, x := range rules {
+						line("  - action: ", action)
+						line("    resource: ", yamlString(x[0]))
+						line("    effect: ", x[1])
+					}
+				}
+				rule("edit", edit)
+				rule("shell", shell)
 			}
 		}
 		line("---")

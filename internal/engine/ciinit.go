@@ -64,7 +64,8 @@ func ciWorkflow(branch, version string, key bool) string {
 	if key {
 		verify += " --key " + EvidencePublicKey
 	}
-	return `# Written by 'agentready ci init'. It checks the evidence note of every merge commit on each push and pull
+	return `# SPDX-License-Identifier: 0BSD
+# Written by 'agentready ci init'. It checks the evidence note of every merge commit on each push and pull
 # request: the note exists, matches the commit's AgentReady-Evidence trailer and, with a committed public key, is
 # signed by it. The token is read-only, the action is pinned to a full commit hash, and the release is installed
 # only after its SHA-256 checksum is checked. Push the notes with: git push origin refs/notes/agentready-evidence

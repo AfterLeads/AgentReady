@@ -163,6 +163,10 @@ func (e *Engine) FeatureStart(id string, worktree bool) (*FeatureStarted, error)
 		if integration, err = e.featureIntegration(s, f); err != nil {
 			return nil, err
 		}
+	} else if f.Phase != "" {
+		if ib, err := e.featureIntegration(s, f); err == nil && e.phaseIntegrates(s, f.Phase, ib) {
+			integration = ib
+		}
 	}
 	if ok, err := e.Repo.BranchExists(branch); err != nil {
 		return nil, err
@@ -186,7 +190,7 @@ func (e *Engine) FeatureStart(id string, worktree bool) (*FeatureStarted, error)
 			return nil, core.M("AR-E0807", "{base}", base, "{remote}", remote, "{reason}", firstLine(err.Error()))
 		}
 		res.Fetched = true
-		updated, err := e.Repo.FastForward(base, "refs/remotes/"+remote+"/"+base)
+		updated, err := e.followRemote(e.Repo, remote, base)
 		if err != nil {
 			var ge *gitx.Error
 			if errors.As(err, &ge) {

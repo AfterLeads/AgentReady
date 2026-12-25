@@ -6,7 +6,9 @@ stores the result as a run. Runs are the evidence that a task is done and that a
 ## Declaring gates
 
 Gates live in `.agentready/config.yaml`. `agentready init` proposes them from what `detect` finds; check them, then
-remove `confirm: true` from each one you keep.
+remove `confirm: true` from each one you keep. When `detect` finds no command to run (a folder with no code yet), `init` writes the
+built-in repository checks `files`, `conflicts`, `portability`, `text` and `secrets` instead, so a task can name a
+gate from the first plan; they need no confirmation.
 
 ```yaml
 gates:

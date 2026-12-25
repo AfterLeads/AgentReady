@@ -5,7 +5,8 @@
   "session": "ses_01",
   "agent": {},
   "cwd": "/work/app",
-  "prompt": "approve AR-APR-3"
+  "prompt": "approve AR-APR-3",
+  "not_person": "OpenCode counts a decision only when you run it as a command, such as /agentready-approve AR-APR-0001"
 }
 == render context (exit 0)
 {"context":"AgentReady: orientation"}

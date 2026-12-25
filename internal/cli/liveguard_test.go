@@ -71,8 +71,8 @@ func TestAR_AC_01301_OpenCodePluginSendsToolCallsThroughTheGuard(t *testing.T) {
 	r.Must(t, "adapter", "install", "opencode", "--with", "plugin")
 	plugin := readText(t, filepath.Join(dir, ".opencode", "plugins", "agentready.ts"))
 	engineJSON, _ := json.Marshal(readManifest(t, dir).Tools["opencode"].Engine)
-	if !strings.Contains(plugin, "export default {") || !strings.Contains(plugin, `process.env.AGENTREADY_BIN || `+string(engineJSON)+";") ||
-		!strings.Contains(plugin, `"--tool", "opencode"`) {
+	if !strings.Contains(plugin, "export default {") || !strings.Contains(plugin, "const ENGINE: string = "+string(engineJSON)) ||
+		strings.Contains(plugin, "process.env.AGENTREADY_BIN") || !strings.Contains(plugin, `"--tool", "opencode"`) {
 		t.Fatalf("the 2.x plugin:\n%s", plugin)
 	}
 	stubOpenCode(t, "1", "")
@@ -80,13 +80,24 @@ func TestAR_AC_01301_OpenCodePluginSendsToolCallsThroughTheGuard(t *testing.T) {
 	if plugin := readText(t, filepath.Join(dir, ".opencode", "plugins", "agentready.ts")); !strings.Contains(plugin, "export const AgentReady = async") {
 		t.Fatalf("the 1.x plugin:\n%s", plugin)
 	}
+	if cfg := readText(t, filepath.Join(dir, "opencode.json")); strings.Contains(cfg, `"permissions"`) || !strings.Contains(cfg, `"permission"`) {
+		t.Fatalf("OpenCode 1.x does not start with the rules of 2.x:\n%s", cfg)
+	}
 	if st := data(t, r.Must(t, "adapter", "status", "opencode", "--json"))["tools"].([]any)[0].(map[string]any); st["plugin"] != "ok" {
 		t.Fatalf("status: %v", st)
 	}
+	// Without an OpenCode to ask, the form in place stays.
+	if res := r.RunHuman("adapter", "install", "opencode", "--with", "none"); res.Code != 0 {
+		t.Fatal(res.Stderr)
+	}
+	if cfg := readText(t, filepath.Join(dir, "opencode.json")); !strings.Contains(cfg, `"permission"`) {
+		t.Fatalf("the form changed:\n%s", cfg)
+	}
 }
 
-// TestAR_AC_01302_OpenCodePluginIsWrittenOnlyWhenItsSelfTestPasses: a failing self-test leaves the plugin out (and
-// takes out one written before), says why, and adapter status and doctor report it.
+// TestAR_AC_01302_OpenCodePluginIsWrittenOnlyWhenItsSelfTestPasses: a failing self-test leaves the plugin out, says
+// why, and adapter status and doctor report it. One that is in place stays, because whatever breaks the self-test must
+// not switch the live guard off: only a person takes it out.
 func TestAR_AC_01302_OpenCodePluginIsWrittenOnlyWhenItsSelfTestPasses(t *testing.T) {
 	testkit.Isolate(t)
 	dir := testkit.ExistingProject(t)
@@ -113,8 +124,14 @@ func TestAR_AC_01302_OpenCodePluginIsWrittenOnlyWhenItsSelfTestPasses(t *testing
 	}
 	stubOpenCode(t, "", "the engine answered \"allow\" to a write of .agentready/config.yaml, not deny")
 	r.Must(t, "adapter", "update", "opencode")
-	if exists(plugin) {
-		t.Fatal("a plugin whose self-test fails is taken out")
+	if !exists(plugin) {
+		t.Fatal("a failing self-test took out a plugin that was in place")
+	}
+	if st := data(t, r.Must(t, "adapter", "status", "opencode", "--json"))["tools"].([]any)[0].(map[string]any); !strings.HasPrefix(st["plugin"].(string), "self-test failed") {
+		t.Fatalf("status: %v", st)
+	}
+	if res := r.Run("adapter", "install", "opencode", "--with", "none"); res.Code == 0 || !exists(plugin) {
+		t.Fatalf("an agent took the plugin out: %d %s", res.Code, res.Stdout)
 	}
 	if res := r.RunHuman("adapter", "install", "opencode", "--with", "none"); res.Code != 0 {
 		t.Fatalf("--with none by a human: %d %s", res.Code, res.Stderr)
@@ -316,5 +333,37 @@ func TestOpenCode2CodeModeAndBackgroundService(t *testing.T) {
 	r.Must(t, "adapter", "update", "opencode")
 	if plugin := readText(t, filepath.Join(dir, ".opencode", "plugins", "agentready.ts")); !strings.Contains(plugin, "\n        cwd,\n") {
 		t.Fatalf("the 1.x plugin starts the engine in the project's folder too:\n%s", plugin)
+	}
+}
+
+// TestOpenCodeOfAnotherVersionIsNamed: the files are written for the OpenCode version that is installed; without one the
+// install says which it assumed, and after a change of version adapter status and doctor say that the files no longer
+// fit, until an update writes them again.
+func TestOpenCodeOfAnotherVersionIsNamed(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	r := &testkit.Runner{Dir: dir}
+	major := func(v string) { engine.OpenCodeMajor = func(*engine.Engine) string { return v } } // Isolate puts it back
+	if out := r.Must(t, "init", "--adapters", "opencode"); !strings.Contains(out.Stdout, "written for OpenCode 2") {
+		t.Fatalf("init does not say which version it assumed:\n%s", out.Stdout)
+	}
+	status := func() string {
+		return r.Must(t, "adapter", "status", "opencode").Stdout + "\n" + r.Run("doctor").Stdout
+	}
+	if s := status(); strings.Contains(s, "written for OpenCode") {
+		t.Fatalf("no OpenCode, nothing to compare:\n%s", s)
+	}
+	major("1")
+	if s := status(); strings.Count(s, "OpenCode 1 is installed, but its files are written for OpenCode 2") != 2 {
+		t.Fatalf("the other version is not named:\n%s", s)
+	}
+	r.Must(t, "adapter", "update", "opencode")
+	agent := readFile(t, filepath.Join(dir, ".opencode", "agents", "agentready-reviewer.md"))
+	if s := status(); strings.Contains(s, "written for OpenCode") || !strings.Contains(agent, "\npermission:\n  edit:\n") {
+		t.Fatalf("after the update:\n%s\n%s", s, agent)
+	}
+	major("2")
+	if s := status(); strings.Count(s, "OpenCode 2 is installed, but its files are written for OpenCode 1") != 2 {
+		t.Fatalf("the other version is not named:\n%s", s)
 	}
 }

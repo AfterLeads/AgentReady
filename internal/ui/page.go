@@ -50,6 +50,7 @@ type boot struct {
 	Sections     []Section `json:"sections"`
 	GateFields   []Field   `json:"gate_fields"`
 	GateProfiles []Choice  `json:"gate_profiles"`
+	ChatUses     []ChatUse `json:"chat_uses"`
 }
 
 func (s *Server) page() platform.LocalResponse {
@@ -61,7 +62,7 @@ func (s *Server) page() platform.LocalResponse {
 	err := pageTmpl.Execute(&b, map[string]any{
 		"Lang": s.lang, "Dir": dir, "Product": brand.Product, "Version": brand.Version, "CSP": CSP(),
 		"Style": template.CSS(pageStyle), "Script": template.JS(pageScript), // #nosec G203 -- embedded at build time
-		"Boot": boot{Token: s.token, Lang: s.lang, Sections: Schema(), GateFields: GateFields(), GateProfiles: GateProfileNames()},
+		"Boot": boot{Token: s.token, Lang: s.lang, Sections: Schema(), GateFields: GateFields(), GateProfiles: GateProfileNames(), ChatUses: ChatUses()},
 	})
 	if err != nil {
 		return fail(core.Internal(err))

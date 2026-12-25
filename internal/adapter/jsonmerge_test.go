@@ -1,6 +1,8 @@
 package adapter
 
 import (
+	"fmt"
+	"math/rand"
 	"strings"
 	"testing"
 )
@@ -116,5 +118,99 @@ func TestRemoveJSONKeepsTheUsersEqualScalar(t *testing.T) {
 	alone, _, _ := MergeJSON(nil, nil, []byte(frag), nil)
 	if _, empty, _ := RemoveJSON(alone, []byte(frag), []string{"/version", "/hooks"}); !empty {
 		t.Error("a file the adapter made should be empty after removal")
+	}
+}
+
+// TestRemoveJSONGivesTheFileBack: whatever the user's file holds, taking the adapter out gives it back in its order, also
+// after updates, a change of OpenCode's version and values that stood where the adapter's belong.
+func TestRemoveJSONGivesTheFileBack(t *testing.T) {
+	one := []byte(`{"instructions": ["a.md"], "permission": {"bash": {"rm *": "deny", "a/b *": "deny"}, "edit": {"x/*": "deny"}}}`)
+	two := []byte(`{"instructions": ["a.md"], "permissions": [{"action": "shell", "resource": "rm *", "effect": "deny"}, {"action": "edit", "resource": "x/*", "effect": "deny"}]}`)
+	three := []byte(`{"instructions": ["a.md", "b.md"], "permission": {"bash": {"rm *": "deny"}, "read": {".env": "deny"}}}`)
+	frags := [][]byte{one, two, three}
+	fixed := []string{
+		`{"permission": "ask"}`, `{"permission": {"bash": "ask"}}`, `{"instructions": "A.md", "model": "x"}`, `{"instructions": {"a": 1}}`,
+		`{"permissions": [{"action": "shell", "resource": "rm *", "effect": "deny"}, {"action": "shell", "resource": "*", "effect": "allow"}, {"action": "shell", "resource": "rm *", "effect": "deny"}]}`,
+		`{"note": "a && b < c", "n": 12345678901234567890, "permission": {}}`,
+	}
+	r := rand.New(rand.NewSource(7))
+	pick := func(from ...string) string { return from[r.Intn(len(from))] }
+	patterns := func() string {
+		var out []string
+		for _, p := range r.Perm(5)[:r.Intn(6)] {
+			out = append(out, fmt.Sprintf("%q: %q", []string{"*", "rm *", "a/b *", "x/*", "ls *"}[p], pick("allow", "ask", "deny")))
+		}
+		return "{" + strings.Join(out, ", ") + "}"
+	}
+	users := fixed
+	for range 3000 {
+		var parts []string
+		for _, k := range r.Perm(4)[:r.Intn(5)] {
+			switch k {
+			case 0:
+				parts = append(parts, `"model": "m"`)
+			case 1:
+				parts = append(parts, `"instructions": `+pick(`["a.md"]`, `["b.md", "a.md"]`, `[]`, `"c.md"`))
+			case 2:
+				var tools []string
+				for _, x := range r.Perm(3)[:r.Intn(4)] {
+					tools = append(tools, fmt.Sprintf("%q: %s", []string{"bash", "edit", "webfetch"}[x], pick(`"ask"`, patterns(), patterns())))
+				}
+				parts = append(parts, `"permission": `+pick(`"allow"`, "{"+strings.Join(tools, ", ")+"}", "{"+strings.Join(tools, ", ")+"}"))
+			case 3:
+				var rules []string
+				for range r.Intn(5) {
+					rules = append(rules, fmt.Sprintf(`{"action": "shell", "resource": %q, "effect": %q}`, pick("rm *", "*", "x/*"), pick("allow", "deny")))
+				}
+				parts = append(parts, `"permissions": [`+strings.Join(rules, ", ")+"]")
+			}
+		}
+		users = append(users, "{"+strings.Join(parts, ", ")+"}")
+	}
+	for _, user := range users {
+		cur, made := []byte(user), []string(nil)
+		var old []byte
+		var err error
+		steps := ""
+		for range 1 + r.Intn(4) {
+			next := frags[r.Intn(len(frags))]
+			if cur, made, err = MergeJSON(cur, old, next, made); err != nil {
+				t.Fatal(err)
+			}
+			if !HasJSON(cur, next) {
+				t.Fatalf("%s: the adapter's part is not there:\n%s", user, cur)
+			}
+			steps += fmt.Sprintf("%s\n", cur)
+			old = next
+		}
+		back, _, err := RemoveJSON(cur, old, made)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, _ := parseJSON([]byte(user))
+		if string(want.bytes()) != string(back) {
+			t.Fatalf("the user's file\n%s\ncame back as\n%s\nsteps:\n%s\n%q", want.bytes(), back, steps, made)
+		}
+	}
+}
+
+// TestRemoveJSONAfterTheUsersOwnChanges: what the user wrote since the install stays as they wrote it, and nothing is
+// put back into a place that is gone.
+func TestRemoveJSONAfterTheUsersOwnChanges(t *testing.T) {
+	frag := []byte(`{"permission": {"bash": {"rm *": "deny", "ls": "deny"}}}`)
+	_, made, err := MergeJSON([]byte(`{"permission": {"bash": {"*": "ask", "rm *": "allow"}}}`), nil, frag, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for since, want := range map[string]string{
+		`{"permission": {"bash": "deny"}}`:                        `{"permission": {"bash": "deny"}}`,
+		`{"model": "x"}`:                                          `{"model": "x"}`,
+		`{"permission": {"bash": {"rm *": "ask", "ls": "deny"}}}`: `{"permission": {"bash": {"rm *": "ask"}}}`,
+	} {
+		back, _, err := RemoveJSON([]byte(since), frag, made)
+		w, _ := parseJSON([]byte(want))
+		if err != nil || string(back) != string(w.bytes()) {
+			t.Errorf("%s: %v\n%s", since, err, back)
+		}
 	}
 }

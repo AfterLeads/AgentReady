@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/platform"
 	"github.com/afterleads/agentready/internal/testkit"
 )
@@ -34,8 +35,8 @@ func (p *reviewProject) git(t *testing.T, args ...string) string {
 }
 
 // onMain commits a change on main the way a person bypassing the hooks would, and switches back. It returns the new
-// commit. It stands for a change that reached the target after the feature branched off from elsewhere: the
-// remote-tracking ref of another remote holds it, so the consistency check (C13) accounts for it as remote history.
+// commit. It stands for a change that reached the target after the feature branched off from elsewhere: another remote
+// has it on its main, so the consistency check (C13) accounts for it as remote history.
 func (p *reviewProject) onMain(t *testing.T, change func(dir string), msg string) string {
 	t.Helper()
 	back := p.git(t, "branch", "--show-current")
@@ -43,9 +44,31 @@ func (p *reviewProject) onMain(t *testing.T, change func(dir string), msg string
 	change(p.dir)
 	commit(t, p.dir, msg, "")
 	oid := p.git(t, "rev-parse", "main")
-	p.git(t, "update-ref", "refs/remotes/upstream/main", oid)
+	p.fromUpstream(t, oid)
 	p.git(t, "switch", "-q", back)
 	return oid
+}
+
+// fromUpstream puts the commit on the main of a second, trusted remote and fetches it.
+func (p *reviewProject) fromUpstream(t *testing.T, oid string) {
+	t.Helper()
+	if !strings.Contains(p.git(t, "remote"), "upstream") {
+		bare := filepath.Join(t.TempDir(), "upstream.git")
+		testkit.Git(t, filepath.Dir(bare), "init", "-q", "--bare", "-b", "main", bare)
+		p.git(t, "remote", "add", "upstream", bare)
+		trustRemote(t, p.dir, "upstream", p.r.Clock)
+	}
+	p.git(t, "-c", "core.hooksPath="+os.DevNull, "push", "-q", "upstream", oid+":refs/heads/main")
+	p.git(t, "fetch", "-q", "upstream")
+}
+
+// trustRemote records a remote added after init, as a person does in their terminal.
+func trustRemote(t *testing.T, dir, name string, clock core.Clock) {
+	t.Helper()
+	r := &testkit.Runner{Dir: dir, Clock: clock, Env: map[string]string{"AGENTREADY_AGENT": "", "CLAUDECODE": "", "AGENTREADY_SESSION": ""}}
+	if res := r.RunHuman("remote", "trust", name); res.Code != 0 {
+		t.Fatalf("remote trust %s: %d %s%s", name, res.Code, res.Stdout, res.Stderr)
+	}
 }
 
 // setConfigLine replaces one line of config.yaml.
@@ -302,6 +325,7 @@ func (p *reviewProject) addRemote(t *testing.T) string {
 	p.git(t, "remote", "add", "origin", bare)
 	p.git(t, "-c", "core.hooksPath="+os.DevNull, "push", "-q", "origin", "main")
 	p.git(t, "fetch", "-q", "origin")
+	trustRemote(t, p.dir, "origin", p.r.Clock)
 	return bare
 }
 
@@ -425,7 +449,7 @@ func TestAR_AC_09241_MergesAreSerialisedAndTheSecondVerifiesTheMovedTarget(t *te
 	old := p.git(t, "rev-parse", "main")
 	moved := p.git(t, "commit-tree", "main^{tree}", "-p", "main", "-m", "Merge AR-FEAT-9999 into main")
 	p.git(t, "-c", "core.hooksPath="+os.DevNull, "update-ref", "refs/heads/main", moved, old)
-	p.git(t, "update-ref", "refs/remotes/upstream/main", moved) // it came from elsewhere, so C13 accounts for it
+	p.fromUpstream(t, moved) // it came from elsewhere, so C13 accounts for it
 	if err := os.Remove(lock); err != nil {
 		t.Fatal(err)
 	}

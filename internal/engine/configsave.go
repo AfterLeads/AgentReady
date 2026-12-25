@@ -92,6 +92,11 @@ func (e *Engine) PreviewConfig(next config.Config) (*ConfigPreview, error) {
 		}
 	}
 	add(config.Weakenings(config.PolicyOf(e.Cfg), nextPol))
+	if e.Cfg.Profile != "lazy" && next.Profile == "lazy" {
+		// Under another profile the lazy settings do nothing and nothing guards them, so a person sees the ones that let
+		// AgentReady approve more than usual before they count.
+		add(config.LazyLooser(config.Defaults().Lazy, next.Lazy))
+	}
 	if approved, err := e.approvedPolicy(); err != nil {
 		return nil, err
 	} else if approved != nil {
@@ -109,6 +114,20 @@ func (e *Engine) PreviewConfig(next config.Config) (*ConfigPreview, error) {
 // confirmed the change at their own terminal; when it is weaker than the approved policy, the save also files the
 // policy request and records that person's approval, so that work goes on under the new rules.
 func (e *Engine) SaveConfig(next config.Config, person bool, reason string) (*ConfigSaveResult, error) {
+	return e.saveConfig(next, person, configSave{Reason: reason, Where: "the settings page", Channel: "tty",
+		Note: "confirmed by a person at the terminal of agentready ui"})
+}
+
+// configSave says where a configuration comes from and how the person behind it decided.
+type configSave struct {
+	Reason  string
+	Where   string // named in the vault's history and in the undo list
+	Channel string // how the person decided, for the policy request a weaker configuration needs
+	Note    string
+	Extra   func(*Tx) error // runs in the change that writes the file
+}
+
+func (e *Engine) saveConfig(next config.Config, person bool, how configSave) (*ConfigSaveResult, error) {
 	next = e.normaliseConfig(next)
 	if err := next.Validate(); err != nil {
 		return nil, err
@@ -129,7 +148,22 @@ func (e *Engine) SaveConfig(next config.Config, person bool, reason string) (*Co
 	if p.NeedsPerson && !person {
 		return nil, core.M("AR-E1201", "{changes}", joinSemi(p.Weakens)).With("weakens", p.Weakens)
 	}
-	if err := e.writeConfig(parsed, out, p, reason); err != nil {
+	if how.Extra == nil { // the settings page switches Lazy mode too
+		if ev := e.lazySwitchEvent(parsed, how.Channel); ev != nil {
+			how.Extra = func(t *Tx) error { return t.Emit(*ev) }
+		}
+	}
+	if p.PolicyRequest { // a key that cannot be used must stop the save before the file changes, not between the two
+		if _, err := e.approvalKey(true); err != nil {
+			return nil, err
+		}
+	}
+	before, was := []byte(e.ConfigText()), e.Cfg
+	if err := e.writeConfig(parsed, out, p, how); err != nil {
+		if !bytes.Equal(before, out) && e.ConfigFileSHA() == sha256Hex(out) { // the file is written, and what follows failed
+			e.Cfg, e.cfgSHA = parsed, sha256Hex(out)
+			e.takeBack(was, before, how)
+		}
 		return nil, err
 	}
 	res.Saved = true
@@ -137,27 +171,49 @@ func (e *Engine) SaveConfig(next config.Config, person bool, reason string) (*Co
 		res.Seq = last.Seq
 	}
 	if p.PolicyRequest {
-		id, err := e.approveWeakerPolicy(reason)
+		id, err := e.approveWeakerPolicy(how)
 		if err != nil {
-			return res, err
+			e.takeBack(was, before, how)
+			return nil, err
 		}
 		res.Policy = id
 	}
 	return res, nil
 }
 
+// takeBack puts the earlier config.yaml back when a save, or the approval that a weaker one needs, could not be recorded,
+// so that the project is not left with settings nobody approved. What stopped the save can stop the record of this too;
+// the file is back in any case.
+func (e *Engine) takeBack(was config.Config, before []byte, how configSave) {
+	ev := e.lazySwitchEvent(was, how.Channel)
+	how.Where, how.Reason, how.Extra = how.Where+", taken back", "the change could not be recorded", func(t *Tx) error {
+		if ev == nil {
+			return nil
+		}
+		return t.Emit(*ev)
+	}
+	_ = e.writeConfig(was, before, &ConfigPreview{Changes: configChanges(e.Cfg, was), Weakens: []string{}, NeedsPerson: true, PolicyRequest: true}, how)
+	if len(before) > 0 && e.ConfigFileSHA() != sha256Hex(before) {
+		_ = e.V.Write("config.yaml", before)
+	}
+	e.Cfg, e.cfgSHA = was, e.ConfigFileSHA()
+}
+
 // writeConfig writes the file under the vault lock and records the change. A stricter or equal configuration is
 // adopted as the approved policy by the same change; a weaker one skips the policy check here, since the person who
 // confirmed it approves the policy request right after.
-func (e *Engine) writeConfig(next config.Config, out []byte, p *ConfigPreview, reason string) error {
+func (e *Engine) writeConfig(next config.Config, out []byte, p *ConfigPreview, how configSave) error {
 	exempt := e.PolicyExempt
-	if p.NeedsPerson {
+	if p.NeedsPerson && p.PolicyRequest {
 		e.PolicyExempt, e.Human = true, true
-	} else {
-		e.policyNext = &next
+	} else { // nothing the approved policy forbids; in a project with no policy yet, this change adopts it as the first one
+		e.policyNext, e.Human = &next, e.Human || p.NeedsPerson
 	}
 	defer func() { e.PolicyExempt, e.policyNext = exempt, nil }()
 	err := e.Mutate("config save", func(t *Tx) error {
+		if e.cfgSHA != "" && e.ConfigFileSHA() != e.cfgSHA {
+			return core.M("AR-E1206")
+		}
 		saved, err := e.saveForUndo("config.yaml")
 		if err != nil {
 			return err
@@ -167,30 +223,35 @@ func (e *Engine) writeConfig(next config.Config, out []byte, p *ConfigPreview, r
 		}
 		if err := t.Emit(eventlog.Event{Type: "config.saved", Subject: map[string]string{},
 			Data: map[string]any{"previous": saved, "sha": sha256Hex(out), "changes": len(p.Changes), "weakens": p.Weakens,
-				"confirmed": p.NeedsPerson, "reason": reason}}); err != nil {
+				"confirmed": p.NeedsPerson, "reason": how.Reason, "where": how.Where}}); err != nil {
 			return err
 		}
-		t.Commit("config: " + core.Count(len(p.Changes), "setting") + " changed in the settings page")
+		if how.Extra != nil {
+			if err := how.Extra(t); err != nil {
+				return err
+			}
+		}
+		t.Commit("config: " + core.Count(len(p.Changes), "setting") + " changed in " + how.Where)
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	e.Cfg = next
+	e.Cfg, e.cfgSHA = next, sha256Hex(out)
 	return nil
 }
 
 // approveWeakerPolicy files the policy request for config.yaml as it is now and records the approval of the person
-// who confirmed the change at the terminal, then adopts it. The caller has proved that person.
-func (e *Engine) approveWeakerPolicy(reason string) (string, error) {
+// who confirmed the change, then adopts it. The caller has proved that person.
+func (e *Engine) approveWeakerPolicy(how configSave) (string, error) {
 	exempt := e.PolicyExempt
 	e.PolicyExempt, e.Human = true, true
-	v, err := e.FileRequest(RequestOptions{Kind: request.Policy, Reason: reason})
+	v, err := e.FileRequest(RequestOptions{Kind: request.Policy, Reason: how.Reason})
 	if err != nil {
 		e.PolicyExempt = exempt
 		return "", err
 	}
-	if _, err := e.Decide(v.ID, true, "confirmed by a person at the terminal of agentready ui", "tty"); err != nil {
+	if _, err := e.Decide(v.ID, true, how.Note, how.Channel); err != nil {
 		e.PolicyExempt = exempt
 		return v.ID, err
 	}
@@ -258,8 +319,8 @@ func (e *Engine) PreviewConfigUndo(seq int64) (*ConfigPreview, error) {
 }
 
 // ConfigUndo puts back the config.yaml a recorded settings change replaced (entry seq, or the newest one with 0).
-// Putting back a configuration that loosens protection needs person, as a save does.
-func (e *Engine) ConfigUndo(seq int64, person bool, reason string) (*ConfigSaveResult, error) {
+// Putting back a configuration that loosens protection needs person, as a save does; note says how the person confirmed.
+func (e *Engine) ConfigUndo(seq int64, person bool, reason, note string) (*ConfigSaveResult, error) {
 	pick, back, p, err := e.configUndoPick(seq)
 	if err != nil {
 		return nil, err
@@ -267,21 +328,32 @@ func (e *Engine) ConfigUndo(seq int64, person bool, reason string) (*ConfigSaveR
 	if p.NeedsPerson && !person {
 		return nil, core.M("AR-E1201", "{changes}", joinSemi(p.Weakens)).With("weakens", p.Weakens)
 	}
-	exempt := e.PolicyExempt
+	if p.PolicyRequest {
+		if _, err := e.approvalKey(true); err != nil {
+			return nil, err
+		}
+	}
+	exempt, before, was := e.PolicyExempt, []byte(e.ConfigText()), e.Cfg
+	how := configSave{Reason: reason, Channel: "tty", Note: note, Where: "an undo"}
 	if p.NeedsPerson {
 		e.PolicyExempt, e.Human = true, true
 	}
 	u, err := e.Undo(pick.Seq)
 	e.PolicyExempt = exempt
 	if err != nil {
+		if b, rerr := platform.ReadFile(e.V.Path(pick.restore), 64<<20); rerr == nil && !bytes.Equal(b, before) && e.ConfigFileSHA() == sha256Hex(b) {
+			e.Cfg, e.cfgSHA = back, sha256Hex(b) // the file is written, and what follows failed
+			e.takeBack(was, before, how)
+		}
 		return nil, err
 	}
-	e.Cfg = back
+	e.Cfg, e.cfgSHA = back, e.ConfigFileSHA()
 	res := &ConfigSaveResult{Saved: true, Path: e.ConfigPath(), Seq: u.Seq, Changes: p.Changes, Weakens: p.Weakens, Confirmed: person && p.NeedsPerson}
 	if p.PolicyRequest {
-		id, err := e.approveWeakerPolicy(reason)
+		id, err := e.approveWeakerPolicy(how)
 		if err != nil {
-			return res, err
+			e.takeBack(was, before, how)
+			return nil, err
 		}
 		res.Policy = id
 	}
@@ -361,6 +433,9 @@ func joinSemi(list []string) string {
 
 // configEntryWhat names a recorded settings change in the undo list.
 func configEntryWhat(ev eventlog.Event) string {
-	n := ev.Int("changes")
-	return "the settings saved in the settings page (" + core.Count(n, "setting") + ", entry " + strconv.FormatInt(ev.Seq, 10) + ")"
+	n, where := ev.Int("changes"), ev.Str("where")
+	if where == "" {
+		where = "the settings page"
+	}
+	return "the settings saved in " + where + " (" + core.Count(n, "setting") + ", entry " + strconv.FormatInt(ev.Seq, 10) + ")"
 }

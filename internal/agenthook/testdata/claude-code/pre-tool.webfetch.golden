@@ -11,6 +11,10 @@
     "kind": "fetch",
     "name": "WebFetch",
     "command": "https://example.com/docs",
+    "text": [
+      "read",
+      "https://example.com/docs"
+    ],
     "cwd": "/work/app",
     "agent": {},
     "attested": true

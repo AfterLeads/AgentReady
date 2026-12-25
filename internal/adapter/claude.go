@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/afterleads/agentready/internal/chatcmd"
 	"github.com/afterleads/agentready/internal/guard"
 )
 
@@ -219,7 +220,7 @@ func ClaudeRules(in Input) []byte {
 
 func init() {
 	Register(&Tool{Name: ToolClaude, Summary: "Claude Code (rules file, skills, subagents, hooks and deny rules in .claude/)",
-		Matrix: []string{"active", "active", "rules file", "native", "subagent", "hook", "yes", "yes", "hook", "hooks"},
+		Matrix: []string{"active", "active", "rules file", "native", "subagent", "hook", "yes", "yes", "yes", "hook", "hooks"},
 		Files: func(in Input) ([]File, error) {
 			files, err := SkillFiles(in, ".claude/skills")
 			if err != nil {
@@ -227,6 +228,9 @@ func init() {
 			}
 			for i := range files {
 				files[i].Data = claudeSkill(files[i].Path, files[i].Data)
+			}
+			for _, c := range chatcmd.Commands {
+				files = append(files, File{Path: ".claude/commands/" + c.Full() + ".md", Data: claudeChatCommand(c), Mode: ModeWhole})
 			}
 			k, _ := Load(in.Kit)
 			roles := append([]*Role{}, k.Roles...)

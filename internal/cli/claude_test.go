@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -208,43 +207,6 @@ func TestAR_AC_10142_HookFailsClosed(t *testing.T) {
 	}
 	if res := run("ls"); res.ExitCode != 2 {
 		t.Fatalf("with the engine gone the call must be blocked: %d %s %s", res.ExitCode, res.Stdout, res.Stderr)
-	}
-}
-
-// TestAR_AC_08031_PromptApproval: the exact message "approve <ID>" in the user-prompt hook records a sealed decision
-// through the prompt-hook channel; the same words inside a longer message decide nothing.
-func TestAR_AC_08031_PromptApproval(t *testing.T) {
-	p := newReviewProject(t, "")
-	cfg := vaultFile(t, p.dir, "config.yaml")
-	cfg = regexp.MustCompile(`(?m)^(\s+)- tty$`).ReplaceAllString(cfg, "${1}- tty\n${1}- prompt-hook")
-	writeVault(t, p.dir, "config.yaml", cfg)
-	testkit.AcceptPolicy(t, p.dir, p.clock)
-	if !strings.Contains(vaultFile(t, p.dir, "config.yaml"), "- prompt-hook") {
-		t.Fatal("the test config did not change")
-	}
-	p.passReview(t)
-	id := data(t, p.impl.Must(t, "approval", "request", "--feature", p.feat, "--json"))["id"].(string)
-
-	hook := &testkit.Runner{Dir: p.dir, Clock: p.clock, Env: map[string]string{"AGENTREADY_SESSION": p.implID, "AGENTREADY_AGENT": "claude-code"}}
-	prompt := func(text string) testkit.Result {
-		b, _ := json.Marshal(map[string]string{"hook_event_name": "UserPromptSubmit", "prompt": text})
-		hook.Input = string(b)
-		return hook.Must(t, "hook", "agent", "--tool", "claude-code", "--event", "user-prompt")
-	}
-	for _, text := range []string{"Please approve " + id + " when you can", "approve " + id + " and merge it", "approve " + id + "\nthanks"} {
-		prompt(text)
-		if v := data(t, p.r.Must(t, "approval", "show", id, "--json")); v["effective"] != "pending" {
-			t.Fatalf("%q decided the approval: %v", text, v["effective"])
-		}
-	}
-	res := prompt("  approve " + id + "  ")
-	if !strings.Contains(res.Stdout, id+" approved by the user through the prompt hook") {
-		t.Fatalf("context line: %s", res.Stdout)
-	}
-	v := data(t, p.r.Must(t, "approval", "show", id, "--json"))
-	d := v["decision"].(map[string]any)
-	if v["effective"] != "approved" || v["sealed"] != true || d["channel"] != "prompt-hook" || d["by"] != "human" {
-		t.Fatalf("decision: %v", v)
 	}
 }
 

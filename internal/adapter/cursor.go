@@ -3,6 +3,8 @@ package adapter
 import (
 	"sort"
 	"strings"
+
+	"github.com/afterleads/agentready/internal/chatcmd"
 )
 
 // cursorHookEvents are the Cursor hooks the adapter wires, with their normalised event, the tool matcher
@@ -59,7 +61,7 @@ func cursorCommand(s *Skill) []byte {
 
 func init() {
 	Register(&Tool{Name: ToolCursor, Summary: "Cursor (rule, skills, subagents, commands and hooks in .cursor/)",
-		Matrix: []string{"active", "active", "rules file", "native + commands", "subagent", "hook, best effort", "—", "best effort", "hook, best effort", "best effort"},
+		Matrix: []string{"active", "active", "rules file", "native + commands", "subagent", "hook, best effort", "—", "best effort", "best effort", "hook, best effort", "best effort"},
 		Files: func(in Input) ([]File, error) {
 			files, err := SkillFiles(in, ".cursor/skills")
 			if err != nil {
@@ -70,6 +72,9 @@ func init() {
 				if s := k.Skill(name); s != nil {
 					files = append(files, File{Path: ".cursor/commands/" + name + ".md", Data: cursorCommand(s), Mode: ModeWhole})
 				}
+			}
+			for _, c := range chatcmd.Commands {
+				files = append(files, File{Path: ".cursor/commands/" + c.Full() + ".md", Data: cursorChatCommand(c), Mode: ModeWhole})
 			}
 			roles := append([]*Role{}, k.Roles...)
 			sort.Slice(roles, func(i, j int) bool { return roles[i].Name < roles[j].Name })

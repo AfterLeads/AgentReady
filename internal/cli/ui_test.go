@@ -1,11 +1,13 @@
 package cli_test
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -290,6 +292,82 @@ func TestUISavesSettingsAndAsksForACodeBeforeLooseningThem(t *testing.T) {
 	}
 }
 
+// TestUISwitchesLazyModeOnAndOff: the page gets the settings of both states from the engine, so saving them does what
+// 'lazy on' and 'lazy off' do; it says when Lazy mode is only half on, where the chat commands work, and when work is
+// stopped.
+func TestUISwitchesLazyModeOnAndOff(t *testing.T) {
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	r := &testkit.Runner{Dir: dir}
+	r.Must(t, "init", "--adapters", "claude-code,codex")
+	r.Must(t, "new", "adr", "--title", "x")
+	before := configText(t, dir)
+	ui := startUI(t, dir, func(code string) string { return code })
+	save := func(st map[string]any, key string) map[string]any {
+		t.Helper()
+		code, p := ui.call("POST", "/api/apply", map[string]any{"kind": "save", "config": st[key], "base_sha": st["sha"]})
+		if code != 202 { // both ways loosen something, so both wait for the code
+			t.Fatalf("save %s: %d %v", key, code, p)
+		}
+		if p = ui.waitPending(p["id"].(string)); p["state"] != "done" {
+			t.Fatalf("%s: %v", key, p)
+		}
+		return ui.state()
+	}
+	st := ui.state()
+	if st["lazy"] != nil || len(st["lazy_gaps"].([]any)) != 0 || st["stop"] != nil {
+		t.Fatalf("a guarded project: %v %v %v", st["lazy"], st["lazy_gaps"], st["stop"])
+	}
+	chat := map[string]string{}
+	for _, a := range st["adapters"].([]any) {
+		m := a.(map[string]any)
+		chat[m["name"].(string)] = map[bool]string{true: "works", false: m["chat_needs"].(string)}[m["chat"] == true]
+	}
+	if chat["claude-code"] != "works" || chat["codex"] != "hooks" || chat["opencode"] != "" {
+		t.Fatalf("where the chat commands work: %v", chat)
+	}
+	// Somebody edits the file while the person types the code: nothing is written over it.
+	edited := strings.Replace(before, "task_attempts: 3", "task_attempts: 2", 1)
+	ui.term.mu.Lock()
+	ui.term.answer = func(code string) string { writeVault(t, dir, "config.yaml", edited); return code }
+	ui.term.mu.Unlock()
+	code, p := ui.call("POST", "/api/apply", map[string]any{"kind": "save", "config": st["lazy_on"], "base_sha": st["sha"]})
+	if code != 202 {
+		t.Fatalf("save: %d %v", code, p)
+	}
+	if p = ui.waitPending(p["id"].(string)); p["state"] != "failed" || configText(t, dir) != edited {
+		t.Fatalf("a save over an edit made meanwhile: %v\n%s", p, diffLines(edited, configText(t, dir)))
+	}
+	writeVault(t, dir, "config.yaml", before)
+	ui.term.mu.Lock()
+	ui.term.answer = func(code string) string { return code }
+	ui.term.mu.Unlock()
+	st = ui.state()
+	st = save(st, "lazy_on")
+	if got := lazyState(t, dir); got["on"] != true || st["lazy"] == nil {
+		t.Fatalf("on: %v\n%s", got, configText(t, dir))
+	}
+	save(st, "lazy_off")
+	if got := configText(t, dir); got != before {
+		t.Fatalf("off did not put the settings back:\n%s", diffLines(before, got))
+	}
+	if n := strings.Count(r.Must(t, "log", "show", "--type", "lazy.switched").Stdout, "lazy.switched"); n != 2 {
+		t.Fatalf("%d switches recorded", n)
+	}
+	setConfig(t, dir, "profile: guarded", "profile: lazy")
+	if st = ui.state(); len(st["lazy_gaps"].([]any)) == 0 {
+		t.Fatal("the page does not say that Lazy mode is only half on")
+	}
+	writeVault(t, dir, "config.yaml", before)
+	r.Must(t, "stop", "--reason", "look first")
+	if st = ui.state(); st["stop"] == nil || st["stop"].(map[string]any)["reason"] != "look first" {
+		t.Fatalf("stop: %v", st["stop"])
+	}
+	if res := r.RunHuman("stop", "--clear"); res.Code != 0 {
+		t.Fatal(res.Stderr)
+	}
+}
+
 func TestUIRefusesALooseningChangeWhenNoCodeIsTyped(t *testing.T) {
 	testkit.Isolate(t)
 	dir := testkit.ExistingProject(t)
@@ -533,4 +611,55 @@ func mustJSON(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// TestTheSettingsPage runs the page's own script in Node against the running command: what a person sees and gets when
+// they switch Lazy mode, go through the profiles, or meet a file that somebody else changed.
+func TestTheSettingsPage(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	for name, prepare := range map[string]func(r *testkit.Runner, dir string){
+		"lazy": func(*testkit.Runner, string) {},
+		"half": func(r *testkit.Runner, dir string) {
+			setConfig(t, dir, "profile: guarded", "profile: lazy")
+			r.Must(t, "stop", "--reason", "look <first>")
+		},
+		"conflict": func(*testkit.Runner, string) {},
+		"sandbox": func(_ *testkit.Runner, dir string) {
+			setConfig(t, dir, "profile: guarded", "profile: sandbox", "push: auto", "push: never", "network: ask", "network: allow", "phase_gate: human", "phase_gate: auto")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testkit.Isolate(t)
+			dir := testkit.ExistingProject(t)
+			r := &testkit.Runner{Dir: dir}
+			r.Must(t, "init", "--adapters", "claude-code,codex,opencode")
+			if name != "sandbox" { // that one is chosen before anything makes config.yaml the approved policy
+				r.Must(t, "adapter", "install", "codex", "--with", "hooks")
+			}
+			prepare(r, dir)
+			stubOpenCode(t, "", "OpenCode was not found") // whatever this machine has
+			ui := startUI(t, dir, func(code string) string { return code })
+			cmd := exec.Command(node, filepath.Join("testdata", "page.mjs"), ui.base+"/?t="+ui.token, name)
+			var errs bytes.Buffer
+			cmd.Stderr = &errs
+			in, _ := cmd.StdinPipe()
+			out, _ := cmd.StdoutPipe()
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			if name == "conflict" {
+				if _, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+					t.Error(err)
+				}
+				setConfig(t, dir, "task_attempts: 3", "task_attempts: 7")
+				_, _ = in.Write([]byte("go\n"))
+			}
+			if err := cmd.Wait(); err != nil {
+				t.Fatalf("%v\n%s\n%s", err, errs.String(), ui.term.text())
+			}
+		})
+	}
 }

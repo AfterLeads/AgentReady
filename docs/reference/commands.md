@@ -68,13 +68,17 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `kit lint` | Check the skills and agent roles | A |  |
 | `lazy inbox` | List everything that waits on you, what blocks the run first | A |  |
 | `lazy next` | Show the one next step of the Lazy mode run, and who takes it | A |  |
+| `lazy off` | Switch Lazy mode off and put the earlier settings back | A | yes |
+| `lazy on` | Switch Lazy mode on, with every setting it needs (human only) | H | yes |
 | `lazy report` | Show what Lazy mode merged for you since your last look | A |  |
 | `lazy rescue` | See why the agent is stuck on a step, and give it a hint | A |  |
 | `lazy run` | Run the Lazy mode steps with your agent tool until one needs you | A |  |
+| `lazy status` | Show whether Lazy mode is on, its mandate and what waits on you | A |  |
 | `lint [paths…]` | Check items: schema, references and file format | A |  |
 | `log show` | Show worklog events | A |  |
 | `log verify` | Verify the worklog's hash chain | A |  |
 | `mandate checkpoint` | Look at what Lazy mode approved for you since your last look (human only) | H | yes |
+| `mandate grant` | Grant the Lazy mode mandate for a plan that is approved already (human only) | H | yes |
 | `mandate revoke` | End the Lazy mode mandate of a plan | A | yes |
 | `mandate show` | Show the Lazy mode mandate of a plan and whether it holds | A |  |
 | `mcp list` | List the MCP servers the project's agent tools start, and whether each is pinned | A |  |
@@ -135,6 +139,7 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `release tag <version>` | Create an annotated release tag on a protected branch | I | yes |
 | `remote check` | Compare the rules GitHub applies to a protected branch with the merge mode | A |  |
 | `remote protect` | Show, or apply after approval, branch protection on GitHub | I | yes |
+| `remote trust [remote]` | Record the address of a remote as the one protected branches follow | H | yes |
 | `report audit` | List what the guard denied, what was requested and decided, and what hooks blocked | A |  |
 | `report baseline` | Check the repository against the OpenSSF OSPS Baseline, Level 1 | A |  |
 | `report dod` | Evaluate the phase or release Definition of Done from evidence | A |  |
@@ -213,6 +218,7 @@ Writes the tool's files into the project (claude-code, cline, codex, copilot, cu
 ```sh
 agentready adapter install generic
 agentready adapter install claude-code,generic
+agentready adapter install opencode --with plugin
 agentready adapter install codex --with agents,hooks
 agentready adapter install codex --with none
 ```
@@ -896,6 +902,28 @@ agentready lazy next
 agentready lazy next --plan AR-PLAN-0001 --json
 ```
 
+## `lazy off`
+
+Switch Lazy mode off and put the earlier settings back
+
+Every feature asks a person again from then on, and a mandate no longer counts. This only takes autonomy away, so an agent may run it too; the settings Lazy mode holds stricter (scope, budgets, plan completeness) then stay as they are. In your own terminal it asks for a code and puts those back as well. A phase that works on an integration branch finishes there. In an agent tool, type /agentready-lazy off.
+
+```sh
+agentready lazy off
+agentready lazy off --json
+```
+
+## `lazy on`
+
+Switch Lazy mode on, with every setting it needs (human only)
+
+Sets profile lazy and its whole preset in config.yaml in one change: one approval for a phase, the mandate channel, blocked scope and budgets, and a more complete plan. Naming the profile alone in the file is not enough, because a setting written there wins over the profile. It shows every change first and asks for a code in your own terminal; 'agentready lazy off' takes it back. It approves nothing by itself: the engine approves features only under a mandate, which you grant when you approve a plan, or with 'agentready mandate grant' for a plan approved before. In an agent tool whose adapter is installed, type /agentready-lazy on instead.
+
+```sh
+agentready lazy on
+agentready lazy on --json
+```
+
 ## `lazy report`
 
 Show what Lazy mode merged for you since your last look
@@ -927,6 +955,17 @@ Repeats 'lazy next': each agent or reviewer step runs in a fresh session of the 
 ```sh
 agentready lazy run --tool claude-code
 agentready lazy run --tool opencode --max-steps 5 --dry-run
+```
+
+## `lazy status`
+
+Show whether Lazy mode is on, its mandate and what waits on you
+
+Says whether Lazy mode is on, fully or only half, which plans have a mandate, and what waits on you. It changes nothing.
+
+```sh
+agentready lazy status
+agentready lazy status --json
 ```
 
 ## `lint [paths…]`
@@ -971,6 +1010,17 @@ Lists the merges into phase branches that the mandate approved since the last ch
 ```sh
 agentready mandate checkpoint
 agentready mandate checkpoint --turn-down AR-FEAT-0007 --note "the list is not sorted"
+```
+
+## `mandate grant`
+
+Grant the Lazy mode mandate for a plan that is approved already (human only)
+
+Approving a plan while Lazy mode is on grants its mandate. For a plan you approved before you switched Lazy mode on, this shows what the mandate allows and, once you type the code, records it in a sealed approval of its own. The approved plan itself does not change.
+
+```sh
+agentready mandate grant
+agentready mandate grant --plan AR-PLAN-0001
 ```
 
 ## `mandate revoke`
@@ -1634,6 +1684,17 @@ Prints the branch-protection settings that match git.merge.mode for a protected 
 agentready remote protect
 agentready remote protect --rulesets
 agentready remote protect --rulesets --apply --reason "protect main on GitHub"
+```
+
+## `remote trust [remote]`
+
+Record the address of a remote as the one protected branches follow
+
+A protected branch moves by 'git pull' only to what its remote itself reports, and only when that remote is the one that was trusted: the address and the git settings that decide which server answers (url.*.insteadOf, core.sshCommand, certificate checks, a proxy without them) are recorded in your user folder, sealed with the approval key. The first use of AgentReady records the remotes that exist then. Run this after you change an address, add a remote or move to another machine. It shows each remote with its old and new address, records what it showed once you type the code, and asks the remote whether it answers. Without a name it covers every configured remote. No password is ever recorded.
+
+```sh
+agentready remote trust
+agentready remote trust upstream
 ```
 
 ## `report audit`

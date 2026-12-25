@@ -33,4 +33,6 @@ Thank you for helping. This file is the short version; [docs/development.md](doc
   MPL-2.0, Unlicense, CC0-1.0.
 - Every refusal message has What, Why and Do parts (the message catalog test).
 - Everything AgentReady writes into a user's project (skills, agent definitions, adapter files, hook shims,
-  templates) is licensed 0BSD, so that users' repositories carry no obligation.
+  templates) is licensed 0BSD ([LICENSE-0BSD](LICENSE-0BSD)), so that users' repositories carry no obligation. A new
+  kind of generated file says so in a licence field or a comment, unless a tool would hand that text to the model
+  as part of a prompt (commands, agent definitions, rules); LICENSE-0BSD covers those all the same.

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/afterleads/agentready/internal/guard"
@@ -12,13 +14,86 @@ import (
 
 func init() {
 	register("json", jsonTool{})
-	register("claude-code", claudeCode{})
-	register("cursor", cursor{})
-	register("codex", codex{})
-	register("opencode", openCode{})
-	register("gemini", gemini{})
-	register("copilot", copilot{})
-	register("cline", cline{})
+	register("claude-code", withText{claudeCode{}})
+	register("cursor", withText{cursor{}})
+	register("codex", withText{codex{}})
+	register("opencode", withText{openCode{}})
+	register("gemini", withText{gemini{}})
+	register("copilot", withText{copilot{}})
+	register("cline", withText{cline{}})
+}
+
+// withText adds to a call the texts of its input that can reach a session as a message (a prompt, a note to another
+// agent, the body of a trigger), whatever the tool is called: the guard refuses one that reads as the person's decision.
+type withText struct{ Translator }
+
+func (t withText) Parse(event string, payload []byte) (*Event, error) {
+	ev, err := t.Translator.Parse(event, payload)
+	if err != nil || event != PreTool || ev.Call == nil || !carriesText(ev.Tool, ev.Call) {
+		return ev, err
+	}
+	m, err := object(payload)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range []string{"tool_input", "args", "toolArgs"} {
+		texts(m[key], &ev.Call.Text, 0)
+	}
+	if pre := sub(m, "preToolUse"); pre != nil {
+		texts(pre["parameters"], &ev.Call.Text, 0)
+	}
+	return ev, nil
+}
+
+// carriesText reports whether a call's input can reach a session. A shell command is judged as one, and a file may
+// mention AgentReady's commands: reading and editing files is left out, also with a tool of an MCP server.
+func carriesText(tool string, c *guard.Call) bool {
+	switch c.Kind {
+	case guard.KindShell, guard.KindRead, guard.KindWrite, guard.KindPatch:
+		return false
+	case guard.KindOther:
+		return !fileTool.MatchString(c.Name) && !ownNotes.MatchString(c.Name) &&
+			(tool != "claude-code" && tool != "opencode" || !subagentTool.MatchString(c.Name))
+	}
+	return true
+}
+
+// ownNotes are the tools of an agent's own notes and of its questions to the person: "ask the user to approve
+// AR-APR-0001" is what an agent should write there, and it reaches no session.
+var ownNotes = regexp.MustCompile(`(?i)^(todo_?(write|read)|update_plan|task(create|update|get|list|output|stop)|ask_?user\w*|exit_?plan_?mode|question)$`)
+
+// subagentTool starts a subagent. Claude Code and OpenCode say that a subagent's prompt is not the person's, so theirs
+// may name a decision; the other tools do not say so.
+var subagentTool = regexp.MustCompile(`(?i)^(task|agent)$`)
+
+var fileTool = regexp.MustCompile(`(?i)(write|edit|create|update|replace|append|insert|patch|push|put|save|add)\w*(file|doc|page|notebook|wiki)`)
+
+// texts collects the strings of a tool's input, nested ones and those in a JSON string included.
+func texts(v any, out *[]string, depth int) {
+	if depth > 8 || len(*out) >= 1000 {
+		return
+	}
+	switch x := v.(type) {
+	case string:
+		*out = append(*out, x)
+		var in any
+		if t := strings.TrimSpace(x); strings.HasPrefix(t, "{") && json.Unmarshal([]byte(t), &in) == nil {
+			texts(in, out, depth+1) // the arguments as a JSON string, with its escapes
+		}
+	case []any:
+		for _, e := range x {
+			texts(e, out, depth+1)
+		}
+	case map[string]any:
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			texts(x[k], out, depth+1)
+		}
+	}
 }
 
 // jsonTool speaks the normalised form itself: the payload is an Event and the answer is
@@ -63,6 +138,9 @@ func (jsonTool) Render(ev *Event, out Output) Reply {
 	if d := out.Decision; d != nil && (ev.Event == PreTool || ev.Event == ConfigChange) {
 		a.Decision, a.Rule, a.Reason, a.Alternative = d.Decision, d.Rule, d.Reason, d.Alternative
 	}
+	if ev.Event == UserPrompt && out.Answer != "" {
+		a.Decision, a.Reason = Answered, out.Answer
+	}
 	if ev.Event == Stop && out.Feedback != "" {
 		a.Decision, a.Reason = Feedback, out.Feedback
 	}
@@ -86,6 +164,20 @@ func (t jsonTool) Fail(event, reason string) Reply {
 // Feedback is the decision a normalised answer gives a stop event whose gates failed: the agent carries on with the
 // reason as its next instruction.
 const Feedback = "feedback"
+
+// Answered is the decision a normalised answer gives a user-prompt event that was a chat command: the reason is
+// AgentReady's answer for the person. With a context the message goes on to the agent, without one it ends there.
+const Answered = "answered"
+
+// answerClaude is the answer to a chat command in Claude Code's format, which Codex and Gemini CLI share but for the
+// word that ends the message: with a note for the agent the message goes on and the person sees the answer beside it.
+func answerClaude(out Output, end, native string) Reply {
+	if out.Context == "" {
+		return Reply{Stdout: mustJSON(map[string]any{"decision": end, "reason": out.Answer})}
+	}
+	return Reply{Stdout: mustJSON(map[string]any{"systemMessage": out.Answer,
+		"hookSpecificOutput": claudeSpecific{HookEventName: native, AdditionalContext: out.Context}})}
+}
 
 // claudeCode translates Claude Code's hooks (PreToolUse, UserPromptSubmit, SessionStart, PostToolUse, Stop,
 // PreCompact, SessionEnd, ConfigChange, InstructionsLoaded), checked against its hooks reference in December 2026.
@@ -184,6 +276,16 @@ func claudeCall(name string, in map[string]any) guard.Call {
 		path("file_path", "notebook_path")
 	case "WebFetch", "WebSearch":
 		c.Kind, c.Command = guard.KindFetch, firstStr(in, "url", "query")
+	case "CronCreate", "ScheduleWakeup":
+		// The prompt starts a turn later, when nobody may be there.
+		c.Kind, c.Command = guard.KindSchedule, clip(firstStr(in, "prompt", "reason"), 300)
+	case "RemoteTrigger":
+		// A trigger runs a session elsewhere; looking at the triggers there are changes nothing.
+		if a := str(in, "action"); a != "list" && a != "get" {
+			c.Kind, c.Command = guard.KindSchedule, clip(strings.TrimSpace(name+" "+a), 300)
+		}
+	case "SendMessage":
+		c.Kind = guard.KindSession
 	}
 	return c
 }
@@ -215,6 +317,9 @@ func (claudeCode) Render(ev *Event, out Output) Reply {
 			s.AdditionalContext = strings.TrimSpace(s.AdditionalContext + "\n" + out.Context)
 		}
 	case UserPrompt, SessionStart:
+		if ev.Event == UserPrompt && out.Answer != "" {
+			return answerClaude(out, "block", claudeNative[UserPrompt])
+		}
 		s.AdditionalContext = out.Context
 	case Stop:
 		// "block" keeps the agent working, with the reason as what to do next.
@@ -388,7 +493,14 @@ func (cursor) Render(ev *Event, out Output) Reply {
 		// A permission hook must always answer: empty output blocks the call.
 		return Reply{Stdout: mustJSON(p)}
 	case UserPrompt:
-		return Reply{Stdout: mustJSON(map[string]any{"continue": true})}
+		if out.Answer == "" {
+			return Reply{Stdout: mustJSON(map[string]any{"continue": true})}
+		}
+		text := out.Answer
+		if out.Context != "" { // Cursor's hook cannot hand the agent a note with the message
+			text += "\nTell the agent to go on."
+		}
+		return Reply{Stdout: mustJSON(map[string]any{"continue": false, "user_message": text})}
 	case SessionStart:
 		if out.Context == "" {
 			return Reply{Stdout: []byte("{}\n")}

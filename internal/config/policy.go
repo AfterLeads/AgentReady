@@ -266,6 +266,7 @@ func Weakenings(approved, next Policy) []string {
 	raised("approval.expiry_hours", approved.Approval.ExpiryHours, next.Approval.ExpiryHours)
 	flagOff("approval.require_human_test", approved.Approval.RequireHumanTest, next.Approval.RequireHumanTest)
 	weaker("approval.phase_gate", []string{"auto", "human"}, approved.Approval.PhaseGate, next.Approval.PhaseGate)
+	flagOff("approval.lazy_at_terminal", approved.Approval.LazyAtTerminal, next.Approval.LazyAtTerminal)
 	removed("review.required_lenses", approved.Review.RequiredLenses, next.Review.RequiredLenses)
 	removed("review.security_globs", approved.Review.SecurityGlobs, next.Review.SecurityGlobs)
 	weaker("review.model_diversity", []string{"off", "warn", "require"}, approved.Review.ModelDiversity, next.Review.ModelDiversity)
@@ -342,30 +343,53 @@ func Weakenings(approved, next Policy) []string {
 		flagOff("git.commit.atomic.match_types", a.Atomic.MatchTypes, n.Atomic.MatchTypes)
 	}
 	if a, n := approved.Lazy, next.Lazy; a != nil && n != nil { // leaving Lazy mode is reported as the profile change
-		if tierRank(n.AutoTier) > tierRank(a.AutoTier) {
-			add("lazy.auto_tier changes from %s to %s", a.AutoTier, n.AutoTier)
-		}
-		if tierRank(n.CheckpointTier) > tierRank(a.CheckpointTier) {
-			add("lazy.checkpoint_tier changes from %s to %s", a.CheckpointTier, n.CheckpointTier)
-		}
-		indep := func(v string) string {
-			if v == "auto" {
-				return "session"
-			}
-			return v
-		}
-		if rank(Independences, indep(n.Independence)) < rank(Independences, indep(a.Independence)) {
-			add("lazy.independence changes from %s to %s", a.Independence, n.Independence)
-		}
-		lowered("lazy.reviewers_t2", a.ReviewersT2, n.ReviewersT2)
-		lowered("lazy.mutation_min", a.MutationMin, n.MutationMin)
-		raised("lazy.max_unseen_merges", a.MaxUnseenMerges, n.MaxUnseenMerges)
-		raised("lazy.tripwires.denials_in_a_row", a.Tripwires.DenialsInARow, n.Tripwires.DenialsInARow)
-		raised("lazy.tripwires.denials_total", a.Tripwires.DenialsTotal, n.Tripwires.DenialsTotal)
+		w = append(w, LazyLooser(*a, *n)...)
 	}
 	if len(approved.Triggers) > 0 { // a policy approved before triggers were part of it has none to remove
 		removed("triggers", approved.Triggers, next.Triggers)
 	}
+	return w
+}
+
+// LazyLooser lists, in plain words, every way the Lazy mode settings n let the engine approve more than a does.
+func LazyLooser(a, n Lazy) []string {
+	var w []string
+	add := func(format string, v ...any) { w = append(w, fmt.Sprintf(format, v...)) }
+	raised := func(name string, from, to int) {
+		if to > from {
+			add("%s rises from %d to %d", name, from, to)
+		}
+	}
+	lowered := func(name string, from, to int) {
+		if to < from {
+			add("%s falls from %d to %d", name, from, to)
+		}
+	}
+	indep := func(v string) int {
+		if v == "auto" { // auto accepts one model, so it ranks as session
+			v = "session"
+		}
+		for i, o := range Independences {
+			if o == v {
+				return i
+			}
+		}
+		return -1
+	}
+	if tierRank(n.AutoTier) > tierRank(a.AutoTier) {
+		add("lazy.auto_tier changes from %s to %s", a.AutoTier, n.AutoTier)
+	}
+	if tierRank(n.CheckpointTier) > tierRank(a.CheckpointTier) {
+		add("lazy.checkpoint_tier changes from %s to %s", a.CheckpointTier, n.CheckpointTier)
+	}
+	if indep(n.Independence) < indep(a.Independence) {
+		add("lazy.independence changes from %s to %s", a.Independence, n.Independence)
+	}
+	lowered("lazy.reviewers_t2", a.ReviewersT2, n.ReviewersT2)
+	lowered("lazy.mutation_min", a.MutationMin, n.MutationMin)
+	raised("lazy.max_unseen_merges", a.MaxUnseenMerges, n.MaxUnseenMerges)
+	raised("lazy.tripwires.denials_in_a_row", a.Tripwires.DenialsInARow, n.Tripwires.DenialsInARow)
+	raised("lazy.tripwires.denials_total", a.Tripwires.DenialsTotal, n.Tripwires.DenialsTotal)
 	return w
 }
 
