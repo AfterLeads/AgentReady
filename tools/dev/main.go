@@ -5,7 +5,7 @@
 //	go run ./tools/dev test     unit and integration tests with coverage thresholds and the coverage ratchet
 //	                            (-record writes the new baseline)
 //	go run ./tools/dev e2e      command-line scenarios against a freshly built binary (-bin PATH: an installed one)
-//	go run ./tools/dev verify   check, test and e2e in order (what CI runs)
+//	go run ./tools/dev verify   check, test and e2e in order, all three also when one fails (what CI runs)
 //	go run ./tools/dev gen      regenerate the reference documentation
 //	go run ./tools/dev bench    performance budgets
 //	go run ./tools/dev dist     release binaries, checksums and a bill of materials in dist/
@@ -20,14 +20,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/afterleads/agentready/internal/verify"
@@ -48,12 +51,10 @@ func main() {
 	cmds := map[string]func([]string) error{
 		"check": check, "test": test, "e2e": e2e, "gen": gen, "bench": bench, "dist": dist,
 		"verify": func(a []string) error {
-			for _, f := range []func([]string) error{check, test, e2e} {
-				if err := f(nil); err != nil {
-					return err
-				}
-			}
-			return nil
+			// Every step runs, also after one that failed: a CI run takes long, and each failure it does not get to
+			// costs another one.
+			return every([]named{{"check", func() error { return check(nil) }}, {"test", func() error { return test(nil) }},
+				{"e2e", func() error { return e2e(nil) }}})
 		},
 	}
 	f, ok := cmds[os.Args[1]]
@@ -98,6 +99,24 @@ const module = "github.com/afterleads/agentready"
 
 func step(name string) { fmt.Printf("── %s\n", name) }
 
+type named struct {
+	name string
+	run  func() error
+}
+
+// every runs all steps, says at once why one failed, and returns all the failures.
+func every(steps []named) error {
+	var errs []error
+	for _, st := range steps {
+		if err := st.run(); err != nil {
+			err = fmt.Errorf("%s: %w", st.name, err)
+			fmt.Printf("   FAILED %v\n", err)
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func run(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -121,48 +140,55 @@ func output(name string, args ...string) (string, error) {
 // ── check ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 func check(_ []string) error {
+	return every([]named{{"gofmt", checkFormat}, {"go vet", checkVet}, {"golangci-lint", checkLint}, {"govulncheck", checkVulnerabilities},
+		{"dependency policy", func() error { step("dependency policy"); return checkDeps() }},
+		{"documentation links", func() error { step("documentation links"); return checkDocLinks() }},
+		{"generated reference", func() error { step("generated reference is current"); return genCheck() }}})
+}
+
+func checkFormat() error {
 	step("gofmt")
 	out, err := output("gofmt", "-l", "cmd", "internal", "tools", "test")
 	if err != nil {
 		return err
 	}
 	if strings.TrimSpace(out) != "" {
-		return fmt.Errorf("gofmt: these files need formatting:\n%s", out)
+		return fmt.Errorf("these files need formatting:\n%s", out)
 	}
+	return nil
+}
+
+func checkVet() error {
 	step("go vet")
-	if err := run("go", "vet", "./..."); err != nil {
-		return err
-	}
+	return run("go", "vet", "./...")
+}
+
+func checkLint() error {
 	step("golangci-lint")
 	if _, err := exec.LookPath("golangci-lint"); err != nil {
 		if os.Getenv("CI") != "" {
 			return errors.New("golangci-lint is required in CI")
 		}
 		fmt.Println("   golangci-lint is not installed: skipped (CI runs it; see VERSIONS.md for the version)")
-	} else if err := run("golangci-lint", "run", "./..."); err != nil {
-		return err
+		return nil
 	}
+	return run("golangci-lint", "run", "./...")
+}
+
+func checkVulnerabilities() error {
 	step("govulncheck")
 	if _, err := exec.LookPath("govulncheck"); err != nil {
 		if os.Getenv("CI") != "" {
 			return errors.New("govulncheck is required in CI")
 		}
 		fmt.Println("   govulncheck is not installed: skipped (CI runs it; see VERSIONS.md for the version)")
-	} else if os.Getenv("DEV_OFFLINE") != "" && os.Getenv("CI") == "" {
+		return nil
+	}
+	if os.Getenv("DEV_OFFLINE") != "" && os.Getenv("CI") == "" {
 		fmt.Println("   DEV_OFFLINE is set: skipped (it needs vuln.go.dev; CI always runs it)")
-	} else if err := run("govulncheck", "./..."); err != nil {
-		return err
+		return nil
 	}
-	step("dependency policy")
-	if err := checkDeps(); err != nil {
-		return err
-	}
-	step("documentation links")
-	if err := checkDocLinks(); err != nil {
-		return err
-	}
-	step("generated reference is current")
-	return genCheck()
+	return run("govulncheck", "./...")
 }
 
 // checkDocLinks runs the product's own documentation gate over the tracked Markdown files: every relative link and
@@ -291,6 +317,63 @@ var thresholds = func() map[string]float64 {
 	return m
 }()
 
+// testLimit stops a package's tests that hang. A CI job's own limit is longer than twice this, once for a package of the
+// first process and once for the parts: a job that runs into its limit is stopped without a word, while go test names
+// the test that hangs.
+const testLimit = "90m"
+
+// splitPackage holds most of the test time. Its tests change the process environment, so they cannot run side by side
+// in one process: it runs as several processes, one part of its tests each.
+const splitPackage = module + "/internal/cli"
+
+// shardEnv and coverDirEnv are internal/testkit's ShardEnv and CoverDirEnv; a test keeps them equal, because only
+// tests import that package.
+const (
+	shardEnv    = "AGENTREADY_TEST_SHARD"
+	coverDirEnv = "AGENTREADY_COVERDIR"
+)
+
+// partsEnv sets how many parts splitPackage runs in; without it there is one per processor, at most maxParts.
+const partsEnv = "AGENTREADY_TEST_PARTS"
+
+const maxParts = 4
+
+func testParts() (int, error) {
+	v := os.Getenv(partsEnv)
+	if v == "" {
+		return min(runtime.NumCPU(), maxParts), nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("%s=%q: want a number of 1 or more", partsEnv, v)
+	}
+	return n, nil
+}
+
+// testRun is one go test process.
+type testRun struct {
+	label string
+	pkgs  []string
+	shard string // "k/n", or empty for a run that is not split
+}
+
+// planTests returns the processes a full run needs: every other package first, in one process that go test itself
+// spreads over the processors, then the parts of splitPackage, which run side by side.
+func planTests(pkgs []string, parts int) (first testRun, split []testRun) {
+	first.label = "every other package"
+	for _, p := range pkgs {
+		if p != splitPackage {
+			first.pkgs = append(first.pkgs, p)
+			continue
+		}
+		for k := 1; k <= parts; k++ {
+			split = append(split, testRun{label: fmt.Sprintf("internal/cli, part %d of %d", k, parts),
+				pkgs: []string{p}, shard: fmt.Sprintf("%d/%d", k, parts)})
+		}
+	}
+	return first, split
+}
+
 func test(args []string) error {
 	record := false
 	if len(args) > 0 && args[0] == "-record" {
@@ -298,10 +381,9 @@ func test(args []string) error {
 	}
 	step("go test")
 	_ = os.MkdirAll(".dev", 0o755)
-	profile := filepath.Join(".dev", "cover.out")
 	report := filepath.Join(".dev", "test-report.jsonl")
 	// The engine binary that git hooks run during the tests is built with coverage and writes it here; it is merged
-	// with the test profile, so code that only the hooks reach counts too.
+	// with the test profiles, so code that only the hooks reach counts too.
 	binCover, err := filepath.Abs(filepath.Join(".dev", "cover-bin"))
 	if err != nil {
 		return err
@@ -312,46 +394,127 @@ func test(args []string) error {
 	if err := os.MkdirAll(binCover, 0o755); err != nil {
 		return err
 	}
-	// With the race detector and atomic coverage the command-line package runs for longer than go test's default
-	// limit on a hosted runner, so the limit is raised.
-	targs := []string{"test", "-count=1", "-timeout=40m", "-json", "-covermode=atomic", "-coverpkg=./internal/...", "-coverprofile=" + profile}
-	if raceSupported() {
-		targs = append(targs, "-race")
-	}
-	targs = append(targs, args...)
-	targs = append(targs, "./...")
-	cmd := exec.Command("go", targs...)
-	cmd.Env = append(os.Environ(), "AGENTREADY_COVERDIR="+binCover)
-	cmd.Stderr = os.Stderr
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	f, err := os.Create(report)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	pass, failN, skip, failed := summarise(io.TeeReader(stdout, f))
-	werr := cmd.Wait()
-	merged := filepath.Join(".dev", "cover-all.out")
-	if err := mergeBinaryCoverage(profile, binCover, merged); err != nil && werr == nil {
-		return err
-	}
-	fmt.Printf("   %d passed, %d failed, %d skipped (report %s)\n", pass, failN, skip, report)
-	if werr != nil {
-		if len(failed) > 0 {
-			return fmt.Errorf("tests failed:\n  %s", strings.Join(failed, "\n  "))
+	first, split := testRun{label: "a filtered run", pkgs: []string{"./..."}}, []testRun(nil)
+	if len(args) == 0 {
+		parts, err := testParts()
+		if err != nil {
+			return err
 		}
-		return werr
+		list, err := output("go", "list", "./...")
+		if err != nil {
+			return err
+		}
+		first, split = planTests(strings.Fields(list), parts)
+	}
+	race := raceSupported()
+	runs := append([]testRun{first}, split...)
+	results := make([]testResult, len(runs))
+	results[0] = goTest(runs[0], 0, args, race, binCover)
+	fmt.Println("   " + results[0].line(runs[0]))
+	var wg sync.WaitGroup
+	var out sync.Mutex
+	for i := 1; i < len(runs); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i] = goTest(runs[i], i, args, race, binCover)
+			out.Lock()
+			defer out.Unlock()
+			fmt.Println("   " + results[i].line(runs[i]))
+		}()
+	}
+	wg.Wait()
+
+	all := testSummary{}
+	var events bytes.Buffer
+	var profiles, broken []string
+	for i, r := range results {
+		all.add(r.testSummary)
+		events.Write(r.events)
+		profiles = append(profiles, r.profile)
+		if r.err != nil && (len(r.failed) == 0 || r.err.Error() != "exit status 1") {
+			broken = append(broken, runs[i].label+": "+r.err.Error()) // more than failed tests: killed, or not started
+		}
+	}
+	if err := os.WriteFile(report, events.Bytes(), 0o644); err != nil {
+		return err
+	}
+	fmt.Print(all.detail)
+	fmt.Printf("   %d passed, %d failed, %d skipped (report %s)\n", all.count("pass"), all.count("fail"), all.count("skip"), report)
+	var failures []error
+	if len(all.failed) > 0 {
+		failures = append(failures, fmt.Errorf("tests failed:\n  %s", strings.Join(all.failed, "\n  ")))
+	}
+	if len(broken) > 0 {
+		failures = append(failures, errors.New("go test failed:\n  "+strings.Join(broken, "\n  ")))
 	}
 	if len(args) > 0 {
-		return nil // a filtered run does not judge coverage
+		return errors.Join(failures...) // a filtered run does not judge coverage
 	}
-	return checkCoverage(merged, record)
+	merged := filepath.Join(".dev", "cover-all.out")
+	if err := mergeCoverage(profiles, binCover, merged); err != nil {
+		if len(failures) == 0 {
+			failures = append(failures, err)
+		} // otherwise a process that was stopped wrote no coverage, and the reason is there already
+		return errors.Join(failures...)
+	}
+	if err := checkCoverage(merged, record && len(failures) == 0); err != nil {
+		if len(failures) > 0 {
+			err = fmt.Errorf("%w (measured on a run that failed, so it can be too low)", err)
+		}
+		failures = append(failures, err)
+	}
+	return errors.Join(failures...)
+}
+
+type testResult struct {
+	testSummary
+	events  []byte // the report's lines
+	profile string
+	took    time.Duration
+	err     error
+}
+
+func (r testResult) line(run testRun) string {
+	state := "ok"
+	if r.err != nil {
+		state = "FAILED"
+	}
+	return fmt.Sprintf("%-6s %s (%s)", state, run.label, r.took.Round(time.Second))
+}
+
+// goTest runs one go test process; i keeps its files apart from those of the processes beside it.
+func goTest(run testRun, i int, args []string, race bool, binCover string) (res testResult) {
+	res.profile = filepath.Join(".dev", fmt.Sprintf("cover-%d.out", i))
+	_ = os.Remove(res.profile)
+	targs := []string{"test", "-count=1", "-timeout=" + testLimit, "-json", "-covermode=atomic",
+		"-coverpkg=./internal/...", "-coverprofile=" + res.profile}
+	if race {
+		targs = append(targs, "-race")
+	}
+	targs = append(append(targs, args...), run.pkgs...)
+	cmd := exec.Command("go", targs...)
+	cmd.Env = append(os.Environ(), coverDirEnv+"="+binCover, shardEnv+"="+run.shard)
+	cmd.Stderr = os.Stderr
+	start := time.Now()
+	stdout, err := cmd.StdoutPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		res.err = err
+		return res
+	}
+	// What go test says is also kept as it comes, for a look at a run that is still going or was cut off.
+	var events io.Reader = stdout
+	if raw, err := os.Create(filepath.Join(".dev", fmt.Sprintf("test-events-%d.jsonl", i))); err == nil {
+		defer func() { _ = raw.Close() }()
+		events = io.TeeReader(stdout, raw)
+	}
+	res.testSummary, res.events = summarise(events)
+	res.err = cmd.Wait()
+	res.took = time.Since(start)
+	return res
 }
 
 func raceSupported() bool {
@@ -372,48 +535,159 @@ func mustOut(name string, args ...string) string {
 }
 
 type testEvent struct {
-	Action  string
-	Package string
-	Test    string
-	Output  string
+	Action     string
+	Package    string
+	Test       string
+	Output     string
+	ImportPath string // of a build-output event, which names no package
 }
 
-func summarise(r io.Reader) (pass, fail, skip int, failed []string) {
+// testSummary is what a run's events come to. Tests are kept by name: one that does not depend on the parts of a split
+// run is run by each of them, and counts once.
+type testSummary struct {
+	tests  map[string]string // "package test" and how it ended: pass, skip or fail
+	failed []string          // the failed tests, and "package (what went wrong)" for each package that failed
+	detail string            // the output of what failed
+}
+
+func (s *testSummary) add(o testSummary) {
+	if s.tests == nil {
+		s.tests = map[string]string{}
+	}
+	for name, outcome := range o.tests {
+		if s.tests[name] != "fail" {
+			s.tests[name] = outcome
+		}
+	}
+	for _, f := range o.failed {
+		if !slices.Contains(s.failed, f) {
+			s.failed = append(s.failed, f)
+		}
+	}
+	s.detail += o.detail
+}
+
+func (s *testSummary) count(outcome string) int {
+	n := 0
+	for _, o := range s.tests {
+		if o == outcome {
+			n++
+		}
+	}
+	return n
+}
+
+// maxDetail bounds the output shown for a package that failed outside a test: a run that is stopped at its limit
+// prints the stack of every goroutine after the one line that matters.
+const maxDetail = 60
+
+// summarise reads the events of go test -json and returns the summary and the lines for the report. A test that only
+// skipped because another part of a split run has it is in neither: the part that ran it reports it.
+func summarise(r io.Reader) (s testSummary, report []byte) {
+	s.tests = map[string]string{}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1024*1024), 16*1024*1024)
-	outputs := map[string][]string{}
+	type running struct{ lines, outputs []string }
+	tests := map[string]map[string]*running{} // what has not ended yet, by package and test ("" is the package)
+	var kept bytes.Buffer
+	var detail strings.Builder
+	keep := func(lines ...string) {
+		for _, l := range lines {
+			kept.WriteString(l + "\n")
+		}
+	}
+	// end closes a package that failed or never ended. With a time limit or a crash no test has failed, so the output
+	// of the package and of the tests it was stopped in is the only place that says why.
+	end := func(name, what string, lines []string) {
+		s.failed = append(s.failed, name+" ("+what+")")
+		pkg := tests[name]
+		for _, n := range slices.Sorted(maps.Keys(pkg)) {
+			lines = append(lines, pkg[n].outputs...)
+			keep(pkg[n].lines...)
+		}
+		delete(tests, name)
+		detail.WriteString(failureDetail(lines))
+	}
 	for sc.Scan() {
 		var e testEvent
 		if json.Unmarshal(sc.Bytes(), &e) != nil {
 			continue
 		}
-		key := e.Package + " " + e.Test
-		switch e.Action {
-		case "output":
-			if e.Test != "" {
-				outputs[key] = append(outputs[key], e.Output)
+		if e.Package == "" { // the compiler's or go vet's words about a package that does not build
+			keep(sc.Text())
+			if e.Output != "" {
+				detail.WriteString("      " + e.Output)
 			}
-		case "pass":
-			if e.Test != "" {
-				pass++
-			}
-		case "skip":
-			if e.Test != "" {
-				skip++
-			}
-		case "fail":
-			if e.Test != "" {
-				fail++
-				failed = append(failed, key)
-				for _, l := range outputs[key] {
-					fmt.Print("      ", l)
-				}
-			} else if e.Package != "" {
-				failed = append(failed, e.Package+" (package)")
+			continue
+		}
+		pkg := tests[e.Package]
+		if pkg == nil {
+			pkg = map[string]*running{}
+			tests[e.Package] = pkg
+		}
+		t := pkg[e.Test]
+		if t == nil {
+			t = &running{}
+			pkg[e.Test] = t
+		}
+		t.lines = append(t.lines, sc.Text())
+		if e.Action == "output" {
+			t.outputs = append(t.outputs, e.Output)
+			continue
+		}
+		if e.Action != "pass" && e.Action != "skip" && e.Action != "fail" {
+			continue
+		}
+		delete(pkg, e.Test)
+		if e.Action == "skip" && strings.Contains(strings.Join(t.outputs, ""), shardEnv) {
+			continue
+		}
+		keep(t.lines...)
+		if e.Test != "" {
+			s.tests[e.Package+" "+e.Test] = e.Action
+		}
+		switch {
+		case e.Test == "" && e.Action == "fail":
+			end(e.Package, "package", t.outputs)
+		case e.Test == "":
+			delete(tests, e.Package)
+		case e.Action == "fail":
+			s.failed = append(s.failed, e.Package+" "+e.Test)
+			for _, l := range t.outputs {
+				detail.WriteString("      " + l)
 			}
 		}
 	}
-	return
+	for _, name := range slices.Sorted(maps.Keys(tests)) {
+		end(name, "stopped before its end", nil)
+	}
+	if err := sc.Err(); err != nil {
+		s.failed = append(s.failed, fmt.Sprintf("go test's output (%v)", err))
+		_, _ = io.Copy(io.Discard, r)
+	}
+	s.detail = detail.String()
+	return s, kept.Bytes()
+}
+
+// failureDetail returns the lines of a package's failure worth showing, at most maxDetail of them: from the panic on
+// where there is one, and otherwise the last ones, where a program that gives up says why.
+func failureDetail(lines []string) string {
+	i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "panic: ") || strings.HasPrefix(l, "fatal error: ") })
+	total := len(lines)
+	switch {
+	case i >= 0:
+		lines = lines[i:min(i+maxDetail, total)]
+	case total > maxDetail:
+		lines = lines[total-maxDetail:]
+	}
+	var b strings.Builder
+	for _, l := range lines {
+		b.WriteString("      " + strings.TrimRight(l, "\n") + "\n")
+	}
+	if len(lines) < total {
+		fmt.Fprintf(&b, "      … %d more lines in the report\n", total-len(lines))
+	}
+	return b.String()
 }
 
 func checkCoverage(profile string, record bool) error {
@@ -431,15 +705,23 @@ func checkCoverage(profile string, record bool) error {
 	for _, n := range names {
 		fmt.Printf("   %-34s %5.1f%%\n", or(n, "total"), got[n])
 	}
+	ratchet := runtime.GOOS == baselineOS
 	if record {
+		if !ratchet {
+			return fmt.Errorf("the baseline is recorded on %s only", baselineOS)
+		}
 		if err := writeBaseline(baselineFile, got); err != nil {
 			return err
 		}
 		fmt.Println("   recorded", baselineFile)
 	}
-	base, err := readBaseline(baselineFile)
-	if err != nil {
-		return err
+	base := map[string]float64{}
+	if ratchet {
+		if base, err = readBaseline(baselineFile); err != nil {
+			return err
+		}
+	} else {
+		fmt.Printf("   the thresholds hold here too; the baseline is from %s, whose files and tests differ, and is compared there\n", baselineOS)
 	}
 	if problems := judgeCoverage(got, thresholds, base); len(problems) > 0 {
 		return errors.New("coverage below threshold: " + strings.Join(problems, "; "))
@@ -447,24 +729,34 @@ func checkCoverage(profile string, record bool) error {
 	return nil
 }
 
-// mergeBinaryCoverage writes the test profile followed by the engine binary's coverage, as one profile.
-func mergeBinaryCoverage(profile, binDir, out string) error {
-	b, err := os.ReadFile(profile)
-	if err != nil {
-		return err
+// mergeCoverage writes the test processes' profiles followed by the engine binary's coverage, as one profile.
+func mergeCoverage(profiles []string, binDir, out string) error {
+	merged := []byte("mode: atomic\n")
+	add := func(path string) error {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if _, blocks, ok := bytes.Cut(b, []byte("\n")); ok { // without its own mode line
+			merged = append(merged, blocks...)
+		}
+		return nil
+	}
+	for _, p := range profiles {
+		if err := add(p); err != nil {
+			return err
+		}
 	}
 	if entries, _ := os.ReadDir(binDir); len(entries) > 0 {
 		text := filepath.Join(binDir, "profile.txt")
 		if _, err := output("go", "tool", "covdata", "textfmt", "-i="+binDir, "-o="+text); err != nil {
 			return fmt.Errorf("reading the engine binary's coverage: %w", err)
 		}
-		extra, err := os.ReadFile(text)
-		if err != nil {
+		if err := add(text); err != nil {
 			return err
 		}
-		b = append(b, extra...)
 	}
-	return os.WriteFile(out, b, 0o644)
+	return os.WriteFile(out, merged, 0o644)
 }
 
 func or(s, alt string) string {
@@ -546,7 +838,12 @@ func judgeCoverage(got, min, base map[string]float64) []string {
 	return problems
 }
 
-const baselineFile = "tools/dev/coverage-baseline.json"
+// The baseline holds the figures of one system. Another one builds other files and leaves out tests that need a POSIX
+// shell or a Windows call, so its figures differ by a few points from the start.
+const (
+	baselineFile = "tools/dev/coverage-baseline.json"
+	baselineOS   = "linux"
+)
 
 func readBaseline(path string) (map[string]float64, error) {
 	b, err := os.ReadFile(path)
@@ -602,7 +899,7 @@ func e2e(args []string) error {
 			return err
 		}
 		if err := build(abs, runtime.GOOS, runtime.GOARCH, "e2e"); err != nil {
-			return err
+			return fmt.Errorf("building the binary: %w", err)
 		}
 		bin = abs
 	}
@@ -612,7 +909,10 @@ func e2e(args []string) error {
 	cmd := exec.Command("go", targs...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.Env = append(os.Environ(), "AGENTREADY_E2E_BIN="+bin)
-	return cmd.Run()
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("the scenarios: %w", err)
+	}
+	return nil
 }
 
 func exe() string {

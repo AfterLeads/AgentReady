@@ -88,7 +88,7 @@ jobs:
           $env:AGENTREADY_BASE_URL = ([System.Uri](Join-Path $PWD "candidate")).AbsoluteUri
           & ./scripts/install.ps1 -Version $env:VERSION -Dir (Join-Path $env:RUNNER_TEMP "bin")
           $v = & (Join-Path $env:RUNNER_TEMP "bin/agentready.exe") version
-          if ($v -notmatch [regex]::Escape($env:VERSION)) { throw "installed version: $v" }
+          if (-not ($v -match [regex]::Escape($env:VERSION))) { throw "installed version: $v" } # $v holds several lines
       - name: End-to-end scenarios against the installed candidate
         shell: bash
         run: |

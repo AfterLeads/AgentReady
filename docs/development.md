@@ -5,9 +5,9 @@
 | Command | Does |
 |---|---|
 | `go run ./tools/dev check` | `gofmt`, `go vet`, golangci-lint, govulncheck, the dependency allowlist and licences, that every relative link and anchor in the Markdown files resolves, and that the generated reference is current (`DEV_OFFLINE=1` skips govulncheck on a machine without network; CI never skips it) |
-| `go run ./tools/dev test` | all tests with the race detector (where cgo is available), the coverage thresholds (85 % overall, 90 % in `eventlog`, `state`, `approval`, `review`, `guard`, `hooks`, `plan`, `trace` and `vault`; session records live in `state`), counted over the unit tests and the engine binary that the integration tests run, and the coverage ratchet: no package may fall more than half a point below `tools/dev/coverage-baseline.json`; `test -record` writes a new baseline after coverage went up (coverage of code that depends on the machine, such as terminal detection or the git version, differs a little between machines, so the recorded figure for each package is the lower of the local run and the CI run); writes `.dev/test-report.jsonl` |
+| `go run ./tools/dev test` | all tests with the race detector (where cgo is available), the command-line tests in parts side by side (one per processor, at most 4; `AGENTREADY_TEST_PARTS` sets another number), the coverage thresholds (85 % overall, 90 % in `eventlog`, `state`, `approval`, `review`, `guard`, `hooks`, `plan`, `trace` and `vault`; session records live in `state`), counted over the unit tests and the engine binary that the integration tests run, and, on Linux, where the baseline is recorded, the coverage ratchet: no package may fall more than half a point below `tools/dev/coverage-baseline.json`; `test -record` writes a new baseline after coverage went up (coverage of code that depends on the machine, such as terminal detection or the git version, differs a little between machines, so the recorded figure for each package is the lower of the local run and the CI run); writes `.dev/test-report.jsonl`, which CI keeps as an artifact of a failed run |
 | `go run ./tools/dev e2e [-bin PATH]` | builds the binary and runs the command-line scenarios in `test/e2e` against it, in temporary repositories with the real git; `-bin` runs them against an installed binary instead, such as a release candidate |
-| `go run ./tools/dev verify` | `check`, `test` and `e2e` in order: what CI runs |
+| `go run ./tools/dev verify` | `check`, `test` and `e2e` in order, all three also when one of them fails: what CI runs |
 | `go run ./tools/dev gen` | regenerates `docs/reference/` from the command tree, the message catalog, the configuration keys and their descriptions, the event catalog, and the JSON Schemas of the `--json` envelope and of worklog events; it refuses when any of them is undocumented |
 | `go run ./tools/dev bench` | the performance budgets on a release build: start-up, and `status` and `next` on a generated vault of 10,000 items and 100,000 events (`AGENTREADY_PERF_SLACK=2` widens every budget on a slower machine; CI sets it) |
 | `go run ./tools/dev dist [version]` | release archives for six platforms, `SHA256SUMS` and a CycloneDX bill of materials in `dist/` |
@@ -45,7 +45,11 @@
   the binary or the command tree with a simulated terminal for the human channel.
 - Isolated tests change the process environment, so they cannot run in parallel inside one process. To split a long
   package over several processes, run it once per part with `AGENTREADY_TEST_SHARD=k/n` (for example `1/4` to `4/4`):
-  each test that calls `testkit.Isolate` runs in exactly one part. The export runs the command-line tests this way.
+  each test that calls `testkit.Isolate` runs in exactly one part. `tools/dev test` and the export run the command-line
+  tests this way.
+- The race detector and coverage make some code two hundred times slower, so a time limit that is part of the product is
+  held to in the plain runs (CI's `min-git` job, `tools/dev bench` and the export). An instrumented run checks the
+  outcome, with a wider limit or none.
 
 ## Release
 
@@ -59,8 +63,8 @@ materials. Each archive holds one folder of that name with the binary, `LICENSE`
 mirror, or `file://` in the tests).
 
 The release workflow (`.github/workflows/release.yml`) runs it on a version tag, checks the archives against `SHA256SUMS`,
-attests their provenance (on a public repository) and creates a draft release with the archives, `SHA256SUMS` and
-the bill of materials; a maintainer reviews the draft and publishes it, the workflow never does. Run the workflow by
+attests their provenance (on a public repository) and creates a draft release with the archives, `SHA256SUMS`, the bill
+of materials and the text of `.github/release-notes/<tag>.md`, which is written before the tag; a maintainer reviews the draft and publishes it, the workflow never does. Run the workflow by
 hand with a version for a dry run: it builds and scans the same set and keeps it as a workflow artifact, with no
 tag, attestation or release.
 

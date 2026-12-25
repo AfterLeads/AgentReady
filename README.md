@@ -34,7 +34,7 @@ On Windows, in PowerShell (installs to `%LOCALAPPDATA%\agentready\bin` unless yo
 irm https://raw.githubusercontent.com/AfterLeads/AgentReady/main/scripts/install.ps1 | iex
 ```
 
-Both take a version (`--version 1.0.0`, `-Version 1.0.0`); without one they install the latest release. To check a
+Both take a version (`--version 1.1.0`, `-Version 1.1.0`); without one they install the latest release. To check a
 download by hand, compare `sha256sum <archive>` (or `Get-FileHash <archive>`) with its line in `SHA256SUMS`.
 
 From source, with Go installed:
@@ -97,8 +97,8 @@ again is safe: it finishes an interrupted setup, and says "No changes" when ever
 
 ## Project status
 
-AgentReady is under active development towards 1.0. This table lists what works today and is updated with every
-change.
+AgentReady is under active development. This table lists what works today and is updated with every change;
+[CHANGELOG.md](CHANGELOG.md) says what came with which release.
 
 | Area | Status |
 |---|---|
@@ -139,6 +139,12 @@ change.
 | OpenCode adapter: skills, commands, subagents, the instructions entry and generated permission rules | ✅ |
 | Cursor adapter: skills, commands, subagents, an always-applied rule and fail-closed hooks | ✅ |
 | Codex CLI adapter: `AGENTS.md` block and skills, with optional custom agents and hooks | ✅ |
+| Gemini CLI, GitHub Copilot, Cline and Windsurf adapters | ✅ |
+| Lazy mode: the mandate, risk tiers, sealed tests, the planted-fault score, checkpoints, `lazy next\|run\|report\|inbox` | ✅ |
+| Settings page in English and Arabic (`agentready ui`) | ✅ |
+| Repository checks (`check`), dependency checks (`deps check\|review\|settings\|sbom`) and MCP server pins (`mcp list\|pin`) | ✅ |
+| Messages in Arabic, `explain`, `undo` | ✅ |
+| Merge evidence in git notes (`evidence verify`), GitHub rulesets (`remote protect\|check`), `ci init` | ✅ |
 | English and Arabic dashboard | planned |
 
 ## License

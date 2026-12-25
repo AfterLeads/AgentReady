@@ -303,6 +303,9 @@ func TestAR_AC_00021_TheReferenceTransactionFastPathIsQuick(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		limit = 200 * time.Millisecond
 	}
+	if os.Getenv(testkit.CoverDirEnv) != "" {
+		limit *= 2 // this engine counts coverage and writes it to a file as it ends; the product does neither
+	}
 	run() // warm the file cache
 	runs := make([]time.Duration, 50)
 	for i := range runs {

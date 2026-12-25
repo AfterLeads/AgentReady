@@ -81,6 +81,47 @@ func TestAnInterruptedFirstLineIsLeftOut(t *testing.T) {
 	}
 }
 
+// What JSON cannot hold, or could write in two ways, is refused before anything reaches the log.
+func TestAnEventThatCannotBeWrittenLeavesTheLogAsItWas(t *testing.T) {
+	l, _ := newLog(t)
+	if _, err := l.Append(Event{Type: "test.one"}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := l.Tip()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, v := range map[string]any{"a channel": make(chan int), "a fraction in a list": []any{1, 2.5}} {
+		if _, err := HashOf(v); err == nil {
+			t.Errorf("%s was hashed", name)
+		}
+		if _, err := ComputeHash(Event{Type: "test.two", Data: map[string]any{"v": v}}); err == nil {
+			t.Errorf("an event with %s was hashed", name)
+		}
+		if _, err := l.Append(Event{Type: "test.good"}, Event{Type: "test.two", Data: map[string]any{"v": v}}); err == nil {
+			t.Errorf("an event with %s was appended", name)
+		}
+	}
+	if after, err := l.Tip(); err != nil || after != before {
+		t.Fatalf("the log moved from %+v to %+v (%v)", before, after, err)
+	}
+}
+
+func TestEveryEventTypeCanBeLookedUp(t *testing.T) {
+	names := Documented()
+	if len(names) == 0 {
+		t.Fatal("no event type is documented")
+	}
+	for _, n := range names {
+		if d, ok := Doc(n); !ok || d.Summary == "" || d.Group == "" {
+			t.Errorf("%s: %+v %v", n, d, ok)
+		}
+	}
+	if _, ok := Doc("no.such.event"); ok {
+		t.Error("an unknown type has documentation")
+	}
+}
+
 func TestAppendReportsAnUnwritableLog(t *testing.T) {
 	l, _ := newLog(t)
 	if err := os.MkdirAll(filepath.Dir(l.Dir), 0o755); err != nil {

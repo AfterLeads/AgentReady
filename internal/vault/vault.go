@@ -231,6 +231,15 @@ const (
 	pendingTries = 20
 )
 
+// What Acquire asks of the lock file. Only Windows refuses a file that another process is closing or deleting; the
+// tests stand in for that here, so that every system checks what Acquire then does.
+var (
+	createLock    = platform.CreateExclusive
+	readLock      = os.ReadFile
+	lockBusy      = platform.Busy
+	lockVanishing = platform.MaybePendingDelete
+)
+
 // Acquire takes state/lock (or another lock file such as merge.lock), waiting up to wait. A lock left by a process
 // that no longer runs on this host is taken over.
 func (v *Vault) Acquire(name, command string, wait time.Duration) (*Lock, error) {
@@ -246,7 +255,7 @@ func (v *Vault) Acquire(name, command string, wait time.Duration) (*Lock, error)
 	var denied error
 	deniedTries := 0
 	retryDenied := func(err error) bool {
-		if !platform.MaybePendingDelete(err) {
+		if !lockVanishing(err) {
 			return false
 		}
 		denied = err
@@ -255,26 +264,26 @@ func (v *Vault) Acquire(name, command string, wait time.Duration) (*Lock, error)
 	}
 	readable := func() { denied, deniedTries = nil, 0 } // the file could be read or was gone: no denial in a row
 	ok, err := platform.Retry(wait, lockRetry, func() (bool, error) {
-		err := platform.CreateExclusive(path, append(body, '\n'))
+		err := createLock(path, append(body, '\n'))
 		if err == nil {
 			lock = &Lock{path: path}
 			return true, nil
 		}
 		// On Windows another process that is releasing the lock (its deletion holds the file open) or reading the
 		// holder keeps this open out for a moment: that is contention, so wait like for a held lock.
-		if platform.Busy(err) || retryDenied(err) {
+		if lockBusy(err) || retryDenied(err) {
 			return false, nil
 		}
 		if !errors.Is(err, os.ErrExist) {
 			return false, core.M("AR-E0106", "{path}", path, "{reason}", err.Error())
 		}
 		holder = LockInfo{}
-		b, rerr := os.ReadFile(path)
+		b, rerr := readLock(path)
 		if errors.Is(rerr, os.ErrNotExist) {
 			readable()
 			return false, nil // released meanwhile: try again
 		}
-		if platform.Busy(rerr) || retryDenied(rerr) {
+		if lockBusy(rerr) || retryDenied(rerr) {
 			return false, nil // being released: try again
 		}
 		if rerr != nil {

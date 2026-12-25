@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/afterleads/agentready/internal/platform"
 	"github.com/afterleads/agentready/internal/testkit"
 )
 
@@ -336,7 +337,9 @@ func TestAR_AC_00091_PathsWithSpacesUnicodeAndAnyCaseWork(t *testing.T) {
 	// On a case-insensitive file system the same folder typed in another case finds the same vault.
 	upper := strings.ToUpper(dir)
 	if fi, err := os.Stat(upper); err == nil && fi.IsDir() && upper != dir {
-		if v := vaultOf(t, upper); !strings.EqualFold(v, filepath.Join(dir, ".agentready")) {
+		// Compared as folders, not as text: git gives the path with links resolved, and macOS's temporary folder is
+		// under /var, a link to /private/var.
+		if v := vaultOf(t, upper); !platform.SameFile(v, filepath.Join(dir, ".agentready")) {
 			t.Fatalf("from %s the vault is %s", upper, v)
 		}
 	} else {

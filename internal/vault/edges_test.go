@@ -73,6 +73,12 @@ func TestPathsAndLocation(t *testing.T) {
 	if err != nil || got.Dir != filepath.Join(got.Root, ".agentready") {
 		t.Fatalf("open: %+v %v", got, err)
 	}
+	if err := os.WriteFile(filepath.Join(repo, ".agentready", "state", "VERSION"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(repo, "", core.SystemClock{}); code(err) != "AR-E0102" {
+		t.Fatalf("a version that is no number: %v", err)
+	}
 }
 
 func TestVersionEdges(t *testing.T) {
@@ -252,5 +258,42 @@ func TestEmptyRepository(t *testing.T) {
 	}
 	if tags, err := v.Tags(); err != nil || len(tags) != 0 {
 		t.Fatalf("no tags: %v %v", tags, err)
+	}
+}
+
+// A vault repository that git cannot read is reported by the calls that write to it, compare in it or copy it; none of
+// them says that it did its work.
+func TestABrokenRepositoryIsReported(t *testing.T) {
+	v := repoVault(t)
+	if err := v.Tag("r1", ""); err != nil {
+		t.Fatal(err)
+	}
+	_ = v.Write("notes.md", []byte("changed\n"))
+	if err := os.RemoveAll(v.Path(".git", "objects")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(v.Path(".git", "objects"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := v.Commit("second"); ok || err == nil {
+		t.Errorf("Commit: %v %v", ok, err)
+	}
+	if d, err := v.Diff("r1", "HEAD"); err == nil {
+		t.Errorf("Diff: %q", d)
+	}
+	if err := v.Bundle(filepath.Join(t.TempDir(), "x.bundle")); err == nil {
+		t.Error("Bundle")
+	}
+	if err := os.WriteFile(v.Path(".git", "config"), []byte("[broken\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if tags, err := v.Tags(); err == nil {
+		t.Errorf("Tags with a broken configuration: %v", tags)
+	}
+	if ok, err := v.Commit("third"); ok || err == nil {
+		t.Errorf("Commit with a broken configuration: %v %v", ok, err)
+	}
+	if _, ok, err := v.Show("r1", "notes.md"); ok {
+		t.Errorf("Show with a broken configuration: %v", err)
 	}
 }

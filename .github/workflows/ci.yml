@@ -1,8 +1,12 @@
 # Product CI: format, vet, lint, vulnerabilities, dependency policy, tests with coverage, the end-to-end scenarios
 # and the performance budgets, on Linux, macOS and Windows, plus every test with the oldest supported git (2.34).
 # While the repository is private Linux and Windows run (macOS minutes cost the most); a public repository runs all
-# three, and a manual run with "all platforms" ticked runs all three in a private one. Windows is slower: starting git
-# and the binary costs more there, so its jobs get a longer limit.
+# three, and a manual run with "all platforms" ticked runs all three in a private one.
+#
+# A job's limit is only for a run that hangs. It is well above go test's own limit in 'tools/dev test' (90 minutes for
+# one package or part), so that go test stops first and names the test, where a job that runs into its own limit ends
+# without a word. A macOS job that is cancelled after 15 minutes with no step run got no machine
+# from GitHub; run it again.
 name: ci
 on:
   pull_request:
@@ -26,7 +30,7 @@ jobs:
       matrix:
         os: ${{ github.event.repository.private && !inputs.all_platforms && fromJSON('["ubuntu-latest","windows-latest"]') || fromJSON('["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 75 || 30 }}
+    timeout-minutes: 240
     defaults:
       run:
         shell: bash
@@ -50,16 +54,26 @@ jobs:
           git config --global init.defaultBranch main
       - name: Verify
         run: go run ./tools/dev verify
+      - name: Keep the test report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-${{ matrix.os }}
+          path: .dev/test-report.jsonl
+          include-hidden-files: true # .dev starts with a dot
+          if-no-files-found: ignore
       - name: Performance budgets
-        # Shared runners are slower and noisier than a developer machine; the factor widens every budget.
+        if: ${{ !cancelled() }} # also after a failed step above, so that one run shows every problem
+        # Shared runners are slower and noisier than a developer machine; the factor widens every budget. On Windows,
+        # where every file opened and every program started is checked on the way, it is wider.
         env:
-          AGENTREADY_PERF_SLACK: "2"
+          AGENTREADY_PERF_SLACK: ${{ matrix.os == 'windows-latest' && '4' || '2' }}
         run: go run ./tools/dev bench
   min-git:
     # Ubuntu 22.04's own archive carries git 2.34.1, the oldest version AgentReady supports; the runner image ships a
     # newer git from a PPA, so the archive's version is installed over it.
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

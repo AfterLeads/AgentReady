@@ -2,7 +2,7 @@
 # Install the agentready binary from a GitHub release, after checking its SHA-256 checksum.
 #
 #   curl -fsSL https://raw.githubusercontent.com/AfterLeads/AgentReady/main/scripts/install.sh | sh
-#   sh install.sh --version 1.0.0 --dir "$HOME/bin"
+#   sh install.sh --version 1.1.0 --dir "$HOME/bin"
 #
 # Options:
 #   --version X   the release to install (default: the latest release)

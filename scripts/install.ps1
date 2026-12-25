@@ -6,7 +6,7 @@ Install the agentready binary from a GitHub release, after checking its SHA-256 
 irm https://raw.githubusercontent.com/AfterLeads/AgentReady/main/scripts/install.ps1 | iex
 
 .EXAMPLE
-& .\install.ps1 -Version 1.0.0 -Dir "$env:LOCALAPPDATA\agentready\bin"
+& .\install.ps1 -Version 1.1.0 -Dir "$env:LOCALAPPDATA\agentready\bin"
 #>
 [CmdletBinding()]
 param(

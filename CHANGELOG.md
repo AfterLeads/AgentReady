@@ -5,8 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-The work for 1.1.0: guard rule packs, more adapters, repository and dependency checks, the importer for RepoWill
-projects, everyday commands, messages in Arabic, signed merge evidence and GitHub rulesets.
+## [1.1.0] - 2026-12-25
+
+The first published release; 1.0.0 and 1.0.1 were tagged, but their archives were never published. Lazy mode, the
+settings page, chat commands, guard rule packs, more adapters, repository and dependency checks, the importer for
+RepoWill projects, everyday commands, messages in Arabic, signed merge evidence and GitHub rulesets.
 
 ### Added
 - Chat commands: `/agentready-lazy on|off|report|seen`, `/agentready-status`, `/agentready-approve`, `/agentready-deny`,
@@ -203,6 +206,8 @@ projects, everyday commands, messages in Arabic, signed merge evidence and GitHu
   it.
 
 ### Fixed
+- `agentready version` names the release when AgentReady was installed with `go install …@latest`; before, it said
+  `0.1.0-dev`, like a build from an unreleased commit.
 - **Git hooks: a protected branch follows only what the trusted remote confirms.** The hooks believed `origin/main`, which
   anyone with a shell can point at another commit. They now ask the remote itself, at the address a person trusted, with
   settings that `git -c`, variables, an included file or another home folder cannot change. Variables given for one
@@ -233,6 +238,13 @@ projects, everyday commands, messages in Arabic, signed merge evidence and GitHu
 - Taking an adapter out of a JSON settings file gives it back exactly: a value that stood where the adapter's belongs, a
   rule you had twice and characters such as `&&` come back as they were.
 - A test of the secret scan failed about once in a hundred runs, because it drew its secret at random.
+- The project's own tests never passed on GitHub's runners. `tools/dev test` ran all command-line tests in one process,
+  which took longer than its limit on Windows and longer than the job's on macOS; it now runs them in parts side by
+  side, and a job's limit is well above the tests' own. A run that is stopped at its limit says so and names the test,
+  and one run shows every failure instead of only the first. What Windows does to a lock file that is being deleted is
+  tested on every system, a time limit is not held against the race detector, and the coverage baseline, which is
+  recorded on Linux, is compared only there (the thresholds hold everywhere). On macOS the tests take a folder's two
+  names (`/var`, `/private/var`) for one.
 - A project with no code yet got `gates: []` from `init`. Every task must name a gate that exists, and only a human may
   change `config.yaml`, so the agent's first plan failed `lint` with "gate is not defined" and the agent could not fix
   it. When detection finds no command to run, `init` now writes the built-in repository checks (`files`, `conflicts`,
@@ -387,7 +399,8 @@ projects, everyday commands, messages in Arabic, signed merge evidence and GitHu
 
 ## [1.0.0]
 
-Not tagged yet.
+Tagged on 2026-12-22, and on 2026-12-23 as 1.0.1 with the first Windows fixes, which are listed under 1.1.0. Neither was
+published as a release.
 
 ### Added
 - Module skeleton: the `agentready` binary with `version` and `help`, the JSON envelope, stable exit codes and the

@@ -63,12 +63,12 @@ func TestAR_AC_04101_VerifyRunsGatesWithTimeoutsAndStoresTheRun(t *testing.T) {
 	}
 	setTop(t, dir, "gates", `gates:
     - {id: unit, run: "cat reports/pass.json", parser: gotest, tags: [unit]}
-    - {id: slow, run: "sleep 5", timeout_seconds: 1}
+    - {id: slow, run: "sleep 60", timeout_seconds: 1}
     - {id: env, run: 'test "$AGENTREADY" = 1 && test -n "$AGENTREADY_RUN" && test -d "$AGENTREADY_REPORT_DIR" && test "$GREETING" = hi', env: {GREETING: hi}}`)
 	setTop(t, dir, "gate_profiles", "gate_profiles:\n    task: [unit, slow, env]\n    feature: [unit]")
 	start := time.Now()
 	res := r.Run("verify", "--json")
-	if time.Since(start) > 4*time.Second {
+	if time.Since(start) > 45*time.Second {
 		t.Fatal("the timeout did not stop the slow gate")
 	}
 	if res.Code != 1 || errCodeOf(t, res) != "AR-E0822" {

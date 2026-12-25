@@ -1,7 +1,8 @@
 # Release: on a version tag, scan and build the release set (six archives, SHA256SUMS, a CycloneDX bill of
-# materials), attest where the archives came from, and create a DRAFT release. A maintainer reviews the draft and
-# publishes it; this workflow never publishes. A manual run with a version is a dry run: it builds and scans the same
-# set and uploads it as a workflow artifact, with no tag, attestation or release.
+# materials), attest where the archives came from, and create a DRAFT release with the notes of
+# .github/release-notes/<tag>.md. A maintainer reviews the draft and publishes it; this workflow never publishes. A
+# manual run with a version is a dry run: it builds and scans the same set and uploads it as a workflow artifact, with
+# no tag, attestation or release.
 name: release
 on:
   push:
@@ -71,6 +72,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" --draft --verify-tag --title "$TAG" \
-            --notes "Draft created by the release workflow. Check each archive against SHA256SUMS; a maintainer publishes this release." \
+          notes=".github/release-notes/$TAG.md"
+          if [ ! -f "$notes" ]; then
+            notes="$RUNNER_TEMP/notes.md"
+            echo "Draft created by the release workflow. Write the notes before publishing; CHANGELOG.md lists the changes." > "$notes"
+          fi
+          gh release create "$TAG" --draft --verify-tag --title "AgentReady ${TAG#v}" --notes-file "$notes" \
             dist/*.tar.gz dist/*.zip dist/SHA256SUMS dist/sbom.cdx.json

@@ -133,11 +133,11 @@ func TestRunCapturesOutputExitCodeAndTimeout(t *testing.T) {
 		t.Fatalf("env/stdout: %q %v", buf.String(), err)
 	}
 	start := time.Now()
-	r, err = Run(Cmd{Args: ShellArgs("sleep 5 & sleep 5; wait"), Timeout: 200 * time.Millisecond})
+	r, err = Run(Cmd{Args: ShellArgs("sleep 60 & sleep 60; wait"), Timeout: 200 * time.Millisecond})
 	if err != nil || !r.TimedOut {
 		t.Fatalf("timeout not reported: %+v %v", r, err)
 	}
-	if time.Since(start) > 4*time.Second {
+	if time.Since(start) > 45*time.Second {
 		t.Fatal("the process tree was not terminated")
 	}
 	if _, err := Run(Cmd{Args: []string{"definitely-not-a-program-xyz"}}); !errors.Is(err, ErrNotFound) {

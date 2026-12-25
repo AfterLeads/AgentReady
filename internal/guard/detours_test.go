@@ -3,6 +3,8 @@ package guard_test
 import (
 	"bufio"
 	"os"
+	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -100,10 +102,26 @@ func TestOrdinaryCommandsAreLeftAlone(t *testing.T) {
 	}
 }
 
+// instrumented reports whether the race detector or coverage counters are built in. They make the guard's loops over
+// single bytes up to two hundred times slower, so the time such a run takes says nothing about the product.
+func instrumented() bool {
+	if testing.CoverMode() != "" {
+		return true
+	}
+	info, ok := debug.ReadBuildInfo()
+	return ok && slices.ContainsFunc(info.Settings, func(s debug.BuildSetting) bool { return s.Key == "-race" && s.Value == "true" })
+}
+
 // TestLongCommandsStayWithinTheBudget: long scripts, deep nesting and expansions that would multiply are decided well
-// within a hook's time, and none of them runs into the guard's timeout.
+// within a hook's time, and none of them runs into the guard's timeout. An instrumented run checks only that each is
+// read to its end; the plain runs (the job with the oldest git, the export) hold it to the time.
 func TestLongCommandsStayWithinTheBudget(t *testing.T) {
 	g := newGuard(t)
+	ctx, limit := detourContext(), 2*time.Second
+	if instrumented() {
+		limit = time.Minute
+		ctx.Timeout = limit
+	}
 	py := strings.Repeat("import os\nfor x in ['a','b']:\n    p = os.path.join('src', x)\n    open(p, 'w').write('hello' + str(1))\n", 100)
 	python := func(code string) string { return "python3 - <<'EOF'\n" + code + "\nEOF" }
 	posix := map[string]string{
@@ -141,14 +159,14 @@ func TestLongCommandsStayWithinTheBudget(t *testing.T) {
 		for name, cmd := range commands {
 			var d guard.Decision
 			took := time.Hour
-			for try := 0; try < 3 && took > time.Second; try++ { // a busy machine is not what this measures
+			for try := 0; try < 3 && took > limit/2; try++ { // a busy machine is not what this measures
 				start := time.Now()
-				d = g.Decide(detourContext(), shell(cmd, dialect))
+				d = g.Decide(ctx, shell(cmd, dialect))
 				took = min(took, time.Since(start))
 			}
 			// Text that is never closed is denied as unreadable, at once; everything else is read.
 			unread := strings.HasPrefix(d.Rule, "GR-FAIL") && (d.Rule != "GR-FAIL-PARSE" || !strings.HasPrefix(name, "open "))
-			if took > 2*time.Second || unread {
+			if took > limit || unread {
 				t.Errorf("%s (%d bytes): %s after %s", name, len(cmd), d.Text(), took)
 			}
 		}
