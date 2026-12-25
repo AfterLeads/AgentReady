@@ -28,7 +28,7 @@ func (e *Engine) vaultGuard(staged []byte) error {
 		return err
 	}
 	var parts []string
-	for _, f := range secrets.ScanDiff(staged, engineOwned) {
+	for _, f := range secrets.ScanRecordsDiff(staged, engineOwned) {
 		if !allow.Allows(f) {
 			parts = append(parts, f.Rule+" at "+f.Where()+" ("+f.Hash+")")
 		}
@@ -58,9 +58,10 @@ func (e *Engine) SecretsScan(scope string) (*SecretsReport, error) {
 	r := &SecretsReport{Scope: scope, Findings: []secrets.Finding{}}
 	var root string
 	var files []string
+	scan := secrets.Scan
 	switch scope {
 	case "vault":
-		root = e.V.Dir
+		root, scan = e.V.Dir, secrets.ScanRecords
 		err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -105,7 +106,7 @@ func (e *Engine) SecretsScan(scope string) (*SecretsReport, error) {
 			continue
 		}
 		r.Files++
-		for _, x := range secrets.Scan(f, string(b)) {
+		for _, x := range scan(f, string(b)) {
 			if allow.Allows(x) {
 				r.Allowed++
 				continue

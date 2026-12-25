@@ -1,45 +1,36 @@
 package secrets
 
 import (
-	"crypto/rand"
-	"crypto/sha512"
-	"encoding/base64"
 	"encoding/json"
+	"math/rand"
 	"strings"
 	"testing"
 )
 
-// canary builds a secret-shaped value at run time, so no secret is ever committed.
-func canary(prefix string, n int) string {
-	const alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	for i := range b {
-		b[i] = alnum[int(b[i])%len(alnum)]
-	}
-	return prefix + string(b)
-}
+const alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
-// random40 is a value that looks random and is the same in every run. The entropy rule lets a token pass that happens to
-// be half made of word-like runs of letters, which about one random value in a hundred is, so a test of one value needs
-// a fixed one.
-func random40() string {
-	const alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	h := sha512.Sum512([]byte("AgentReady"))
-	b := make([]byte, 40)
+// fixedRandom draws values that look random and are the same in every run and on every machine. By design the rules let
+// a few values pass (half made of words, a mask such as "xxxx", an alphabet), so a test that drew new ones each time
+// would fail by chance, about once in some thousand runs, and nobody could repeat the failure.
+func fixedRandom() *rand.Rand { return rand.New(rand.NewSource(1)) } //nolint:gosec // no secret: test data that repeats
+
+// randomToken is a token of n characters of an alphabet.
+func randomToken(r *rand.Rand, alphabet string, n int) string {
+	b := make([]byte, n)
 	for i := range b {
-		b[i] = alnum[int(h[i])%len(alnum)]
+		b[i] = alphabet[r.Intn(len(alphabet))]
 	}
 	return string(b)
 }
 
+// canary builds a secret-shaped value at run time, so no secret is ever committed.
+func canary(prefix string, n int) string { return prefix + randomToken(fixedRandom(), alnum, n) }
+
 // TestEntropyFindsNearlyEveryRandomValue: the rule's price for not reporting identifiers stays small.
 func TestEntropyFindsNearlyEveryRandomValue(t *testing.T) {
-	missed := 0
+	missed, r := 0, fixedRandom()
 	for i := 0; i < 2000; i++ {
-		if len(ScanLine("app.go", 1, "value = "+canary("", 40))) == 0 {
+		if len(ScanLine("app.go", 1, "value = "+randomToken(r, alnum, 40))) == 0 {
 			missed++
 		}
 	}
@@ -58,8 +49,6 @@ func rules(fs []Finding) string {
 
 func TestAR_AC_10041_SecretsAreFoundAndCanBeAllowed(t *testing.T) {
 	gh := canary("gh"+"p_", 36)
-	random := make([]byte, 30)
-	_, _ = rand.Read(random)
 	cases := []struct{ line, rule string }{
 		{"token := \"" + gh + "\"", GitHubToken},
 		{"-----BEGIN " + "RSA PRIVATE KEY-----", PrivateKey},
@@ -94,8 +83,8 @@ func TestAR_AC_10041_SecretsAreFoundAndCanBeAllowed(t *testing.T) {
 		list.Allows(Finding{Rule: GitHubToken, Path: "testdata/x.go", Hash: Hash("other")}) {
 		t.Fatal("allowlist matching")
 	}
-	if got := ScanLine("app.go", 1, "key = "+base64.RawURLEncoding.EncodeToString(random)); !strings.Contains(rules(got), Entropy) && len(got) == 0 {
-		t.Logf("a random token was not flagged (the entropy rule misses a small share by design): %+v", got)
+	if got := rules(ScanLine("app.go", 1, "key = "+randomToken(fixedRandom(), alnum+"-_", 40))); got != Entropy {
+		t.Fatalf("a random token: found %q", got)
 	}
 }
 
@@ -200,8 +189,52 @@ func TestWindowsPathsAreNotSecrets(t *testing.T) {
 			t.Errorf("false positive %s on %q", rules(got), l)
 		}
 	}
-	loud := `value = x\` + random40()
+	loud := `value = x\` + canary("", 40)
 	if got := ScanLine("app.go", 1, loud); len(got) != 1 || got[0].Rule != Entropy {
 		t.Errorf("a random value beside one backslash is still a secret: %+v", got)
+	}
+}
+
+// A build server, a container or a cloud desktop may have a long name that looks random, and so may its user. The engine
+// writes both into its records; there they are names, not secrets. Anything else is still found, in the records too.
+func TestRecordedNamesAreNotSecrets(t *testing.T) {
+	names := []string{
+		"sat12-bq145-9e2ba9f8-6c34-4d82-ac40-16c4e1bd5f81-3CE1B1C2A5C1.local", // a hosted Mac
+		"payments-worker-7d9f8b6c5d-x2x4z",                                    // a container
+		"svc_9e2ba9f8-6c34-4d82-ac40-16c4e1bd5f81_X7@corp.example",
+	}
+	for _, n := range names {
+		if rules(ScanLine("app.go", 1, "x = "+n)) != Entropy {
+			t.Fatalf("%q must look random, or this test proves nothing", n)
+		}
+		for _, line := range []string{
+			`{"actor":{"role":"human","os_user":"` + n + `"},"data":{"host":"` + n + `","tool":"t"}}`,
+			`  "host": "` + n + `",`,
+			`  "os_user": "CORP\\` + n + `"`,
+			`answered_by: human:` + n,
+			`  "by": "human:` + n + `",`,
+		} {
+			if got := ScanRecords("records/x.json", line); len(got) != 0 {
+				t.Errorf("%s on the recorded name in %s", rules(got), line)
+			}
+			if got := ScanRecordsDiff([]byte("+++ b/records/x.json\n@@ -0,0 +1 @@\n+"+line+"\n"), nil); len(got) != 0 {
+				t.Errorf("%s on the recorded name in a diff: %s", rules(got), line)
+			}
+		}
+	}
+	key, gh := canary("", 40), canary("gh"+"p_", 36)
+	for line, want := range map[string]string{
+		`{"os_user":"me","data":{"host":"h","note":"` + key + `"}}`: Entropy,     // beside a name
+		`  "host": "` + key + `/x+y=",`:                             Entropy,     // no name
+		`  "host": "` + gh + `",`:                                   GitHubToken, // a known format is one anywhere
+		`by: human:me ` + key:                                       Entropy,
+	} {
+		if got := rules(ScanRecords("records/x.json", line)); got != want {
+			t.Errorf("found %q, want %q in %s", got, want, line)
+		}
+	}
+	// A project's own files are not the engine's records: there the word "host" exempts nothing.
+	if got := rules(Scan("config.json", `  "host": "`+names[1]+`",`)); got != Entropy {
+		t.Errorf("a project's file: %q", got)
 	}
 }

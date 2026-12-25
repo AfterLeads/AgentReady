@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// The edges of the scanner, with fixed values: the other tests build their canaries from random bytes, so without
-// these some branches would be reached in one run and not in the next.
+// The edges of the scanner.
 func TestEdgesWithFixedValues(t *testing.T) {
 	seg := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
 	jwt := seg(`{"alg":"HS256","typ":"JWT"}`) + "." + seg(`{"sub":"1234567890"}`) + "." + seg("signature-bytes-here")

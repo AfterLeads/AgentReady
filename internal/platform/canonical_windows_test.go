@@ -50,11 +50,16 @@ func shortName(t *testing.T, p string) string {
 // TestCanonicalLeavesANetworkShareAsWritten: a path on a network share is not resolved, so that a guard decision
 // never waits on a server; it comes back cleaned and at once.
 func TestCanonicalLeavesANetworkShareAsWritten(t *testing.T) {
-	start := time.Now()
-	if got := Canonical(`\\agentready-no-such-host.invalid\share\dir\..\x.txt`); got != `\\agentready-no-such-host.invalid\share\x.txt` {
-		t.Fatalf("network share: %s", got)
+	took := time.Hour
+	for _, host := range []string{"one", "two", "three"} { // a server's name is looked up anew each time; a busy machine is not what this measures
+		share := `\\agentready-no-such-host-` + host + `.invalid\share\`
+		start := time.Now()
+		if got := Canonical(share + `dir\..\x.txt`); got != share+"x.txt" {
+			t.Fatalf("network share: %s", got)
+		}
+		took = min(took, time.Since(start))
 	}
-	if d := time.Since(start); d > time.Second {
-		t.Fatalf("Canonical took %v on a network path; it must not reach the network", d)
+	if took > time.Second {
+		t.Fatalf("Canonical took %v on a network path; it must not reach the network", took)
 	}
 }

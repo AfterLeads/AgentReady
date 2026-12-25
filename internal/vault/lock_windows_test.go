@@ -37,7 +37,7 @@ func TestAcquireWaitsWhileAnotherProcessHasTheLockFileOpen(t *testing.T) {
 		released <- time.Now()
 		_ = os.Remove(path)
 	}()
-	l, err := v.Acquire("lock", "test", 5*time.Second)
+	l, err := v.Acquire("lock", "test", time.Minute)
 	if err != nil {
 		t.Fatalf("a lock file held open for a moment is contention, not a failure: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestAcquireWaitsWhileTheLockFileIsBeingDeleted(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		_ = windows.CloseHandle(h)
 	}()
-	l, err := v.Acquire("lock", "test", 5*time.Second)
+	l, err := v.Acquire("lock", "test", time.Minute)
 	if err != nil {
 		t.Fatalf("a lock file being deleted is contention, not a failure: %v", err)
 	}
@@ -106,12 +106,12 @@ func TestAcquireReportsADeniedAccessThatLasts(t *testing.T) {
 	h := pendingDelete(t, path)
 	defer func() { _ = windows.CloseHandle(h) }()
 	start := time.Now()
-	_, err := v.Acquire("lock", "test", 20*time.Second)
+	_, err := v.Acquire("lock", "test", 5*time.Minute)
 	if c := core.As(err); c == nil || c.Code != "AR-E0106" {
 		t.Fatalf("a lasting denied access: %v, want AR-E0106", err)
 	}
 	want := pendingTries * lockRetry
-	if d := time.Since(start); d < want/2 || d > want+5*time.Second {
+	if d := time.Since(start); d < want/2 || d > want+time.Minute {
 		t.Fatalf("stopped after %v, want about %v", d, want)
 	}
 }

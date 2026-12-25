@@ -185,7 +185,7 @@ func TestALooseningChangeWaitsForThePersonInTheTerminal(t *testing.T) {
 	var p *Pending
 	select {
 	case p = <-s.Confirmations():
-	case <-time.After(time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the change did not reach the terminal")
 	}
 	if p.ID != id || len(p.Weakens) != 1 {

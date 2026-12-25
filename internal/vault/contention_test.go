@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/afterleads/agentready/internal/core"
@@ -13,7 +14,8 @@ import (
 
 // Windows refuses a file that another process is closing or deleting, for a moment; no other system does. These two
 // stand in for its two refusals, so that what Acquire makes of them is checked everywhere, and not only on Windows
-// (lock_windows_test.go provokes the real ones).
+// (lock_windows_test.go provokes the real ones). The waits run on synctest's clock, which moves only while the test
+// sleeps: they take no time, and a busy machine cannot make one end early.
 var (
 	errBusy   = errors.New("the file is being used by another process")
 	errDenied = errors.New("access is denied")
@@ -45,6 +47,12 @@ func lockFiles(t *testing.T, create, read func(call int) error) (creates *int) {
 	return &c
 }
 
+// bubble runs a subtest on synctest's clock.
+func bubble(t *testing.T, name string, test func(*testing.T)) {
+	t.Helper()
+	t.Run(name, func(t *testing.T) { synctest.Test(t, test) })
+}
+
 func never(int) error { return nil }
 
 func until(n int, err error) func(int) error {
@@ -67,10 +75,10 @@ func holdLock(t *testing.T, v *Vault, command string) {
 
 func TestAcquireWaitsForALockFileThatIsBusyForAMoment(t *testing.T) {
 	for name, refusal := range map[string]error{"in use": errBusy, "being deleted": errDenied} {
-		t.Run("opened while "+name, func(t *testing.T) {
+		bubble(t, "opened while "+name, func(t *testing.T) {
 			v := newVault(t)
 			creates := lockFiles(t, until(3, refusal), never)
-			l, err := v.Acquire("lock", "test", 5*time.Second)
+			l, err := v.Acquire("lock", "test", time.Minute)
 			if err != nil {
 				t.Fatalf("a refusal that passes is contention, not a failure: %v", err)
 			}
@@ -82,7 +90,7 @@ func TestAcquireWaitsForALockFileThatIsBusyForAMoment(t *testing.T) {
 				t.Fatalf("the lock file names its holder: %+v %v", got, held)
 			}
 		})
-		t.Run("read while "+name, func(t *testing.T) {
+		bubble(t, "read while "+name, func(t *testing.T) {
 			v := newVault(t)
 			holdLock(t, v, "someone else")
 			// The holder's file cannot be read twice; before the third read its owner releases it.
@@ -92,7 +100,7 @@ func TestAcquireWaitsForALockFileThatIsBusyForAMoment(t *testing.T) {
 				}
 				return until(3, refusal)(call)
 			})
-			l, err := v.Acquire("lock", "test", 5*time.Second)
+			l, err := v.Acquire("lock", "test", time.Minute)
 			if err != nil {
 				t.Fatalf("a holder that cannot be read for a moment is contention, not a failure: %v", err)
 			}
@@ -104,6 +112,10 @@ func TestAcquireWaitsForALockFileThatIsBusyForAMoment(t *testing.T) {
 // A denied access that no deletion explains is the write failure it is: Acquire says so after its short wait, long
 // before the lock wait ends, and names the refusal and not a holder it never read.
 func TestAcquireReportsARefusalThatLasts(t *testing.T) {
+	synctest.Test(t, acquireReportsARefusalThatLasts)
+}
+
+func acquireReportsARefusalThatLasts(t *testing.T) {
 	v := newVault(t)
 	creates := lockFiles(t, func(int) error { return errDenied }, never)
 	_, err := v.Acquire("lock", "test", time.Minute)
@@ -116,6 +128,10 @@ func TestAcquireReportsARefusalThatLasts(t *testing.T) {
 }
 
 func TestAcquireThatEndsWhileRefusedNamesTheRefusal(t *testing.T) {
+	synctest.Test(t, acquireThatEndsWhileRefusedNamesTheRefusal)
+}
+
+func acquireThatEndsWhileRefusedNamesTheRefusal(t *testing.T) {
 	v := newVault(t)
 	lockFiles(t, func(int) error { return errDenied }, never)
 	if _, err := v.Acquire("lock", "test", 2*lockRetry); code(err) != "AR-E0106" {
@@ -125,6 +141,10 @@ func TestAcquireThatEndsWhileRefusedNamesTheRefusal(t *testing.T) {
 
 // A refusal that ended does not count: what keeps the lock now is its holder.
 func TestAcquireThatEndsWhileHeldNamesTheHolder(t *testing.T) {
+	synctest.Test(t, acquireThatEndsWhileHeldNamesTheHolder)
+}
+
+func acquireThatEndsWhileHeldNamesTheHolder(t *testing.T) {
 	v := newVault(t)
 	holdLock(t, v, "someone else")
 	lockFiles(t, until(2, errDenied), never)

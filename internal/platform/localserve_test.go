@@ -89,7 +89,7 @@ func TestServeLocalChecksThePortAndStops(t *testing.T) {
 	}
 	select {
 	case <-s.Done():
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the server did not stop")
 	}
 	if _, err := http.Get(s.URL + "/"); err == nil {

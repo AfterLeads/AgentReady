@@ -295,9 +295,19 @@ func SameFile(a, b string) bool {
 // Environ returns the process environment.
 func Environ() []string { return os.Environ() }
 
+var hostname = os.Hostname
+
+// NameHost makes Hostname answer name until restore is called. It is for tests, which else would run with another name
+// on every machine and could fail on one of them only.
+func NameHost(name string) (restore func()) {
+	old := hostname
+	hostname = func() (string, error) { return name, nil }
+	return func() { hostname = old }
+}
+
 // Hostname returns the host name, or "unknown".
 func Hostname() string {
-	h, err := os.Hostname()
+	h, err := hostname()
 	if err != nil {
 		return "unknown"
 	}

@@ -188,7 +188,28 @@ func checkVulnerabilities() error {
 		fmt.Println("   DEV_OFFLINE is set: skipped (it needs vuln.go.dev; CI always runs it)")
 		return nil
 	}
-	return run("govulncheck", "./...")
+	return govulncheck(15 * time.Second)
+}
+
+// foundVulnerabilities is govulncheck's exit code for a finding. Any other failure is its own, most often its database
+// that cannot be reached for a moment.
+const foundVulnerabilities = 3
+
+// govulncheck scans the module, up to three times while the scan itself fails, with a pause in between. A finding is
+// final at once.
+func govulncheck(pause time.Duration) error {
+	var err error
+	for try := 1; try <= 3; try++ {
+		var exit *exec.ExitError
+		if err = run("govulncheck", "./..."); err == nil || (errors.As(err, &exit) && exit.ExitCode() == foundVulnerabilities) {
+			return err
+		}
+		if try < 3 {
+			fmt.Printf("   the scan did not run (%v): trying again\n", err)
+			time.Sleep(pause)
+		}
+	}
+	return err
 }
 
 // checkDocLinks runs the product's own documentation gate over the tracked Markdown files: every relative link and
@@ -971,7 +992,7 @@ func releaseScan() error {
 		fmt.Println("   DEV_OFFLINE is set: the vulnerability scan was skipped (it needs vuln.go.dev)")
 		return nil
 	}
-	return run("govulncheck", "./...")
+	return govulncheck(15 * time.Second)
 }
 
 // distTo builds every platform's archive into out, with SHA256SUMS and a CycloneDX bill of materials. Each archive

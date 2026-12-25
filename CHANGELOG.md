@@ -237,7 +237,12 @@ RepoWill projects, everyday commands, messages in Arabic, signed merge evidence 
   backslashes of a Windows path.
 - Taking an adapter out of a JSON settings file gives it back exactly: a value that stood where the adapter's belongs, a
   rule you had twice and characters such as `&&` come back as they were.
-- A test of the secret scan failed about once in a hundred runs, because it drew its secret at random.
+- The scan of the vault took a long computer or user name for a secret, such as `payments-worker-7d9f8b6c5d-x2x4z` or
+  one with a UUID in it, as build servers, containers and cloud desktops have. `agentready secrets scan` then failed on
+  AgentReady's own worklog, and a person with such a user name could not approve anything (`AR-E0617`). These names are
+  now left out where AgentReady writes them into its records; everything beside them is scanned as before.
+- A test of the secret scan failed now and then, because it drew its secrets at random. They are now the same in every
+  run.
 - The project's own tests never passed on GitHub's runners. `tools/dev test` ran all command-line tests in one process,
   which took longer than its limit on Windows and longer than the job's on macOS; it now runs them in parts side by
   side, and a job's limit is well above the tests' own. A run that is stopped at its limit says so and names the test,
@@ -245,7 +250,10 @@ RepoWill projects, everyday commands, messages in Arabic, signed merge evidence 
   tested on every system, a time limit is not held against the race detector, and the coverage baseline, which is
   recorded on Linux, is compared only there (the thresholds hold everywhere). On macOS the tests take a folder's two
   names (`/var`, `/private/var`) for one. git's own upkeep (`gc`) is off in the tests: it runs in the background and
-  could still write into a test's folder while the folder was being deleted.
+  could still write into a test's folder while the folder was being deleted. Every test runs under the same long
+  computer and user name, tests of a wait use Go's simulated clock (`testing/synctest`), the time of the git hook is
+  measured with the other speed limits instead of beside other tests, and a download that fails on a GitHub runner is
+  tried again.
 - A project with no code yet got `gates: []` from `init`. Every task must name a gate that exists, and only a human may
   change `config.yaml`, so the agent's first plan failed `lint` with "gate is not defined" and the agent could not fix
   it. When detection finds no command to run, `init` now writes the built-in repository checks (`files`, `conflicts`,

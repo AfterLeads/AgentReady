@@ -32,8 +32,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - name: Download the modules and govulncheck
+        run: | # up to three times: a download that fails for a moment is no reason to start the whole run again
+          for pause in 10 30 0; do
+            go mod download && go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 && exit 0
+            sleep "$pause"
+          done
+          exit 1
       - name: Version
         id: version
         env:

@@ -35,7 +35,15 @@ const NoGitUpkeep = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"
 const gitConfig = "[user]\n\tname = Test User\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n" +
 	"[commit]\n\tgpgsign = false\n" + NoGitUpkeep
 
-// Isolate gives the test its own HOME, user directory and git configuration with an identity.
+// Host and User are the names of the computer and its user in every isolated test. They are as long and as random-looking
+// as those of some build servers, containers and cloud desktops: what stumbles over such a name fails on every machine,
+// not only on the one run in many that gets one. Only programs a test starts still see the machine's own host name.
+const (
+	Host = "sat12-bq145-9e2ba9f8-6c34-4d82-ac40-16c4e1bd5f81-3CE1B1C2A5C1.local"
+	User = "svc-7d9f8b6c5d-0f1d2c3b-4a59-4687-9786-a5b4c3d2e1f0-x2X4z"
+)
+
+// Isolate gives the test its own HOME, user directory, computer and user name, and git configuration with an identity.
 func Isolate(t *testing.T) string {
 	t.Helper()
 	if !InShard(t.Name()) {
@@ -63,6 +71,10 @@ func Isolate(t *testing.T) string {
 	major := engine.OpenCodeMajor
 	engine.OpenCodeMajor = func(*engine.Engine) string { return "" } // whichever OpenCode this machine has
 	t.Cleanup(func() { engine.OpenCodeMajor = major })
+	t.Cleanup(platform.NameHost(Host))
+	for _, k := range []string{"USER", "USERNAME", "LOGNAME"} {
+		t.Setenv(k, User)
+	}
 	WriteFile(t, home, "gitconfig", gitConfig)
 	return home
 }

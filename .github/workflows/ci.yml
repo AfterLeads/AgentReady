@@ -45,8 +45,13 @@ jobs:
         with:
           version: v2.15.0
           install-only: true
-      - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - name: Download the modules and govulncheck
+        run: | # up to three times: a download that fails for a moment is no reason to start the whole run again
+          for pause in 10 30 0; do
+            go mod download && go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 && exit 0
+            sleep "$pause"
+          done
+          exit 1
       - name: Configure git for the scenarios
         run: |
           git config --global user.name ci
@@ -81,12 +86,19 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Download the modules
+        run: |
+          for pause in 10 30 0; do
+            go mod download && exit 0
+            sleep "$pause"
+          done
+          exit 1
       - name: Install git 2.34
         run: |
-          sudo apt-get update -q
+          sudo apt-get -o Acquire::Retries=3 update -q
           v=$(apt-cache madison git | awk '$3 ~ /^1:2\.34\./ {print $3; exit}')
           test -n "$v" || { echo "git 2.34 is not in the archive"; exit 1; }
-          sudo apt-get install -y -q --allow-downgrades "git=$v" "git-man=$v"
+          sudo apt-get -o Acquire::Retries=3 install -y -q --allow-downgrades "git=$v" "git-man=$v"
           git version
       - name: Configure git for the scenarios
         run: |

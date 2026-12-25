@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -203,5 +204,35 @@ func TestTheProfilesOfAllPartsCountTogether(t *testing.T) {
 	}
 	if err := mergeCoverage([]string{filepath.Join(dir, "missing.out")}, dir, out); err == nil {
 		t.Fatal("a part without a profile is an error, not less coverage")
+	}
+}
+
+// The vulnerability scan needs a database on the network: a scan that cannot run is tried again, a finding is not.
+func TestTheVulnerabilityScanIsTriedAgainOnlyWhenItCannotRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for govulncheck is a shell script")
+	}
+	for name, c := range map[string]struct {
+		exits string // of the first scan, the second, …
+		runs  int
+		ok    bool
+	}{
+		"clean":                {"0", 1, true},
+		"a finding":            {"3 0", 1, false},
+		"unreachable once":     {"1 0", 2, true},
+		"unreachable, finding": {"1 3 0", 2, false},
+		"unreachable":          {"1 1 1 0", 3, false},
+	} {
+		dir := t.TempDir()
+		script := "#!/bin/sh\necho run >> " + filepath.Join(dir, "runs") + "\nset -- " + c.exits + "\nshift $(($(wc -l < " + filepath.Join(dir, "runs") + ") - 1))\nexit $1\n"
+		if err := os.WriteFile(filepath.Join(dir, "govulncheck"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		err := govulncheck(0)
+		b, _ := os.ReadFile(filepath.Join(dir, "runs"))
+		if runs := strings.Count(string(b), "run"); (err == nil) != c.ok || runs != c.runs {
+			t.Errorf("%s: %d scans, %v; want %d", name, runs, err, c.runs)
+		}
 	}
 }

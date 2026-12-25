@@ -1,10 +1,6 @@
 package secrets
 
-import (
-	"crypto/rand"
-	"math/big"
-	"testing"
-)
+import "testing"
 
 // An alphabet constant (the base62 digits of a short-code generator, the base64 digits) is not a secret, and the
 // entropy rule used to flag it. Real keys and random tokens of the same characters are still caught.
@@ -32,19 +28,11 @@ func TestAlphabetConstantsAreNotSecrets(t *testing.T) {
 		}
 	}
 	// The new exception never takes a random token away from the rule: random characters almost never stand in runs.
+	r := fixedRandom()
 	for i := 0; i < 2000; i++ {
-		tok := randomToken(base62+"+/", 40)
+		tok := randomToken(r, base62+"+/", 40)
 		if sequenceShare(tok) >= 0.8 {
 			t.Fatalf("a random token counted as an alphabet: %q", tok)
 		}
 	}
-}
-
-func randomToken(alpha string, n int) string {
-	b := make([]byte, n)
-	for i := range b {
-		k, _ := rand.Int(rand.Reader, big.NewInt(int64(len(alpha))))
-		b[i] = alpha[k.Int64()]
-	}
-	return string(b)
 }

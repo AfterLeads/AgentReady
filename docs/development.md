@@ -9,7 +9,7 @@
 | `go run ./tools/dev e2e [-bin PATH]` | builds the binary and runs the command-line scenarios in `test/e2e` against it, in temporary repositories with the real git; `-bin` runs them against an installed binary instead, such as a release candidate |
 | `go run ./tools/dev verify` | `check`, `test` and `e2e` in order, all three also when one of them fails: what CI runs |
 | `go run ./tools/dev gen` | regenerates `docs/reference/` from the command tree, the message catalog, the configuration keys and their descriptions, the event catalog, and the JSON Schemas of the `--json` envelope and of worklog events; it refuses when any of them is undocumented |
-| `go run ./tools/dev bench` | the performance budgets on a release build: start-up, and `status` and `next` on a generated vault of 10,000 items and 100,000 events (`AGENTREADY_PERF_SLACK=2` widens every budget on a slower machine; CI sets it) |
+| `go run ./tools/dev bench` | the performance budgets on a release build: start-up, the git hook of a ref change, and `status` and `next` on a generated vault of 10,000 items and 100,000 events (`AGENTREADY_PERF_SLACK=2` widens every budget on a slower machine; CI sets it) |
 | `go run ./tools/dev dist [version]` | release archives for six platforms, `SHA256SUMS` and a CycloneDX bill of materials in `dist/` |
 
 ## Tests
@@ -41,8 +41,11 @@
 - Tests install the real git hooks: `internal/testkit` builds the binary once and points `AGENTREADY_ENGINE` at it,
   so commits in test repositories run the same checks as in a user's repository. A test that needs a commit the hooks
   would refuse makes it as a human would, with `git -c core.hooksPath=<null device>`.
-- `internal/testkit` isolates each test (its own `HOME`, git configuration and identity, no agent markers) and runs
-  the binary or the command tree with a simulated terminal for the human channel.
+- `internal/testkit` isolates each test (its own `HOME`, git configuration and identity, no agent markers, and one long,
+  random-looking computer and user name) and runs the binary or the command tree with a simulated terminal for the human
+  channel.
+- A test gives the same result on every machine and in every run: random data comes from a fixed seed, and a test of a
+  wait uses `testing/synctest`, whose clock does not depend on how busy the machine is.
 - Isolated tests change the process environment, so they cannot run in parallel inside one process. To split a long
   package over several processes, run it once per part with `AGENTREADY_TEST_SHARD=k/n` (for example `1/4` to `4/4`):
   each test that calls `testkit.Isolate` runs in exactly one part. `tools/dev test` and the export run the command-line

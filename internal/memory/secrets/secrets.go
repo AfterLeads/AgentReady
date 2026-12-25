@@ -74,6 +74,12 @@ var tokenRE = regexp.MustCompile(`[A-Za-z0-9+/=_-]{32,}`)
 // without this a long folder name inside such a path is scanned alone, where a slash path is skipped whole.
 var winPathRE = regexp.MustCompile(`(?:[A-Za-z]:|\\\\)?(?:\\{1,2}[A-Za-z0-9 ._~+=()$#@!-]+){3,}`)
 
+// recordedNameRE finds the names that the engine reads from the computer and writes into its own records: the host and
+// the operating-system user of an event, a session or a decision, and the "human:<user>" that answers or validates an
+// entry. Build servers, containers and cloud desktops have long names that look random
+// (payments-worker-7d9f8b6c5d-x2x4z, or one with a UUID in it). A name has no '/', '+' or '=', as base64 may have.
+var recordedNameRE = regexp.MustCompile(`"(?:host|os_user)"\s*:\s*"[^"/+=]*"|\bhuman:[A-Za-z0-9._@-]+`)
+
 // inSpans reports whether the span loc lies inside one of spans.
 func inSpans(loc []int, spans [][]int) bool {
 	for _, s := range spans {
@@ -163,7 +169,11 @@ func IsLockfile(p string) bool {
 }
 
 // ScanLine returns the secrets on one line of path.
-func ScanLine(p string, n int, line string) []Finding {
+func ScanLine(p string, n int, line string) []Finding { return scanLine(p, n, line, false) }
+
+// scanLine is ScanLine; with records set, the line is from the engine's own records, where the entropy rule leaves out
+// the names of the computer and its user (recordedNameRE). The rules for known formats still apply to them.
+func scanLine(p string, n int, line string, records bool) []Finding {
 	if len(line) > 4096 { // minified or generated content: scan the start only
 		line = line[:4096]
 	}
@@ -179,7 +189,7 @@ func ScanLine(p string, n int, line string) []Finding {
 		}
 		out = append(out, Finding{Rule: rule, Path: p, Line: n, Hash: Hash(value)})
 	}
-	for _, v := range detect(line, !IsLockfile(p)) {
+	for _, v := range detect(line, !IsLockfile(p), records) {
 		add(v.rule, v.value)
 	}
 	return out
@@ -188,8 +198,8 @@ func ScanLine(p string, n int, line string) []Finding {
 type detected struct{ rule, value string }
 
 // detect returns the secret values on one line, most specific rule first. With entropy set, the entropy rule runs
-// when no named rule matched.
-func detect(line string, entropy bool) []detected {
+// when no named rule matched; with records set, it leaves out the names the engine recorded.
+func detect(line string, entropy, records bool) []detected {
 	var out []detected
 	for _, pt := range patterns {
 		for _, m := range pt.re.FindAllStringSubmatch(line, -1) {
@@ -201,10 +211,13 @@ func detect(line string, entropy bool) []detected {
 		}
 	}
 	if len(out) == 0 && entropy {
-		paths := winPathRE.FindAllStringIndex(line, -1)
+		known := winPathRE.FindAllStringIndex(line, -1)
+		if records {
+			known = append(known, recordedNameRE.FindAllStringIndex(line, -1)...)
+		}
 		for _, loc := range tokenRE.FindAllStringIndex(line, -1) {
 			tok := line[loc[0]:loc[1]]
-			if highEntropy(tok) && !inSpans(loc, paths) {
+			if highEntropy(tok) && !inSpans(loc, known) {
 				out = append(out, detected{Entropy, tok})
 			}
 		}
@@ -228,7 +241,7 @@ func Redact(text string) string {
 	lines := strings.Split(text, "\n")
 	changed := false
 	for i, line := range lines {
-		for _, d := range detect(line, false) {
+		for _, d := range detect(line, false, false) {
 			if d.value == "" || !strings.Contains(line, d.value) {
 				continue
 			}
@@ -247,10 +260,16 @@ func Redact(text string) string {
 func HasSecret(text string) bool { return Redact(text) != text }
 
 // Scan returns the secrets in a whole text.
-func Scan(p, text string) []Finding {
+func Scan(p, text string) []Finding { return scan(p, text, false) }
+
+// ScanRecords is Scan for a file of the vault: the names of the computer and its user in the engine's records are no
+// secrets, however random they look.
+func ScanRecords(p, text string) []Finding { return scan(p, text, true) }
+
+func scan(p, text string, records bool) []Finding {
 	var out []Finding
 	for i, line := range strings.Split(text, "\n") {
-		out = append(out, ScanLine(p, i+1, line)...)
+		out = append(out, scanLine(p, i+1, line, records)...)
 	}
 	return out
 }
@@ -386,7 +405,14 @@ func itoa(n int) string {
 
 // ScanDiff returns the secrets on the lines a unified diff adds (git diff -U0 with a/ and b/ prefixes). skip, when
 // set, leaves out whole files by their path in the diff.
-func ScanDiff(diff []byte, skip func(path string) bool) []Finding {
+func ScanDiff(diff []byte, skip func(path string) bool) []Finding { return scanDiff(diff, skip, false) }
+
+// ScanRecordsDiff is ScanDiff for a diff of the vault, as ScanRecords is Scan.
+func ScanRecordsDiff(diff []byte, skip func(path string) bool) []Finding {
+	return scanDiff(diff, skip, true)
+}
+
+func scanDiff(diff []byte, skip func(path string) bool, records bool) []Finding {
 	var out []Finding
 	// left counts the lines the current hunk still adds or keeps: within a hunk an added line whose text starts with
 	// "++ " reads "+++ …" and is content, not the next file's header.
@@ -395,7 +421,7 @@ func ScanDiff(diff []byte, skip func(path string) bool) []Finding {
 		switch {
 		case left > 0 && strings.HasPrefix(l, "+"):
 			if !skipping {
-				out = append(out, ScanLine(file, line, l[1:])...)
+				out = append(out, scanLine(file, line, l[1:], records)...)
 			}
 			line++
 			left--

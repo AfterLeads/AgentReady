@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -283,37 +282,14 @@ func TestAR_AC_09043_ResetsForceMovesAndDeletionsAreRefused(t *testing.T) {
 	}
 }
 
-func TestAR_AC_00021_TheReferenceTransactionFastPathIsQuick(t *testing.T) {
+// TestTheReferenceTransactionFastPathAllowsAnUnprotectedRef: a ref that no rule protects passes without a word. How long
+// it takes is measured on a release build, on its own (test/perf).
+func TestTheReferenceTransactionFastPathAllowsAnUnprotectedRef(t *testing.T) {
 	_, dir := hooksProject(t, nil)
-	bin := testkit.EngineBinary(t)
 	in := strings.Repeat("0", 40) + " " + strings.Repeat("a", 40) + " ORIG_HEAD\n"
-	run := func() time.Duration {
-		start := time.Now()
-		res, err := platform.Run(platform.Cmd{Args: []string{bin, "hook", "reference-transaction", "prepared"}, Dir: dir, Stdin: strings.NewReader(in), Timeout: time.Minute})
-		if err != nil || res.ExitCode != 0 {
-			t.Fatalf("hook: %v %d %s", err, res.ExitCode, res.Stderr)
-		}
-		return time.Since(start)
-	}
-	// AR-NFR-0002: at most 100 ms on Linux and macOS and 200 ms on Windows, where starting a process and git costs
-	// more, process start included; measured as the median of 50 runs, as the quality plan says. The median is what
-	// the code costs: a real slowdown moves every run, and so the median, while a few runs that wait for a busy
-	// machine (the export runs the command-line tests in four parts side by side) do not decide.
-	limit := 100 * time.Millisecond
-	if runtime.GOOS == "windows" {
-		limit = 200 * time.Millisecond
-	}
-	if os.Getenv(testkit.CoverDirEnv) != "" {
-		limit *= 2 // this engine counts coverage and writes it to a file as it ends; the product does neither
-	}
-	run() // warm the file cache
-	runs := make([]time.Duration, 50)
-	for i := range runs {
-		runs[i] = run()
-	}
-	slices.Sort(runs)
-	if med := (runs[24] + runs[25]) / 2; med > limit {
-		t.Fatalf("the fast path takes %v (median of %d runs; fastest %v, slowest %v), more than %v", med, len(runs), runs[0], runs[len(runs)-1], limit)
+	res, err := platform.Run(platform.Cmd{Args: []string{testkit.EngineBinary(t), "hook", "reference-transaction", "prepared"}, Dir: dir, Stdin: strings.NewReader(in), Timeout: time.Minute})
+	if err != nil || res.ExitCode != 0 || len(res.Stdout)+len(res.Stderr) != 0 {
+		t.Fatalf("hook: %v %d %s%s", err, res.ExitCode, res.Stdout, res.Stderr)
 	}
 }
 

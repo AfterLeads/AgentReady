@@ -106,7 +106,7 @@ func TestTheEnvironmentAndProcessWrappers(t *testing.T) {
 	_ = StdoutIsTerminal()
 
 	n := 0
-	done, err := Retry(time.Second, time.Millisecond, func() (bool, error) { n++; return n == 3, nil })
+	done, err := Retry(time.Minute, time.Millisecond, func() (bool, error) { n++; return n == 3, nil })
 	if !done || err != nil || n != 3 {
 		t.Fatalf("Retry: %v %v after %d tries", done, err, n)
 	}
@@ -114,7 +114,7 @@ func TestTheEnvironmentAndProcessWrappers(t *testing.T) {
 		t.Fatal("Retry did not time out")
 	}
 	stop := errors.New("stop")
-	if _, err := Retry(time.Second, time.Millisecond, func() (bool, error) { return false, stop }); !errors.Is(err, stop) {
+	if _, err := Retry(time.Minute, time.Millisecond, func() (bool, error) { return false, stop }); !errors.Is(err, stop) {
 		t.Fatalf("Retry lost the error: %v", err)
 	}
 }

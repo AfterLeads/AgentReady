@@ -3,6 +3,7 @@ package guard_test
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/afterleads/agentready/internal/guard"
@@ -209,10 +210,13 @@ func TestAR_AC_10141_FailClosed(t *testing.T) {
 	}
 	guard.SetTestFault(func() { panic("boom") })
 	check("internal error", g.Decide(baseContext(), shell("ls", guard.POSIX)), "GR-FAIL-INTERNAL")
-	guard.SetTestFault(func() { time.Sleep(200 * time.Millisecond) })
-	ctx := baseContext()
-	ctx.Timeout = 20 * time.Millisecond
-	check("timeout", g.Decide(ctx, shell("ls", guard.POSIX)), "GR-FAIL-TIMEOUT")
+	synctest.Test(t, func(*testing.T) { // on a clock of its own: a busy machine decides nothing here
+		guard.SetTestFault(func() { time.Sleep(200 * time.Millisecond) })
+		ctx := baseContext()
+		ctx.Timeout = 20 * time.Millisecond
+		check("timeout", g.Decide(ctx, shell("ls", guard.POSIX)), "GR-FAIL-TIMEOUT")
+		time.Sleep(time.Second) // the late answer comes and goes
+	})
 	guard.SetTestFault(nil)
 	ok := g.DecideJSON(baseContext(), []byte(`{"kind":"shell","command":"ls","agent":{}}`))
 	expect(t, "valid JSON", ok, guard.Allow)

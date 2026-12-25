@@ -1,5 +1,5 @@
-// Package perf measures the performance budgets on a release build: start-up, and status and next on a generated
-// large vault. Timings are medians, so one slow run does not decide. The tests run only through
+// Package perf measures the performance budgets on a release build: start-up, the hook that git runs on every change of
+// a ref, and status and next on a generated large vault. Timings are medians, so one slow run does not decide. The tests run only through
 // "go run ./tools/dev bench" (AGENTREADY_PERF=1), on their own, because timings taken while the rest of the suite
 // runs in parallel say nothing.
 package perf
@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,12 +53,12 @@ func releaseBinary(t *testing.T) string {
 	return bin
 }
 
-// median runs the command n times after one warm-up run and returns the median wall time.
-func median(t *testing.T, n int, dir string, env []string, bin string, args ...string) time.Duration {
+// median runs the command n times after one warm-up run, each time with stdin, and returns the median wall time.
+func median(t *testing.T, n int, dir string, env []string, stdin, bin string, args ...string) time.Duration {
 	t.Helper()
 	runOnce := func() time.Duration {
 		cmd := exec.Command(bin, args...)
-		cmd.Dir, cmd.Env = dir, env
+		cmd.Dir, cmd.Env, cmd.Stdin = dir, env, strings.NewReader(stdin)
 		start := time.Now()
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %v\n%s", args, err, out)
@@ -86,10 +87,31 @@ func TestAR_AC_00011_StartupIsWithinBudget(t *testing.T) {
 		limit = 60 * time.Millisecond
 	}
 	limit = budget(t, limit)
-	got := median(t, 50, t.TempDir(), os.Environ(), bin, "version")
+	got := median(t, 50, t.TempDir(), os.Environ(), "", bin, "version")
 	t.Logf("version: median %s (budget %s)", got.Round(time.Microsecond), limit)
 	if got > limit {
 		t.Fatalf("start-up %s is over the budget of %s", got, limit)
+	}
+}
+
+// TestAR_AC_00021_TheReferenceTransactionFastPathIsQuick (AR-NFR-0002): git runs the hook on every change of a ref, and
+// for one that no rule protects it takes at most 100 ms on Linux and macOS and 200 ms on Windows, where starting a
+// process costs more; the start of the process is included.
+func TestAR_AC_00021_TheReferenceTransactionFastPathIsQuick(t *testing.T) {
+	bin := releaseBinary(t)
+	testkit.Isolate(t)
+	dir := testkit.ExistingProject(t)
+	(&testkit.Runner{Dir: dir}).Must(t, "init")
+	limit := 100 * time.Millisecond
+	if runtime.GOOS == "windows" {
+		limit = 200 * time.Millisecond
+	}
+	limit = budget(t, limit)
+	in := strings.Repeat("0", 40) + " " + strings.Repeat("a", 40) + " ORIG_HEAD\n"
+	got := median(t, 50, dir, os.Environ(), in, bin, "hook", "reference-transaction", "prepared")
+	t.Logf("hook reference-transaction: median %s (budget %s)", got.Round(time.Microsecond), limit)
+	if got > limit {
+		t.Fatalf("the fast path %s is over the budget of %s", got, limit)
 	}
 }
 
@@ -101,7 +123,7 @@ func TestAR_AC_00031_StatusAndNextAreWithinBudgetOnALargeVault(t *testing.T) {
 	dir := testkit.LargeVault(t, testkit.LargeVaultBudget)
 	limit := budget(t, 500*time.Millisecond)
 	for _, args := range [][]string{{"status"}, {"next"}} {
-		got := median(t, 7, dir, os.Environ(), bin, args...)
+		got := median(t, 7, dir, os.Environ(), "", bin, args...)
 		t.Logf("%v: median %s (budget %s)", args, got.Round(time.Millisecond), limit)
 		if got > limit {
 			t.Errorf("%v takes %s, over the budget of %s", args, got, limit)
