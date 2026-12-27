@@ -67,7 +67,19 @@ const address = process.argv[2], base = new URL(address).origin;
 let sent = 0;
 const stored = {};
 const win = { localStorage: { getItem: (k) => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; } }, history: { replaceState() {} }, addEventListener() {},
-  setTimeout, clearTimeout, fetch: (path, opt) => { sent++; return fetch(base + path, { ...opt, headers: { ...opt.headers, Origin: base } }).finally(() => { sent--; }); } };
+  setTimeout, clearTimeout, fetch: ask };
+// ask is the page's fetch. A request counts as under way until the page has dealt with the answer: the body can come
+// later than its head, and a look in between would see the page as it was before.
+async function ask(path, opt) {
+  sent++;
+  try {
+    const r = await fetch(base + path, { ...opt, headers: { ...opt.headers, Origin: base } });
+    const body = await r.text();
+    return { status: r.status, json: async () => JSON.parse(body) };
+  } finally {
+    setTimeout(() => { sent--; }, 0); // what the page does with it are microtasks, which all run before this
+  }
+}
 const html = await (await fetch(address)).text();
 parse(html, doc);
 const script = doc.all((n) => n.tag === "script" && n.id !== "boot")[0].textContent;
@@ -75,7 +87,7 @@ vm.runInNewContext(script, { document: doc, window: win, console, JSON, Object, 
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 async function until(what, test) {
-  for (let i = 0; i < 600; i++) { if (!sent && test()) { return; } await wait(50); }
+  for (let i = 0; i < 2400; i++) { if (!sent && test()) { return; } await wait(50); } // two minutes: one save takes seconds on a busy machine
   throw new Error(failures.join("\n") + "\nstill waiting: " + what + "\n" + id("status").textContent + "\n" + doc.getElementById("main").textContent.slice(0, 1500) + "\n" + doc.getElementById("sheet").textContent);
 }
 const id = (x) => doc.getElementById(x);

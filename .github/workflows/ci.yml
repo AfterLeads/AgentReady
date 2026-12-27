@@ -7,11 +7,14 @@
 # one package or part), so that go test stops first and names the test, where a job that runs into its own limit ends
 # without a word. A macOS job that is cancelled after 15 minutes with no step run got no machine
 # from GitHub; run it again.
+#
+# A push to the branch mac-check runs only the job of that name: the tests that lean most on a Mac's own programs, in a
+# few minutes instead of forty, for a look before the same commit goes to main.
 name: ci
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, mac-check]
   workflow_dispatch:
     inputs:
       all_platforms:
@@ -24,7 +27,41 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  mac-check:
+    if: github.ref == 'refs/heads/mac-check'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Download the modules
+        run: |
+          for pause in 10 30 0; do
+            go mod download && exit 0
+            sleep "$pause"
+          done
+          exit 1
+      - name: Configure git for the scenarios
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@localhost
+          git config --global init.defaultBranch main
+      - name: The install script and the settings page
+        shell: bash # with pipefail, so that tee does not hide a failure
+        run: go test -count=1 -v -timeout=40m -run 'TestInstallSh|TestTheSettingsPage' ./tools/dev ./internal/cli 2>&1 | tee tests.txt
+      - name: Show what was skipped or failed on the run's page, where reading it takes no account
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          show() { sed 's/%/%25/g' | awk -v kind="$1" 'NR == 1 { printf "::%s::", kind } NR <= 80 { printf "%s%%0A", $0 } END { if (NR) print "" }'; }
+          { grep -B 4 -E '^ *--- SKIP' tests.txt || true; } | show notice
+          if grep -q '^FAIL' tests.txt; then grep -vE '^ *(=== |--- (PASS|SKIP))|^(PASS$|ok )' tests.txt | show error; fi
   verify:
+    if: github.ref != 'refs/heads/mac-check'
     strategy:
       fail-fast: false
       matrix:
@@ -75,6 +112,7 @@ jobs:
           AGENTREADY_PERF_SLACK: ${{ matrix.os == 'windows-latest' && '4' || '2' }}
         run: go run ./tools/dev bench
   min-git:
+    if: github.ref != 'refs/heads/mac-check'
     # Ubuntu 22.04's own archive carries git 2.34.1, the oldest version AgentReady supports; the runner image ships a
     # newer git from a PPA, so the archive's version is installed over it.
     runs-on: ubuntu-22.04

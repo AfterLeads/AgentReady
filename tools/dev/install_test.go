@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The tests of the install scripts never see the person's own home folder, PATH or registry: every run of install.sh
@@ -337,6 +338,24 @@ func TestInstallShKeepsTheVersionThatWorks(t *testing.T) {
 	}
 }
 
+// mktempByTMPDIR makes a Mac's mktemp go by TMPDIR, as others do. The Mac's own takes the account's folder whatever TMPDIR
+// says, where a test cannot see what the script leaves behind, and which is never missing.
+func (n *newcomer) mktempByTMPDIR(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	bin := t.TempDir()
+	writeTest(t, filepath.Join(bin, "mktemp"), `#!/bin/sh
+case "$1 $#" in "-d 1" | "-d 3") exec /usr/bin/mktemp -d "${TMPDIR:-/tmp}/tmp.XXXXXXXXXX" ;; esac
+exec /usr/bin/mktemp "$@"
+`)
+	if err := os.Chmod(filepath.Join(bin, "mktemp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	n.path = bin + ":" + n.path
+}
+
 // TestInstallShRefuses: nothing is installed and nothing stays behind.
 func TestInstallShRefuses(t *testing.T) {
 	for _, c := range []struct {
@@ -363,6 +382,7 @@ func TestInstallShRefuses(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			n := newNewcomer(t, "bash")
+			n.mktempByTMPDIR(t)
 			n.env = append([]string{"TMPDIR=" + filepath.Join(n.home, "tmp")}, c.env...)
 			if err := os.Mkdir(filepath.Join(n.home, "tmp"), 0o755); err != nil {
 				t.Fatal(err)
@@ -439,24 +459,81 @@ func TestInstallShGoingBackToAnEarlierFolder(t *testing.T) {
 	}
 }
 
-// TestInstallShOnAFullDisk: half a line in a startup file would be an error in every new terminal. The limit on the size
-// of files stands in for the disk.
+// TestInstallShOnAFullDisk: half a line in a startup file would be an error in every new terminal.
 func TestInstallShOnAFullDisk(t *testing.T) {
 	n := newNewcomer(t, "bash")
-	n.before = "ulimit -f 64"
-	probe := exec.Command("sh", "-c", "ulimit -f 64; (yes | head -c 200000 >f) 2>/dev/null; wc -c <f; rm -f f")
-	probe.Dir = n.home
-	b, _ := probe.Output()
-	limit, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil || limit > 100000 {
-		t.Skipf("no limit on the size of files here: %s", b)
+	file := filepath.Join(n.home, ".bashrc")
+	text := strings.Repeat("# mine\n", 1164) // 44 bytes short of 8 KiB: a disk's last block has room for part of the line
+	if runtime.GOOS == "darwin" {
+		// A Mac holds an append to no limit on the size of files: it measures from where the file was opened, its start.
+		if err := os.Symlink(fullDisk(t, text), file); err != nil {
+			t.Fatal(err)
+		}
+	} else { // the limit on the size of files stands in for the disk
+		n.before = "ulimit -f 64"
+		probe := exec.Command("sh", "-c", "ulimit -f 64; (yes | head -c 200000 >f) 2>/dev/null; wc -c <f; rm -f f")
+		probe.Dir = n.home
+		b, _ := probe.Output()
+		limit, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil || limit > 100000 {
+			t.Skipf("no limit on the size of files here: %s", b)
+		}
+		text = strings.Repeat("# mine\n", limit/7+1)[:limit-41] + "\n"
+		writeTest(t, file, text)
 	}
-	text := strings.Repeat("# mine\n", limit/7+1)[:limit-41] + "\n"
-	writeTest(t, filepath.Join(n.home, ".bashrc"), text)
 	has(t, n.install(t), "Could not write to ~/.bashrc.", "in ~/.profile")
-	if got := readTest(t, filepath.Join(n.home, ".bashrc")); got != text {
-		t.Errorf("the file ends in %q", got[len(got)-80:])
+	if got := readTest(t, file); got != text {
+		t.Errorf("%d bytes became %d; the file ends in %q", len(text), len(got), got[max(0, len(got)-80):])
 	}
+}
+
+// fullDisk makes a file with this text on a small disk of its own, a Mac's disk image, and fills the disk up. The test is
+// skipped when this machine makes no such disk.
+func fullDisk(t *testing.T, text string) string {
+	t.Helper()
+	image, disk := filepath.Join(t.TempDir(), "disk.dmg"), t.TempDir()
+	hdiutil := func(args ...string) {
+		t.Helper()
+		var out []byte
+		var err error
+		for try := range 5 { // it can find the image busy for a moment
+			time.Sleep(time.Duration(try) * time.Second)
+			if out, err = exec.Command("hdiutil", args...).CombinedOutput(); err == nil {
+				return
+			}
+		}
+		t.Skipf("no disk image: hdiutil %v: %v\n%s", args, err, out)
+	}
+	hdiutil("create", "-size", "4m", "-fs", "HFS+", "-volname", "agentready-test", image)
+	hdiutil("attach", "-nobrowse", "-mountpoint", disk, image)
+	t.Cleanup(func() {
+		if out, err := exec.Command("hdiutil", "detach", "-force", disk).CombinedOutput(); err != nil {
+			t.Logf("hdiutil detach: %v\n%s", err, out)
+		}
+	})
+	file, probe := filepath.Join(disk, "bashrc"), filepath.Join(disk, "probe")
+	writeTest(t, file, text)
+	writeTest(t, probe, text)
+	add := func(name string, size int) error {
+		f, err := os.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+		_, err = f.Write(make([]byte, size))
+		return err
+	}
+	for range 10 { // the system can still free or take a little after the first time
+		for size := 1 << 20; size > 0; size /= 4 {
+			for add(filepath.Join(disk, "fill"), size) == nil {
+			}
+		}
+		if add(probe, 200) != nil {
+			return file
+		}
+	}
+	t.Skip("the disk image does not fill up")
+	return ""
 }
 
 // only is a PATH with nothing but the programs the script needs, and the named ones.
@@ -542,7 +619,11 @@ func TestInstallShSmallThings(t *testing.T) {
 	t.Run("a new shell that stops at unset variables", func(t *testing.T) {
 		n := newNewcomer(t, "bash")
 		n.install(t)
-		cmd := exec.Command("sh", "-uc", ". "+n.home+"/.bashrc; echo \"$PATH\"")
+		file := ".bashrc"
+		if runtime.GOOS == "darwin" { // see TestInstallShOnAMac
+			file = ".profile"
+		}
+		cmd := exec.Command("sh", "-uc", ". "+n.home+"/"+file+"; echo \"$PATH\"")
 		cmd.Env = []string{"HOME=" + n.home, "PATH="}
 		if out, err := cmd.CombinedOutput(); err != nil || string(out) != n.home+"/.local/bin\n" {
 			t.Errorf("%v %s", err, out)
@@ -601,6 +682,7 @@ func TestInstallShSmallThings(t *testing.T) {
 		if err := os.Chmod(filepath.Join(bin, "curl"), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		n.mktempByTMPDIR(t)
 		n.path, n.env = bin+":"+n.path, []string{"TMPDIR=" + tmp}
 		if out, err := n.tryInstall(t); err == nil {
 			t.Fatalf("it went on:\n%s", out)

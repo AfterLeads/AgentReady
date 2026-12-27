@@ -85,6 +85,9 @@ installed binary with `tools/dev e2e -bin`. While the repository is private only
 ticked; the `ci` workflow runs Linux and Windows on every change. After it passes, walk through a new project and an existing one with the installed candidate, as
 [getting-started.md](getting-started.md) describes.
 
+In a public repository a commit can go to the branch `mac-check` before it goes to `main`: `ci` then runs only the tests
+of the install script and the settings page, on a Mac, which takes a few minutes instead of forty.
+
 ## Governance
 
 [SECURITY.md](../SECURITY.md) says how to report a vulnerability privately, [CONTRIBUTING.md](../CONTRIBUTING.md)

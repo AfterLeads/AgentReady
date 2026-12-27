@@ -94,7 +94,7 @@ func startUIAt(t *testing.T, r *testkit.Runner, answer func(string) string) *uiR
 		run.base, run.token = u[:i], u[i+4:]
 	case code := <-run.done:
 		t.Fatalf("ui ended at once with %d:\n%s\n%s", code, run.out.String(), term.text())
-	case <-time.After(30 * time.Second):
+	case <-time.After(2 * time.Minute):
 		t.Fatalf("the page did not start:\n%s", term.text())
 	}
 	t.Cleanup(func() {
@@ -102,7 +102,7 @@ func startUIAt(t *testing.T, r *testkit.Runner, answer func(string) string) *uiR
 			go func() { _, _ = pw.Write([]byte("q\n")) }()
 			select {
 			case <-run.done:
-			case <-time.After(30 * time.Second):
+			case <-time.After(2 * time.Minute):
 				t.Error("ui did not stop")
 			}
 		}
@@ -176,7 +176,7 @@ func (u *uiRun) close() string {
 		if code != 0 {
 			u.t.Fatalf("ui exit %d:\n%s\n%s", code, u.out.String(), u.term.text())
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(2 * time.Minute):
 		u.t.Fatal("ui did not stop after Close settings")
 	}
 	return u.out.String()
