@@ -4,17 +4,17 @@ Every toolchain, module, tool and CI action is pinned. A version is taken only w
 least seven days old (the newest that is younger waits), its licence is on the allowlist and `govulncheck` reports
 nothing. Check again before each release.
 
-Checked on 2026-12-25 for 1.1.0 against the official sources (the Go module proxy and the projects' release tags).
-Newer releases that are past the wait but bring no fix AgentReady needs are taken after the release rather than just
-before it.
+Checked on 2026-12-26 for 1.2.0: the Go modules, golangci-lint and govulncheck against the Go module proxy, which took
+in the releases that waited for 1.1.0 to be out. The CI actions were checked against the projects' release tags on
+2026-12-25.
 
 ## Toolchain and modules
 
 | Name | Version | Released | Source | Licence | Notes |
 |---|---|---|---|---|---|
 | Go toolchain | 1.27.5 (`go 1.27.0`, `toolchain go1.27.5` in `go.mod`) | 2026-12-04 | go.dev/dl | BSD-3-Clause | Taken inside the seven-day wait because govulncheck reports an `encoding/json` vulnerability in 1.27.4 that 1.27.5 fixes: a known vulnerability outranks the wait |
-| `golang.org/x/term` | v0.48.0 | 2026-11 | proxy.golang.org | BSD-3-Clause | terminal detection and code entry; v0.49.0 (2026-12-09) comes after 1.1.0 |
-| `golang.org/x/sys` | v0.51.0 | 2026-12-02 | proxy.golang.org | BSD-3-Clause | used directly on Windows (job objects for process trees); also a dependency of `x/term` |
+| `golang.org/x/term` | v0.49.0 | 2026-12-09 | proxy.golang.org | BSD-3-Clause | terminal detection and code entry |
+| `golang.org/x/sys` | v0.51.0 | 2026-12-02 | proxy.golang.org | BSD-3-Clause | used directly on Windows (job objects for process trees, the PATH in the registry) and on Linux and macOS (whether a folder can be changed); also a dependency of `x/term` |
 | `go.yaml.in/yaml/v4` | v4.0.0 | 2026-11-04 | proxy.golang.org | MIT and Apache-2.0 | configuration and front matter |
 | `github.com/bmatcuk/doublestar/v4` | v4.10.7 | 2026 | proxy.golang.org | MIT | `**` path patterns; allowed, and added to `go.mod` with the first package that uses it |
 | `github.com/google/go-cmp` | v0.7.0 | 2025 | proxy.golang.org | BSD-3-Clause | tests only |
@@ -25,8 +25,8 @@ The allowlist that `go run ./tools/dev check` enforces is in `tools/dev/main.go`
 
 | Name | Version | Source | Used by |
 |---|---|---|---|
-| golangci-lint | v2.15.0 | github.com/golangci/golangci-lint releases | `tools/dev check`, CI (v2.16.0 of 2026-12-09 comes after 1.1.0) |
-| govulncheck (`golang.org/x/vuln`) | v1.10.0 | proxy.golang.org | `tools/dev check`, CI (v1.11.0 of 2026-12-10 comes after 1.1.0) |
+| golangci-lint | v2.16.0 (2026-12-09) | github.com/golangci/golangci-lint releases | `tools/dev check`, CI |
+| govulncheck (`golang.org/x/vuln`) | v1.11.0 (2026-12-10) | proxy.golang.org | `tools/dev check`, CI |
 | git | 2.34 or newer | git-scm.com | the product at run time and every test |
 
 ## CI actions (pinned by commit)

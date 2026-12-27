@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,10 +35,13 @@ const hooksManifestFile = "state/hooks.json"
 // HookManifest records what was installed, so that status and doctor can tell a shim that changed from one that
 // is missing.
 type HookManifest struct {
-	Engine string              `json:"engine"`
-	Dir    string              `json:"dir"`
-	Hooks  map[string]HookFile `json:"hooks"`
-	At     string              `json:"installed_at"`
+	Engine string `json:"engine"`
+	Dir    string `json:"dir"`
+	// Earlier are other folders the hooks were written to before core.hooksPath changed. Git runs them again when it
+	// changes back, so uninstall looks there, too.
+	Earlier []string            `json:"earlier_dirs,omitempty"`
+	Hooks   map[string]HookFile `json:"hooks"`
+	At      string              `json:"installed_at"`
 }
 
 // HookFile is one installed shim.
@@ -342,6 +346,9 @@ func (e *Engine) writeShims(t *Tx, replace bool, event string) (*HooksStatus, er
 		}
 		_ = platform.Chmod(p, 0o755)
 		m.Hooks[name] = HookFile{Hash: sha(shim), Chained: platform.Exists(p + hooks.ChainedSuffix)}
+	}
+	if m.Dir != "" && !platform.SameFile(m.Dir, dir) && !slices.Contains(m.Earlier, m.Dir) {
+		m.Earlier = append(m.Earlier, m.Dir)
 	}
 	m.Engine, m.Dir, m.At = engine, dir, e.Stamp()
 	if err := e.V.WriteJSON(hooksManifestFile, m); err != nil {

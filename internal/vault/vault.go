@@ -421,7 +421,22 @@ func (v *Vault) Reserve(ids []string) error {
 // ---- vault repository ----
 
 // Repo is the vault's own git repository.
-func (v *Vault) Repo() gitx.Repo { return gitx.Repo{Dir: v.Dir} }
+//
+// Git looks for a repository in the folders above when it finds none, and the one above is the person's project: without
+// the ceiling, a vault whose .git was lost or damaged would record its changes there, on a protected branch, together
+// with whatever the person had staged.
+func (v *Vault) Repo() gitx.Repo {
+	return gitx.Repo{Dir: v.Dir, Extra: []string{"GIT_CEILING_DIRECTORIES=" + filepath.Dir(platform.Canonical(v.Dir))}}
+}
+
+// HasHistory reports whether the vault has its repository. The error is a problem of git's with one that is there.
+func (v *Vault) HasHistory() (bool, error) {
+	_, err := v.Repo().Run("rev-parse", "--git-dir")
+	if gitx.NoRepository(err) {
+		return false, nil
+	}
+	return err == nil, gitx.Wrap(err)
+}
 
 // EngineArgs prefixes a git command with the engine's fixed identity and settings, so that what the engine does in the
 // vault repository never depends on the user's git configuration or hooks.
@@ -432,10 +447,17 @@ func (v *Vault) engineArgs(args ...string) []string {
 		"-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + platform.NullDevice(), "-c", "core.autocrlf=false"}, args...)
 }
 
-// InitRepo creates the vault repository when it does not exist.
+// InitRepo creates the vault repository when it does not exist, and puts back what git needs to know a damaged one by. The
+// commits in it stay.
 func (v *Vault) InitRepo() error {
-	if platform.Exists(v.Path(".git")) {
-		return nil
+	if there, err := v.HasHistory(); there || err != nil {
+		return err
+	}
+	// HEAD only names the branch, which is always main here. A computer that lost its power leaves such files empty.
+	if head := v.Path(".git", "HEAD"); platform.Exists(head) {
+		if err := os.Remove(head); err != nil {
+			return core.M("AR-E0106", "{path}", head, "{reason}", err.Error())
+		}
 	}
 	_, err := v.Repo().Run(v.engineArgs("init", "-q", "-b", "main")...)
 	return gitx.Wrap(err)
@@ -444,7 +466,9 @@ func (v *Vault) InitRepo() error {
 // Commit records every change of the vault in its repository. It does nothing when nothing changed.
 func (v *Vault) Commit(message string) (bool, error) {
 	r := v.Repo()
-	if _, err := r.Run(v.engineArgs("add", "-A")...); err != nil {
+	if _, err := r.Run(v.engineArgs("add", "-A")...); gitx.NoRepository(err) {
+		return false, core.M("AR-E0102", "{missing}", "the history in "+v.Path(".git"))
+	} else if err != nil {
 		return false, gitx.Wrap(err)
 	}
 	// The guard's diff, when there is one, also shows most changes, so the separate check for an empty change runs only

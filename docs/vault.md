@@ -107,6 +107,19 @@ is moved beside the project to `<project folder>.agentready-<UTC timestamp>`, ne
 is removed. Without the second confirmation nothing changes. To use the vault again, move it back to
 `.agentready/` and run `agentready init`.
 
+When only `config.yaml` was lost, `agentready init` brings the version back that AgentReady saved last, and says so. When
+`.agentready/.git` was lost or damaged, commands that change something stop until `agentready init` has started a new one or
+put the old one right; nothing is ever recorded in the project's repository instead.
+
+When the `.agentready` folder was deleted by hand, or a file in it is broken so that AgentReady cannot open it, the hooks
+refuse every commit; `agentready uninstall` in that project then takes the hooks out, and names the agent tools' files
+that still call AgentReady.
+
+Lines that you added to one of AgentReady's hooks are kept beside it, in a file whose name ends in `.agentready-edited`.
+
+To remove AgentReady from the whole computer, with the program and the `PATH` change, use `agentready uninstall
+--global`: see [install.md](install.md#remove).
+
 ## Speed on large vaults
 
 Commands that read the plan do not parse every item file each time. The parsed items are kept in

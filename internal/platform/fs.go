@@ -206,6 +206,18 @@ func IsDir(path string) bool {
 	return err == nil && st.IsDir()
 }
 
+// IsFile reports whether path is a regular file itself, not a link to one.
+func IsFile(path string) bool {
+	st, err := os.Lstat(path)
+	return err == nil && st.Mode().IsRegular()
+}
+
+// IsLink reports whether path is a symbolic link.
+func IsLink(path string) bool {
+	st, err := os.Lstat(path)
+	return err == nil && st.Mode()&fs.ModeSymlink != 0
+}
+
 // Chmod changes a file's mode.
 func Chmod(path string, mode fs.FileMode) error { return os.Chmod(path, mode) }
 

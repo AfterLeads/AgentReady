@@ -4,7 +4,7 @@ Two commands tell you how good a plan's specification is before anyone builds fr
 so a plan that falls short cannot become a revision.
 
 ```sh
-agentready spec score                 # completeness of the plan (or of the whole vault when it has several plans)
+agentready spec score                 # completeness of the plan, or of the whole vault when it has several plans
 agentready spec score AR-PLAN-0001 --json
 agentready spec check                 # requirement syntax, the glossary and consistency
 ```

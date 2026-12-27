@@ -254,6 +254,9 @@ func (e *Engine) mutate(command string, honourStop bool, fn func(t *Tx) error) e
 	if ferr == nil {
 		ferr = fn(t)
 	}
+	if ferr == nil && !e.InHook {
+		e.noteProject()
+	}
 	if ferr == nil && t.refreshActive {
 		ferr = e.writeActive() // after every event of the change, so it shows the state the change leaves
 	}

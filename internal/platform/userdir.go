@@ -49,6 +49,14 @@ func UserDir() (string, error) {
 	return filepath.Join(h, ".local", "share", "agentready"), nil
 }
 
+// UserDirIn is where the per-user directory of somebody else is, by their home directory.
+func UserDirIn(home string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library", "Application Support", "agentready")
+	}
+	return filepath.Join(home, ".local", "share", "agentready")
+}
+
 // UserName returns the operating-system user name, or "unknown".
 func UserName() string {
 	for _, k := range []string{"USER", "USERNAME", "LOGNAME"} {

@@ -155,7 +155,11 @@ func writeProject(abs string, b []byte) error {
 	if err := platform.MkdirAll(filepath.Dir(abs)); err != nil {
 		return core.M("AR-E0106", "{path}", abs, "{reason}", err.Error())
 	}
-	if err := platform.WriteFile(abs, b, 0o644); err != nil {
+	mode := fs.FileMode(0o644)
+	if st, err := os.Stat(abs); err == nil { // an agent tool's settings can hold secrets, and be readable by nobody else
+		mode = st.Mode().Perm()
+	}
+	if err := platform.WriteFile(abs, b, mode); err != nil {
 		return core.M("AR-E0106", "{path}", abs, "{reason}", err.Error())
 	}
 	return nil

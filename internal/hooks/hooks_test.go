@@ -112,6 +112,25 @@ func TestShimRunsTheEngineAndFailsClosed(t *testing.T) {
 	}
 }
 
+// TestEditedFindsLinesOfAPerson: a removal keeps them, and does not keep what an older version of AgentReady wrote.
+func TestEditedFindsLinesOfAPerson(t *testing.T) {
+	shim := Shim(`C:/Program Files/o'neil/agentready.exe`, "pre-commit", Pins{Home: "/h", Git: "/g", Git2: "/g2", Vault: "/v"})
+	old := "#!/bin/sh\n" + Marker + "\nAR=\"/usr/bin/agentready\"\nif [ ! -x \"$AR\" ]; then\n  echo \"AgentReady: engine not found.\" >&2\n  exit 1\nfi\nexec \"$AR\" hook pre-commit \"$@\"\n"
+	for _, s := range []string{shim, old, strings.ReplaceAll(shim, "\n", "\r\n"), Shim("/x", "post-merge", Pins{})} {
+		if Edited([]byte(s)) {
+			t.Errorf("nobody edited:\n%s", s)
+		}
+	}
+	for _, line := range []string{"npm test", "# my note", "  npm test"} {
+		if !Edited([]byte(shim + line + "\n")) {
+			t.Errorf("%q is a person's", line)
+		}
+	}
+	if !IsWholeShim([]byte(shim)) || IsWholeShim([]byte("#!/bin/sh\necho x\n"+shim)) || IsWholeShim([]byte("notes on "+Marker)) {
+		t.Error("a whole shim starts with the shim's first lines")
+	}
+}
+
 func TestParsersReadGitsHookInput(t *testing.T) {
 	z := strings.Repeat("0", 40)
 	a, b := strings.Repeat("a", 40), strings.Repeat("b", 40)

@@ -99,9 +99,20 @@ func TestAR_AC_02031_DetectFixturesMatchTheirGoldenFacts(t *testing.T) {
 	}
 }
 
+// ownGit drops the variables that a git hook sets: run from one, plain git commands would work on the repository of the
+// person who runs the tests and not on the test's.
+func ownGit(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY"} {
+		t.Setenv(k, "")
+		_ = os.Unsetenv(k)
+	}
+}
+
 // gitAt runs git in dir with the author and committer date set to at.
 func gitAt(t *testing.T, dir string, at time.Time, args ...string) {
 	t.Helper()
+	ownGit(t)
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	d := at.Format(time.RFC3339)

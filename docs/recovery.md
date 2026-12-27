@@ -39,7 +39,7 @@ recorded (`lease.expired`, `lease.takeover`). A live lease, or a lease held in a
 
 ```sh
 agentready resume            # check, repair what is safe, report every task in progress
-agentready resume --check    # check only; repairs nothing; exits 1 unless everything is consistent
+agentready resume --check    # check only, repairs nothing, exits 1 unless everything is consistent
 agentready resume --json     # the same report as JSON for a tool
 ```
 

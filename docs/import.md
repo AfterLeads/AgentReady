@@ -4,8 +4,8 @@
 them to AgentReady's settings in `config.yaml`. Set the project up with `agentready init` first, then:
 
 ```sh
-agentready import repowill                  # show what would change; writes nothing
-agentready import repowill --write          # apply it (a human confirms at the terminal)
+agentready import repowill                  # show what would change, write nothing
+agentready import repowill --write          # apply it, a human confirms at the terminal
 agentready import repowill ../old --write   # read the rules from another folder
 ```
 

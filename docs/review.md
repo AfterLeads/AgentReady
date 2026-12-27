@@ -13,7 +13,7 @@ agentready review request AR-FEAT-0001
 # reviewer, in its own context: a subagent or a separate session with role reviewer
 agentready session start --tool <tool> --model <model> --role reviewer
 agentready review start AR-REV-0001 --session AR-SES-0002          # prints the role token once
-agentready verify --review AR-REV-0001 --session AR-SES-0002       # the reviewer's own run (profile feature)
+agentready verify --review AR-REV-0001 --session AR-SES-0002       # the run of the reviewer, profile feature
 agentready review show AR-REV-0001                                  # range, commits, runs, checklists
 agentready review checklist answer --lens tests --item 2 --result pass --note "every criterion has a named test" --session AR-SES-0002
 agentready review checklist answer --lens adversarial --item 3 --note "the store returns ErrUnavailable; covered by TestAR_AC_0042" --session AR-SES-0002

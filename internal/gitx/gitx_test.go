@@ -39,6 +39,13 @@ func TestTopLevelNamesWhatGitCannotRead(t *testing.T) {
 	if e := core.As(err); err == nil || top != "" || e.Code != "AR-E0304" || !strings.HasPrefix(e.Why, "bad config line 2 in file ") {
 		t.Fatalf("a settings file git cannot read: %q %v", top, err)
 	}
+	broken := filepath.Join(t.TempDir(), "gitconfig")
+	testkit.WriteFile(t, filepath.Dir(broken), "gitconfig", "[user\n")
+	t.Setenv("GIT_CONFIG_GLOBAL", broken)
+	if _, err := gitx.CheckVersion(); err == nil || core.As(err).Code != "AR-E0304" || !strings.HasPrefix(core.As(err).Why, "bad config line 1 in file ") {
+		t.Fatalf("the person's own settings file git cannot read: %v", err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	bare := t.TempDir()
 	testkit.Git(t, t.TempDir(), "init", "-q", "--bare", bare)
 	if top, err := gitx.TopLevel(bare); err != nil || top != "" {

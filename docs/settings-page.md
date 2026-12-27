@@ -6,7 +6,7 @@ default, and a mark when it protects your project. Nothing is written until you 
 
 ```sh
 agentready ui                 # opens the page in your default browser
-agentready ui --lang ar       # opens it in Arabic (the page has a switch too)
+agentready ui --lang ar       # opens it in Arabic, the page has a switch too
 agentready ui --no-open       # prints the address without opening a browser
 agentready ui --port 8765     # a fixed port instead of a free one
 ```

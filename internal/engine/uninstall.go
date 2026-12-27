@@ -12,7 +12,6 @@ import (
 	"github.com/afterleads/agentready/internal/brand"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/eventlog"
-	"github.com/afterleads/agentready/internal/hooks"
 	"github.com/afterleads/agentready/internal/platform"
 )
 
@@ -54,13 +53,20 @@ type AdapterFile struct {
 type UninstallResult struct {
 	HooksRemoved  []string `json:"hooks_removed"`
 	HooksRestored []string `json:"hooks_restored"`
-	Adapters      []string `json:"adapters_removed"`
-	FilesRemoved  []string `json:"files_removed"`
-	FilesRestored []string `json:"files_restored"`
-	FilesKept     []string `json:"files_backed_up"` // adapter files the user had changed: backed up before removal
-	Excludes      []string `json:"exclude_entries_removed"`
-	Vault         string   `json:"vault"`
-	MovedTo       string   `json:"vault_moved_to,omitempty"`
+	HooksKept     []string `json:"hooks_kept,omitempty"` // copies of AgentReady's hooks that a person had added lines to
+	// HooksAside are hooks of the person's own that nothing runs any more, and HooksElsewhere a folder outside this
+	// repository whose AgentReady hooks git goes on running here.
+	HooksAside     []string `json:"hooks_aside,omitempty"`
+	HooksElsewhere string   `json:"hooks_elsewhere,omitempty"`
+	Adapters       []string `json:"adapters_removed"`
+	FilesRemoved   []string `json:"files_removed"`
+	FilesRestored  []string `json:"files_restored"`
+	FilesKept      []string `json:"files_backed_up"` // adapter files the user had changed: backed up before removal
+	Excludes       []string `json:"exclude_entries_removed"`
+	Vault          string   `json:"vault"`
+	MovedTo        string   `json:"vault_moved_to,omitempty"`
+	ManagerCalls   []string `json:"hook_manager_calls"`   // lines of the project's own files that still call AgentReady
+	ToolFiles      []string `json:"tool_files,omitempty"` // agent tool files that still call it, when the record of them is damaged
 }
 
 // UninstallBlockers lists why uninstall cannot run now: a live session, a held lease or a linked worktree
@@ -135,7 +141,7 @@ func (e *Engine) Uninstall(purge bool) (*UninstallResult, error) {
 		cmd += " --purge"
 	}
 	res := &UninstallResult{Vault: e.V.Dir, HooksRemoved: []string{}, HooksRestored: []string{}, Adapters: []string{},
-		FilesRemoved: []string{}, FilesRestored: []string{}, FilesKept: []string{}, Excludes: []string{}}
+		FilesRemoved: []string{}, FilesRestored: []string{}, FilesKept: []string{}, Excludes: []string{}, ManagerCalls: []string{}}
 	err := e.MutateDuringStop(cmd, func(t *Tx) error {
 		if err := e.refuseUninstall(cmd); err != nil {
 			return err
@@ -161,6 +167,7 @@ func (e *Engine) Uninstall(purge bool) (*UninstallResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	e.forgetProject()
 	if purge {
 		to := e.PurgeTarget()
 		if platform.Exists(to) {
@@ -174,68 +181,61 @@ func (e *Engine) Uninstall(purge bool) (*UninstallResult, error) {
 	return res, nil
 }
 
-func (e *Engine) removeHooks(res *UninstallResult) error {
+// hookFolders finds the folders of the project's hooks, and reads the vault's manifest of them. A damaged manifest keeps
+// no hook in place: they are found without it.
+func (e *Engine) hookFolders() (hookFolders, *HookManifest, error) {
 	m, err := e.readHookManifest()
+	if err != nil {
+		m = &HookManifest{}
+	}
+	common, err := e.commonDir()
+	if err != nil {
+		return hookFolders{}, nil, err
+	}
+	f := hookFoldersOf(e.V.Root, common, append([]string{m.Dir}, m.Earlier...)...)
+	return f, m, f.unsure
+}
+
+func (e *Engine) removeHooks(res *UninstallResult) error {
+	f, m, err := e.hookFolders()
 	if err != nil {
 		return err
 	}
-	dir := m.Dir
-	if dir == "" {
-		if dir, _, err = e.hooksDir(); err != nil {
-			return err
+	// A hook that 'hooks install --replace' retired stood where the hooks were put last.
+	retiredIn := f.own[0]
+	for _, d := range f.own {
+		if d == m.Dir || len(shimsIn(d)) > 0 {
+			retiredIn = d
+		}
+		if d == m.Dir {
+			break
 		}
 	}
-	backups, _ := platform.ListDir(e.V.Path("state", "backups", "hooks"))
-	for _, name := range hooks.Names {
-		p := filepath.Join(dir, name)
-		cur, rerr := os.ReadFile(p)
-		if rerr == nil && !hooks.IsShim(cur) {
-			continue // not ours (any more): left as it is
-		}
-		if rerr == nil {
-			if err := platform.Remove(p); err != nil {
-				return core.M("AR-E0106", "{path}", p, "{reason}", err.Error())
-			}
-			res.HooksRemoved = append(res.HooksRemoved, name)
-		}
-		chained := p + hooks.ChainedSuffix
-		switch {
-		case platform.Exists(chained):
-			if err := platform.Move(chained, p); err != nil {
-				return core.M("AR-E0106", "{path}", p, "{reason}", err.Error())
-			}
-			res.HooksRestored = append(res.HooksRestored, name)
-		case rerr == nil:
-			// A hook that install --replace retired comes back from its newest backup.
-			var newest string
-			for _, b := range backups {
-				n := b.Name()
-				if strings.HasPrefix(n, name+".") && !strings.Contains(n, hooks.ChainedSuffix) && n > newest {
-					newest = n
-				}
-			}
-			if newest != "" {
-				b, err := os.ReadFile(e.V.Path("state", "backups", "hooks", newest))
-				if err != nil {
-					return core.Internal(err)
-				}
-				if err := platform.WriteFile(p, b, 0o755); err != nil {
-					return core.M("AR-E0106", "{path}", p, "{reason}", err.Error())
-				}
-				res.HooksRestored = append(res.HooksRestored, name)
-			}
+	var chained []string
+	for name, h := range m.Hooks {
+		if h.Chained {
+			chained = append(chained, name)
 		}
 	}
-	if err := RemoveFile(e.V.Path(filepath.FromSlash(hooksManifestFile))); err != nil {
+	if err := f.takeOutShims(e.V.Path("state", "backups", "hooks"), retiredIn, chained, res); err != nil {
 		return err
 	}
-	return nil
+	res.HooksAside = append(res.HooksAside, f.ownHooksAside()...)
+	for _, d := range f.foreign {
+		if len(shimsIn(d)) > 0 {
+			res.HooksElsewhere = d
+		}
+	}
+	res.ManagerCalls = managerCalls(e.V.Root, f)
+	return RemoveFile(e.V.Path(filepath.FromSlash(hooksManifestFile)))
 }
 
 func (e *Engine) removeAdapters(t *Tx, res *UninstallResult) error {
+	// Whatever the record says, and also when it is damaged or gone: the person is told which files still call AgentReady.
+	defer func() { res.ToolFiles = toolCalls(e.V.Root) }()
 	m, err := e.adapterManifest()
 	if err != nil {
-		return err
+		m = &AdapterManifest{}
 	}
 	tools := sortedKeys(m.Tools)
 	for i, tool := range tools {

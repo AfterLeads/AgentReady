@@ -221,7 +221,8 @@ as described above, because silently changing someone's text would hide the prob
 Each shim names the engine by its absolute path and never searches the `PATH`. If the binary is gone, every blocking
 hook refuses with a message that names the missing path, and `hooks status` shows `engine-missing`; `agentready
 hooks repair`, run with the engine at its new place, rewrites the shims. `AGENTREADY_ENGINE` (an absolute path)
-overrides the path the shims are written with, for packaged installs.
+overrides the path the shims are written with, for packaged installs. To remove AgentReady, do not delete the program
+but run `agentready uninstall --global`, which takes the hooks out first (see [install.md](install.md#remove)).
 
 Each shim also fixes the user folder (with the approval key), the git program and, when it is not in its usual place,
 the vault, so that a variable set for one git command (`AGENTREADY_HOME`, `PATH`, `GIT_EXEC_PATH`, `AGENTREADY_VAULT`)

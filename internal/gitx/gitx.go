@@ -253,7 +253,7 @@ var versionRE = regexp.MustCompile(`(\d+)\.(\d+)(?:\.(\d+))?`)
 func Version() (string, error) {
 	out, err := Repo{}.Run("version")
 	if err != nil {
-		return "", err
+		return "", Wrap(err) // git reads the person's settings even for this, and names the line it cannot read
 	}
 	m := versionRE.FindStringSubmatch(out)
 	if m == nil {
@@ -299,6 +299,12 @@ func CheckVersion() (string, error) {
 // cannot read or a folder that belongs to someone else is a problem to name, not a missing project.
 func (e *Error) noWorkTree() bool {
 	return strings.Contains(e.Stderr, "not a git repository") || strings.Contains(e.Stderr, "must be run in a work tree")
+}
+
+// NoRepository reports whether git found no repository at all.
+func NoRepository(err error) bool {
+	ge, ok := err.(*Error)
+	return ok && strings.Contains(ge.Stderr, "not a git repository")
 }
 
 // TopLevel returns the root of the working tree containing dir, or "" when dir is not in a repository. Any other
@@ -402,6 +408,16 @@ func (r Repo) Config(key string) (string, error) {
 		return "", err
 	}
 	return out, nil
+}
+
+// HooksPath returns the absolute path of the folder git runs hooks from in this worktree. Unlike Config it says so when
+// git cannot tell, for example because a configuration file is broken or the repository belongs to another user.
+func (r Repo) HooksPath() (string, error) {
+	out, err := r.Run("rev-parse", "--path-format=absolute", "--git-path", "hooks")
+	if err != nil {
+		return "", Wrap(err)
+	}
+	return filepath.Clean(filepath.FromSlash(out)), nil
 }
 
 // Identity returns the committer identity git would use (configuration or environment). Empty values mean git has

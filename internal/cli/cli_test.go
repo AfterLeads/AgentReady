@@ -181,9 +181,27 @@ func TestAGroupWithoutSubcommandNamesTheMissingCommand(t *testing.T) {
 
 // A flag before any command names that flag instead of an empty command.
 func TestAFlagWithoutACommandIsNamed(t *testing.T) {
-	code, _, errOut := runCLI(t, nil, "--version")
-	if code != 2 || !strings.Contains(errOut, "unknown command --version") {
+	code, _, errOut := runCLI(t, nil, "--all")
+	if code != 2 || !strings.Contains(errOut, "unknown command --all") {
 		t.Fatalf("%d %s", code, errOut)
+	}
+}
+
+// 'agentready --version' is another way to write 'agentready version', with the same global flags.
+func TestVersionAsAFlag(t *testing.T) {
+	for _, extra := range [][]string{nil, {"--json"}, {"--help"}, {"--quiet"}} {
+		_, want, _ := runCLI(t, nil, append([]string{"version"}, extra...)...)
+		for _, args := range [][]string{append([]string{"--version"}, extra...), append(append([]string{}, extra...), "--version")} {
+			if code, out, errOut := runCLI(t, nil, args...); code != 0 || out != want || errOut != "" {
+				t.Errorf("%v: %d\n%s%s\nwant:\n%s", args, code, out, errOut, want)
+			}
+		}
+	}
+	// Only alone: beside a command it is no flag, so nothing runs under its cover.
+	for _, args := range [][]string{{"--version", "status"}, {"status", "--version"}, {"--version", "--version"}, {"--version=1"}, {"--", "--version"}} {
+		if code, out, _ := runCLI(t, nil, args...); code != 2 || strings.Contains(out, "platform") {
+			t.Errorf("%v: %d\n%s", args, code, out)
+		}
 	}
 }
 

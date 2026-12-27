@@ -189,7 +189,9 @@ func installRelease(t *testing.T, dir, into string) (string, error) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("sh", filepath.Join(root, "scripts", "install.sh"), "--version", testVersion, "--dir", into)
-	cmd.Env = append(os.Environ(), "AGENTREADY_BASE_URL=file://"+filepath.ToSlash(dir))
+	// A home folder of its own: the script adds its folder to PATH in the startup files it finds there.
+	cmd.Env = append(os.Environ(), "AGENTREADY_BASE_URL=file://"+filepath.ToSlash(dir), "HOME="+t.TempDir(), "ZDOTDIR=",
+		"XDG_CONFIG_HOME=", "XDG_DATA_HOME=", "AGENTREADY_HOME=", "GITHUB_PATH=")
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

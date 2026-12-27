@@ -9,23 +9,41 @@ that step 4 installs, so you only need to read them to know what to expect.
 **You:**
 
 ```sh
-git --version          # 2.34 or newer
-agentready version     # one line with the version
+git --version
+agentready version
 ```
 
-If `agentready` is not found, install it as the README describes and open a new terminal.
+Git must be 2.34 or newer; there is a [download](https://git-scm.com/downloads) for every system. If `agentready` is
+not found, [install it](install.md) and open a new terminal.
 
 ## 2. Set up a project
 
-**You**, in the folder of your project (an existing repository or a new one):
+**You**, in the folder of your project (an existing repository or a new one). A project needs a folder of its own, so a new
+one starts like this:
 
 ```sh
-git init                    # only if the folder is not a repository yet
-agentready init --dry-run   # lists what init would write; changes nothing
-agentready init             # creates .agentready/, the configuration and the git hooks
-agentready status           # where things stand
-agentready doctor           # checks git, the vault, the hooks and the adapters
+mkdir my-project
+cd my-project
 ```
+
+AgentReady refuses your home folder and folders such as Desktop and Documents, because everything in a project's folder can
+go into its git repository. Only if the folder is not a repository yet:
+
+```sh
+git init
+```
+
+Then:
+
+```sh
+agentready init
+agentready status
+agentready doctor
+```
+
+`init` creates `.agentready/`, the configuration and the git hooks (`agentready init --dry-run` lists what it would
+write and changes nothing). `status` shows where things stand, and `doctor` checks git, the vault, the hooks and the
+adapters.
 
 `.agentready/` is a private git repository of its own. Your project repository ignores it, so nothing of it is
 ever pushed with your code. `git status` shows nothing new after `init`.
@@ -45,10 +63,10 @@ policy. After that, a weaker setting needs a `policy` request that you approve
 **You**, the easy way, with no file to edit:
 
 ```sh
-agentready ui   # opens the settings page in your browser
+agentready ui
 ```
 
-On **Checks**, look at each proposed command and press **Looks right** for the ones you keep, add any that are
+It opens the settings page in your browser. On **Checks**, look at each proposed command and press **Looks right** for the ones you keep, add any that are
 missing with **Add a check**, then press **Review and save**. The page checks the settings and writes
 `.agentready/config.yaml` for you. [The settings page](settings-page.md) explains it, and every other setting is on
 it too.
@@ -56,8 +74,9 @@ it too.
 **Or** edit the file yourself: open `.agentready/config.yaml`, check each proposed command, delete `confirm: true`
 from the ones you keep, and add any that are missing. In a folder with no code yet there is nothing to detect, so
 `init` writes the built-in repository checks instead (stray secrets and private files, conflict markers, file names
-that clash on Windows or macOS, text hygiene), which need no toolchain and no confirmation; add your build and test
-commands beside them once they exist, for example:
+that clash on Windows or macOS, text hygiene), which need no toolchain and no confirmation. They run no tests, so add your
+build and test commands beside them as soon as they exist: until then `task done` refuses a task that a test has to prove,
+with "has no passing test named after it". For example:
 
 ```yaml
 gates:
@@ -70,20 +89,21 @@ gate_profiles:
 ```
 
 ```sh
-agentready config validate   # says whether the file is valid and how many gates it has
+agentready config validate
 ```
 
-[Verification gates](verification.md) explains every field.
+That says whether the file is valid and how many gates it has. [Verification gates](verification.md) explains every field.
 
 ## 4. Connect your agent tool
 
 **You:**
 
 ```sh
-agentready adapter install claude-code   # or opencode, cursor, codex, generic
-agentready adapter status                # what is installed and whether it drifted
-agentready adapter sandbox claude-code   # the permission settings we recommend
+agentready adapter install claude-code
 ```
+
+Other names are `opencode`, `cursor`, `codex` and `generic`. `agentready adapter status` shows what is installed and
+whether it drifted, and `agentready adapter sandbox claude-code` the permission settings we recommend.
 
 For OpenCode, install it as `agentready adapter install opencode --with plugin`: the plugin is the live guard that
 checks every tool call, and `agentready doctor` warns while it is missing.
@@ -109,10 +129,8 @@ agentready plan propose --reason "first complete plan"
 
 **You** can read the plan at any time:
 
-```sh
-agentready trace         # requirement → acceptance criterion → feature → task
-agentready next          # what is ready to start, and why everything else is not
-```
+- `agentready trace` shows requirement → acceptance criterion → feature → task.
+- `agentready next` shows what is ready to start, and why everything else is not.
 
 ## 6. Approve the plan
 
@@ -122,10 +140,11 @@ you for approval and shows a card with an approval id.
 **You**, in your own terminal (an agent cannot run this for you):
 
 ```sh
-agentready approval list           # what is waiting for you
-agentready approve AR-APR-0001     # shows the card again, then asks you to type a short code
+agentready approval list
+agentready approve AR-APR-0001
 ```
 
+The first lists what is waiting for you. The second shows the card again, then asks you to type a short code.
 Use `agentready deny AR-APR-0001 --note "…"` to send it back with a reason.
 
 In an agent tool whose adapter is installed, you can also type AgentReady's own commands in the chat:
@@ -147,10 +166,8 @@ claims more than the evidence shows, `task done` refuses and says why.
 
 **You** can watch without interrupting:
 
-```sh
-agentready status        # sessions, tasks in progress and anything waiting for you
-agentready next          # what comes after the work in progress
-```
+- `agentready status` shows sessions, tasks in progress and anything waiting for you.
+- `agentready next` shows what comes after the work in progress.
 
 ## 8. Review and approve the feature
 
@@ -167,13 +184,11 @@ agentready approve AR-APR-0002
 
 ## 9. When something goes wrong
 
-```sh
-agentready stop --reason "checking something"   # every agent stops at its next command
-agentready stop --clear                         # you only, in your own terminal
-agentready doctor                               # what is wrong and how to fix it
-agentready log verify                           # the record has not been changed by hand
-agentready help <command>                       # what a command does, with examples
-```
+- `agentready stop --reason "checking something"` stops every agent at its next command, and `agentready stop --clear`
+  lets them go on. Only you can clear it, in your own terminal.
+- `agentready doctor` says what is wrong and how to fix it.
+- `agentready log verify` checks that the record has not been changed by hand.
+- `agentready help <command>` says what a command does, with examples.
 
 Every refusal says what happened, why, and what to do next, and carries a code you can look up in
 [the message reference](reference/messages.md).

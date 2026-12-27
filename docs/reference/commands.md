@@ -199,7 +199,7 @@ Every command accepts the global flags `--json`, `--vault <path>`, `--session <i
 | `trace` | Show traceability gaps and regenerate the matrix view | A |  |
 | `ui` | Open the settings page in your browser | H | yes |
 | `undo [entry]` | Reverse the engine's last change that can be undone | A | yes |
-| `uninstall` | Remove AgentReady from the project; the vault stays (human channel) | H | yes |
+| `uninstall` | Remove AgentReady from the project, or with --global from this computer (human channel) | H | yes |
 | `vault export <file>` | Save the whole vault to one bundle file | A |  |
 | `vault import <file>` | Restore or bring the vault up to date from a bundle (human channel) | H | yes |
 | `vault log` | List the vault repository's commits and tagged states | A |  |
@@ -784,7 +784,7 @@ agentready import repowill ../old-checkout --write
 
 Create the vault, the configuration, the hooks and the adapters
 
-Sets up AgentReady in the current project. A folder without files becomes a new project with an empty root commit; a project with commits is adopted as it is. AgentReady never commits your own files. Running init again continues an interrupted setup and changes nothing that is already correct.
+Sets up AgentReady in the current project. A folder without files becomes a new project with an empty root commit; a project with commits is adopted as it is. AgentReady never commits your own files. Running init again continues an interrupted setup and changes nothing that is already correct; when config.yaml was lost, it brings the version back that AgentReady saved last. Your home folder, a folder such as Desktop or Documents in it and the top of a drive are refused: a project needs a folder of its own.
 
 ```sh
 agentready init
@@ -2355,13 +2355,16 @@ agentready undo 42
 
 ## `uninstall`
 
-Remove AgentReady from the project; the vault stays (human channel)
+Remove AgentReady from the project, or with --global from this computer (human channel)
 
-Removes the git hook shims (a hook that was there before gets its name back), the adapter files (what they replaced is restored) and the exclude entries AgentReady wrote, except the vault's own. The vault and the key stay, so a later 'agentready init' continues where it was. Refused while a session is live, a task lease is held or a worktree created by AgentReady exists. --purge also moves the vault out of the project, beside it, after you type its path; it is never deleted.
+Removes the git hook shims (a hook that was there before gets its name back), the adapter files (what they replaced is restored) and the exclude entries AgentReady wrote, except the vault's own. The vault and the key stay, so a later 'agentready init' continues where it was. Refused while a session is live, a task lease is held or a worktree created by AgentReady exists. In a project that AgentReady cannot open any more, only the hooks go. --purge also moves the vault out of the project, beside it, after you type its path; it is never deleted.
+--global removes AgentReady from this computer: it does the above in every project it knows, takes back the PATH change of the installer and deletes the program. It lists everything first and asks once. Every project keeps its files and its vault, and your approval key stays unless you add --delete-key. It does not know a project that was set up by a version before 1.1.0 and not used since, or a copy of a project's folder: --search looks for them in a folder.
 
 ```sh
 agentready uninstall
 agentready uninstall --purge
+agentready uninstall --global --dry-run
+agentready uninstall --global --search ~/code
 ```
 
 ## `vault export <file>`
@@ -2415,10 +2418,11 @@ agentready verify --review AR-REV-0001
 
 Print the version and build facts
 
-Prints the engine version, the commit it was built from, the Go version and the platform.
+Prints the engine version, the commit it was built from, the Go version and the platform. 'agentready --version' does the same.
 
 ```sh
 agentready version
+agentready --version
 agentready version --json
 ```
 

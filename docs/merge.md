@@ -7,7 +7,7 @@ records a merge commit with two parents. It never rebases, squashes or fast-forw
 ```sh
 agentready feature status AR-FEAT-0001   # F1 to F7: what still stands between the feature and a merge
 agentready merge AR-FEAT-0001            # merge it with a merge commit, verify, record, push when configured
-agentready feature update AR-FEAT-0001   # bring the target's new commits into the feature branch
+agentready feature update AR-FEAT-0001   # bring the new commits of the target into the feature branch
 agentready push                          # push the current branch to git.remote, never with force
 ```
 
@@ -100,7 +100,7 @@ weakens it and needs an approved `request policy` ([requests.md](requests.md#the
 on GitHub (below) so that the agent's own account cannot merge.
 
 ```sh
-agentready pr create AR-FEAT-0001   # push the branch and open (or update) its pull request
+agentready pr create AR-FEAT-0001   # push the branch and open or update its pull request
 agentready pr sync                  # record the pull requests a human merged since the last sync
 agentready pr sync AR-FEAT-0001     # the same for one feature
 ```
@@ -135,7 +135,7 @@ rules on GitHub, and with `--apply` files a request (kind `remote-protect`) that
 
 ```sh
 agentready remote protect                      # print the settings, why each is set, and the plan limits
-agentready remote protect --apply --reason "…" # file the request; approve it, then `agentready request run <id>`
+agentready remote protect --apply --reason "…" # file the request, approve it, then run it with agentready request run
 ```
 
 | Setting | Value | Why |
@@ -184,7 +184,7 @@ A merge is never undone by rewriting history. `agentready rollback plan` prints 
 ```sh
 agentready rollback plan AR-FEAT-0007 --reason "the export corrupts large files"
 # after the human approves the request, on a feature branch started from the target:
-agentready request run AR-RQ-0012     # stages git revert -m 1 --no-commit <merge commit>
+agentready request run AR-RQ-0012     # stages the revert of the merge commit without committing it
 git commit -m "revert: AR-FEAT-0007" -m "Refs: AR-TASK-0031"
 ```
 

@@ -227,7 +227,7 @@ func TestAR_AC_10151_RoleMatrix(t *testing.T) {
 	g := newGuard(t)
 	// I implementer, R reviewer, E explorer: the roles that may run the command.
 	matrix := []struct{ command, roles string }{
-		{"version", "IRE"}, {"detect", "IRE"}, {"status", "IRE"}, {"context --orient", "IRE"}, {"next", "IRE"},
+		{"version", "IRE"}, {"--version", "IRE"}, {"detect", "IRE"}, {"status", "IRE"}, {"context --orient", "IRE"}, {"next", "IRE"},
 		{"config get review.model", "IRE"}, {"lint", "IRE"}, {"trace", "IRE"}, {"spec score", "IRE"}, {"impact AR-REQ-0001", "IRE"},
 		{"plan list", "IRE"}, {"plan show AR-PLAN-0001", "IRE"}, {"review show AR-REV-0001", "IRE"}, {"review list", "IRE"},
 		{"finding list", "IRE"}, {"approval list", "IRE"}, {"request list", "IRE"}, {"memory search auth", "IRE"},
@@ -245,7 +245,7 @@ func TestAR_AC_10151_RoleMatrix(t *testing.T) {
 		{"merge AR-FEAT-0001", "I"}, {"push", "I"}, {"feature start F", "I"}, {"phase close P", "I"}, {"pcr propose P", "I"},
 		{"memory promote N", "I"}, {"memory add --title x", "I"}, {"question add x", "I"}, {"adopt import x.md", "I"},
 		{"approve AR-APR-0001", ""}, {"deny AR-APR-0001 --note x", ""}, {"resolve E --decision x", ""}, {"stop --clear", ""},
-		{"uninstall", ""}, {"key rotate", ""}, {"hooks install --replace", ""}, {"adapter remove claude-code", ""},
+		{"uninstall", ""}, {"uninstall --global", ""}, {"uninstall --global --dry-run", ""}, {"key rotate", ""}, {"hooks install --replace", ""}, {"adapter remove claude-code", ""},
 		{"vault import x", ""}, {"hook agent --tool claude-code --event pre-tool", ""},
 		{"check accept", ""}, {"evidence key", ""}, {"mcp pin github", ""}, {"ui --no-open", ""},
 		{"evidence list", "IRE"}, {"mcp list", "IRE"},

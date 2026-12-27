@@ -42,6 +42,8 @@ type InitReport struct {
 	Skipped       []string      `json:"steps_skipped"`
 	Next          []string      `json:"next"`
 	Notes         []string      `json:"notes,omitempty"` // what the adapters have to say about their install
+	// Settings says what happened to a config.yaml that was missing in a vault that has history.
+	Settings string `json:"settings,omitempty"`
 	// Remotes are the remotes protected branches follow, trusted at the first use: name → address.
 	Remotes map[string]string `json:"trusted_remotes,omitempty"`
 }
@@ -111,6 +113,11 @@ func Init(env Env, opt InitOptions) (*InitReport, error) {
 	}
 	rep.Root, rep.Vault = root, vdir
 	repo := gitx.Repo{Dir: root}
+	if rep.CreateRepo || !platform.Exists(filepath.Join(vdir, "state", "VERSION")) { // one that is set up goes on, wherever it is
+		if err := checkPlace(env, root, !rep.CreateRepo, opt.Mode != ""); err != nil {
+			return nil, err
+		}
+	}
 
 	// Detection: mode, default branch, identity. Nothing is written before this block ends.
 	files, err := projectHasFiles(root)
@@ -208,8 +215,17 @@ func Init(env Env, opt InitOptions) (*InitReport, error) {
 			return nil, core.M("AR-E0106", "{path}", v.Path(d), "{reason}", err.Error())
 		}
 	}
-	if err := v.InitRepo(); err != nil {
+	history, err := v.HasHistory()
+	if err != nil {
 		return nil, err
+	}
+	if !history {
+		if err := v.InitRepo(); err != nil {
+			return nil, err
+		}
+		if prior != nil {
+			rep.Notes = append(rep.Notes, "the history in "+v.Path(".git")+" was missing or damaged; AgentReady records its changes there again")
+		}
 	}
 	if !platform.Exists(v.Path(".gitignore")) {
 		if err := v.Write(".gitignore", []byte(strings.Join(vault.Ignored, "\n")+"\n")); err != nil {
@@ -227,6 +243,17 @@ func Init(env Env, opt InitOptions) (*InitReport, error) {
 		}
 	}
 	if !platform.Exists(v.Path("config.yaml")) {
+		if b, saved := lastSettings(v); b != nil {
+			if err := v.Write("config.yaml", b); err != nil {
+				return nil, err
+			}
+			rep.Settings = "config.yaml was missing. The version that AgentReady saved last is back" + saved
+		}
+	}
+	if !platform.Exists(v.Path("config.yaml")) {
+		if prior != nil {
+			rep.Settings = "config.yaml was missing, and AgentReady's history has none. It is new, with the default settings: look through it, or run 'agentready ui'"
+		}
 		cfg := config.Defaults()
 		cfg.Project.Name = filepath.Base(root)
 		cfg.Project.Projects[0].Types = append([]string{}, rep.Detected.Types...)
@@ -239,9 +266,16 @@ func Init(env Env, opt InitOptions) (*InitReport, error) {
 			return nil, err
 		}
 	}
+	// What was lost is still to be told when init stops here, so the next run finds it missing again.
+	stopped := func(err error) (*InitReport, error) {
+		if rep.Settings != "" {
+			_ = os.Remove(v.Path("config.yaml"))
+		}
+		return nil, err
+	}
 	e, err := Open(Env{Cwd: root, Vault: env.Vault, Getenv: env.Getenv, Clock: env.Clock, Random: env.Random, Session: env.Session})
 	if err != nil {
-		return nil, err
+		return stopped(err)
 	}
 	// init never adopts the policy: the person adjusts the gates detection proposed, and may choose a profile, before
 	// the first changing command adopts config.yaml as it then is (docs/requests.md). Running init again on a vault
@@ -339,9 +373,9 @@ func Init(env Env, opt InitOptions) (*InitReport, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return stopped(err)
 	}
-	rep.NoChanges = rep.Resumed && len(rep.Done) == 0
+	rep.NoChanges = rep.Resumed && len(rep.Done) == 0 && rep.Settings == "" && history
 	rep.Remotes = e.State.Remotes
 	rep.Next = []string{}
 	unconfirmed, own := false, false
@@ -360,6 +394,29 @@ func Init(env Env, opt InitOptions) (*InitReport, error) {
 		rep.Next = append(rep.Next, "agentready hooks install")
 	}
 	return rep, nil
+}
+
+// lastSettings is the newest config.yaml in the vault's history that can be used, and when it was saved, as the end of a
+// sentence. A file that was lost must not come back as the defaults: those would quietly drop the person's checks and
+// their profile.
+func lastSettings(v *vault.Vault) (text []byte, saved string) {
+	// Where a part of the history is damaged, git lists what comes before that part, and fails.
+	out, _ := v.Repo().Run("log", "--diff-filter=AM", "--format=%H %cs", "--", "config.yaml")
+	for _, line := range append(strings.Split(out, "\n"), "HEAD") {
+		rev, day, _ := strings.Cut(line, " ")
+		if rev == "" {
+			continue
+		}
+		if b, ok, err := v.Show(rev, "config.yaml"); err == nil && ok {
+			if _, err := config.Parse(b); err == nil {
+				if day != "" {
+					day = ", from " + day
+				}
+				return b, day
+			}
+		}
+	}
+	return nil, ""
 }
 
 func modeFlag(m string) string {
@@ -445,6 +502,12 @@ func plannedWrites(rep *InitReport, vdir string, prior *state.Snapshot, opt Init
 	}
 	for _, f := range []string{".gitignore", "config.yaml", "state/VERSION", "state/counters.json"} {
 		if missing(filepath.Join(vdir, filepath.FromSlash(f))) {
+			if f == "config.yaml" {
+				if b, _ := lastSettings(&vault.Vault{Dir: vdir}); b != nil {
+					add(v + "/" + f + " (the version AgentReady saved last)")
+					continue
+				}
+			}
 			add(v + "/" + f)
 		}
 	}

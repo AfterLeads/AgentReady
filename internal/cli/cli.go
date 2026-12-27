@@ -252,6 +252,9 @@ func Main(args []string, io IO) int {
 	if len(rest) == 0 {
 		rest = []string{"help"}
 	}
+	if len(rest) == 1 && (rest[0] == "--version" || rest[0] == "-version") {
+		rest = []string{"version"} // what people type first at a new program; only alone, so it never hides another command
+	}
 	cmd, pos := lookup(rest)
 	if cmd == nil {
 		words := strings.Join(firstWords(rest), " ")
@@ -268,7 +271,7 @@ func Main(args []string, io IO) int {
 			return emit(io, g, "", nil, nil, core.M("AR-E0002", "{arg}", "<command>", "{cmd}", group))
 		}
 		if words == "" {
-			words = rest[0] // a flag before any command, such as --version
+			words = rest[0] // a flag before any command, such as --all
 		}
 		return emit(io, g, "", nil, nil, core.M("AR-E0001", "{cmd}", words))
 	}

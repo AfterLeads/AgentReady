@@ -159,8 +159,8 @@ func init() {
 	}, &Command{
 		Path: "version", Who: WhoAny,
 		Summary:  "Print the version and build facts",
-		Help:     "Prints the engine version, the commit it was built from, the Go version and the platform.",
-		Examples: []string{"agentready version", "agentready version --json"},
+		Help:     "Prints the engine version, the commit it was built from, the Go version and the platform. 'agentready --version' does the same.",
+		Examples: []string{"agentready version", "agentready --version", "agentready version --json"},
 		Run: func(c *Ctx) (any, error) {
 			info := versionInfo()
 			fmt.Fprintf(c.Out, "%s %s\n", brand.Binary, info["version"])

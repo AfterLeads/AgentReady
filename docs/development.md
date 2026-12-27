@@ -38,6 +38,13 @@
   earlier event may change, and the command must then complete. A second suite runs eight processes against the
   vault lock and checks the chain, the snapshot and that no identifier is given twice. The variable is only for tests: it can only stop the program early, never
   skip a check, and an interrupted command is repaired by repeating it or by `agentready doctor --fix`.
+- `tools/dev/install_test.go` runs the install scripts for real, from a stand-in release and with a home folder of their
+  own, and asks new shells which `agentready` they find. `install.sh` runs on Linux (also as if on a Mac) and macOS with
+  the shells that are there. `testdata/install_test.ps1` tests `install.ps1` on Windows, in Windows PowerShell and
+  PowerShell 7, in a registry key of its own. The person's own `PATH` changes only in the `rc` workflow, on machines
+  that are thrown away.
+- `testkit.Isolate` also hides the computer's own `agentready` programs, `PATH` setting and shell configuration, so a
+  test of `uninstall --global` can only ever remove what it made itself.
 - Tests install the real git hooks: `internal/testkit` builds the binary once and points `AGENTREADY_ENGINE` at it,
   so commits in test repositories run the same checks as in a user's repository. A test that needs a commit the hooks
   would refuse makes it as a human would, with `git -c core.hooksPath=<null device>`.
@@ -60,9 +67,9 @@
 `govulncheck` must find no reachable known vulnerability (outside CI, `DEV_OFFLINE=1` skips the vulnerability
 database, which needs the network). It then builds `agentready_<version>_<os>_<arch>` archives with
 `CGO_ENABLED=0` and `-trimpath`, checks each binary against the 20 MB budget, and writes checksums and the bill of
-materials. Each archive holds one folder of that name with the binary, `LICENSE` and `README.md`, which is the layout
-`scripts/install.sh` and `scripts/install.ps1` expect; both refuse an archive whose checksum does not match
-`SHA256SUMS` and install nothing. `AGENTREADY_BASE_URL` points them at another location of the release files (a
+materials. Each archive holds one folder of that name with the binary, `LICENSE`, `LICENSE-0BSD` and `README.md`, which
+is the layout `scripts/install.sh` and `scripts/install.ps1` expect; both refuse an archive whose checksum does not
+match `SHA256SUMS` and install nothing. `AGENTREADY_BASE_URL` points them at another location of the release files (a
 mirror, or `file://` in the tests).
 
 The release workflow (`.github/workflows/release.yml`) runs it on a version tag, checks the archives against `SHA256SUMS`,

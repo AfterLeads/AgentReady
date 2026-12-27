@@ -10,9 +10,20 @@ import (
 	"github.com/afterleads/agentready/internal/gitx"
 )
 
+// ownGit drops the variables that a git hook sets: run from one, plain git commands would work on the repository of the
+// person who runs the tests and not on the test's.
+func ownGit(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY"} {
+		t.Setenv(k, "")
+		_ = os.Unsetenv(k)
+	}
+}
+
 // TestUnmergedNamesEachConflictWhole: a conflicting file whose name holds spaces is named once, whole, not as its
 // words.
 func TestUnmergedNamesEachConflictWhole(t *testing.T) {
+	ownGit(t)
 	dir := t.TempDir()
 	git := func(args ...string) {
 		t.Helper()
@@ -46,6 +57,7 @@ func TestUnmergedNamesEachConflictWhole(t *testing.T) {
 // TestChangedSinceNamesFilesAsTheyAreWritten: the files a feature changes, for overlaps and the merge preview, carry
 // their names as written, a name with Arabic letters and a space included.
 func TestChangedSinceNamesFilesAsTheyAreWritten(t *testing.T) {
+	ownGit(t)
 	dir := t.TempDir()
 	git := func(args ...string) {
 		t.Helper()

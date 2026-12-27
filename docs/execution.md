@@ -117,9 +117,9 @@ target and with each other feature in flight (started, not merged). The check is
 agentready session start --tool <tool> --model <model> --role implementer
 agentready task ready AR-TASK-0001      # Definition of Ready, every unmet condition named
 agentready task start AR-TASK-0001      # lease, reading list, first step
-agentready step done AR-TASK-0001 S1    # in order; --skip-reason "<why>" to skip a step
+agentready step done AR-TASK-0001 S1    # in order, or with --skip-reason to skip a step
 agentready task show AR-TASK-0001       # facets, steps, lease and history
-agentready task done AR-TASK-0001       # the Definition of Done; see completion.md
+agentready task done AR-TASK-0001       # the Definition of Done, see completion.md
 ```
 
 - `task start` needs a session. It names every unmet Definition-of-Ready condition (R1 to R9) and refuses with

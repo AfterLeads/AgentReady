@@ -191,7 +191,7 @@ becomes part of the sealed approval record, so it holds only as you saw it:
 
 ```sh
 agentready mandate show            # what was granted, what holds now, or why nothing holds
-agentready mandate grant --plan AR-PLAN-0001   # for a plan approved before Lazy mode was on; a person, at their terminal
+agentready mandate grant --plan AR-PLAN-0001   # for a plan approved before Lazy mode was on, by a person at their terminal
 agentready mandate revoke --reason "I want to see each feature"
 ```
 

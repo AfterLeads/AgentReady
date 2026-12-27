@@ -5,6 +5,71 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-27
+
+The install scripts set up `PATH` themselves, and one command removes AgentReady from the computer again. Projects set
+up with 1.1.0 go on as they are; nothing in them has to be changed.
+
+### Added
+- `agentready uninstall --global` removes AgentReady from the computer: it takes the git hooks and the agent tools'
+  files out of every project it knows, takes back the installer's `PATH` change and deletes the program, also a copy
+  from `go install`. It is for a person at a terminal, lists everything first and asks once. Work under way in any
+  project stops it before anything changes, and a project that fails keeps the program in place, because that project's
+  hooks still need it. Your files, every `.agentready` folder and the approval key stay; `--delete-key` also deletes
+  the key, after its path is typed. `--dry-run` only lists, and `--search <folder>` finds projects that it cannot know:
+  copies, and those set up before 1.1.0 and not used since. On Windows, which does not delete a program that is in use,
+  the file is moved into the temporary folder and named. See [docs/install.md](docs/install.md#remove).
+- `agentready --version` prints the same as `agentready version`.
+- Every changing command notes in AgentReady's own folder for your account where its project is, so that `uninstall
+  --global` finds it.
+- `scripts/install.sh --no-modify-path`, `scripts/install.ps1 -NoModifyPath` and `AGENTREADY_NO_MODIFY_PATH=1` leave
+  `PATH` alone; `AGENTREADY_INSTALL_DIR` chooses the folder.
+- [docs/install.md](docs/install.md): installing, updating and removing, with everything the installers change and how
+  to undo it by hand.
+
+### Changed
+- The install scripts put the program's folder on your `PATH`, so that `agentready` runs from any folder and there is
+  no command left to paste. `install.ps1` puts it in front of your account's `Path` and keeps every other entry exactly
+  as it is written, and the window that is open finds the program at once. `install.sh` adds one marked line to the
+  startup files of bash, zsh, ksh, mksh, fish and other POSIX shells. Installing again adds nothing twice. On a build
+  machine no setting changes; on GitHub Actions the later steps of the job find the program.
+- Both scripts name every other version of `agentready` on the `PATH`, and say which one runs.
+- Both scripts replace the program that is there only when the new one runs on the computer.
+- `install.sh` stops when it runs with `sudo` and would install into another person's home folder.
+- `agentready init` refuses your home folder, a folder such as Desktop, Documents or Downloads in it, and the top of a
+  drive, and no longer suggests committing what is in them. A project needs a folder of its own; a repository that you
+  made of such a folder on purpose still works.
+- `agentready uninstall` outside a project with AgentReady exits 9 and says how to remove the program (it was 3).
+- golang.org/x/term 0.49.0, golangci-lint 2.16.0 and govulncheck 1.11.0, which waited until 1.1.0 was out.
+
+### Fixed
+- The command that `install.ps1` 1.1.0 asked you to paste filled in the variables of the other entries of your `Path`
+  (`%USERPROFILE%\bin`) and stored them as plain text.
+- `irm … | iex` left strict mode and "stop at the first error" switched on in the window it ran in.
+- `install.ps1` could not replace an `agentready.exe` that was running, and took a 32-bit PowerShell on 64-bit Windows
+  for an unsupported processor.
+- A download of `install.sh` that breaks off in the middle runs nothing, and with the `wget` of BusyBox (Alpine) it finds
+  the latest release.
+- `agentready uninstall` in a project whose folder was moved left the git hooks in place, and in a copy of a project it
+  took out the hooks of the original.
+- A project whose `.agentready` folder was deleted by hand, or cannot be opened, refused every commit, and `agentready
+  uninstall` could not help. It now takes the hooks out.
+- `agentready uninstall` left hooks behind in `.git/hooks` when `core.hooksPath` was set later, stopped at a damaged
+  record of the hooks or the agent tools' files, and dropped lines that somebody had added to one of AgentReady's hooks.
+  It now keeps those lines beside the hook.
+- `agentready uninstall` that was cut off could lose a hook that `hooks install --replace` had replaced.
+- When the history that AgentReady keeps in `.agentready/.git` was deleted or damaged, for example by a power cut, the next
+  command recorded its changes in your project instead: a commit on your branch, a protected one too, with everything
+  that you had staged. AgentReady now stops there, and `agentready init` starts recording again. `agentready doctor` names
+  the damage.
+- When git could not read your own settings file, `agentready init` spoke of an internal error. It now names the line.
+- When `.agentready/config.yaml` was lost, `agentready init` put the default settings in its place and said "No changes": a
+  project in Lazy mode quietly lost it, and your checks were gone. It now brings back the version that AgentReady saved
+  last, and says so.
+- Installing an adapter made an agent tool's settings file readable for everybody on the computer when it was private.
+- A hook that does not find the program also says what to do when AgentReady was removed on purpose. Projects set up with
+  an earlier version get the new text with `agentready hooks repair`.
+
 ## [1.1.0] - 2026-12-25
 
 The first published release; 1.0.0 and 1.0.1 were tagged, but their archives were never published. Lazy mode, the

@@ -105,12 +105,14 @@ type named struct {
 }
 
 // every runs all steps, says at once why one failed, and returns all the failures.
-func every(steps []named) error {
+func every(steps []named) error { return everyTo(os.Stdout, steps) }
+
+func everyTo(out io.Writer, steps []named) error {
 	var errs []error
 	for _, st := range steps {
 		if err := st.run(); err != nil {
 			err = fmt.Errorf("%s: %w", st.name, err)
-			fmt.Printf("   FAILED %v\n", err)
+			_, _ = fmt.Fprintf(out, "   FAILED %v\n", err)
 			errs = append(errs, err)
 		}
 	}

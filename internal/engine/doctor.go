@@ -42,6 +42,11 @@ func (e *Engine) Doctor(fix bool) []Check {
 		add(c)
 	}
 	add(Check{Name: "vault", Result: "ok", Detail: e.V.Dir})
+	if there, err := e.V.HasHistory(); err != nil {
+		add(Check{Name: "vault history", Result: "fail", Detail: core.As(err).Why, Do: core.As(err).Do})
+	} else if !there {
+		add(Check{Name: "vault history", Result: "fail", Detail: e.V.Path(".git") + " is missing or damaged, so AgentReady can record no change", Do: "agentready init"})
+	}
 	if unknown := e.V.UnknownEntries(); len(unknown) > 0 {
 		add(Check{Name: "vault layout", Result: "warn", Detail: "unexpected entries: " + strings.Join(unknown, ", "), Do: "move them out of " + brand.VaultDir + "/"})
 	}

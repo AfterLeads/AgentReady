@@ -8,8 +8,8 @@ locked: every package version the lockfiles pin, direct and indirect.
 ```sh
 agentready deps check       # advisories and look-alike names for every locked version
 agentready deps review      # what changed in the lockfiles, and what deserves a look
-agentready deps settings    # do the package managers wait before installing new releases?
-agentready deps sbom        # a software bill of materials (SPDX or CycloneDX)
+agentready deps settings    # whether the package managers wait before they install new releases
+agentready deps sbom        # a software bill of materials, SPDX or CycloneDX
 ```
 
 It reads `go.sum`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` (classic and Berry), `pnpm-lock.yaml`,

@@ -19,29 +19,55 @@ when work is really done, reviewed and approved, and keeps a tamper-evident reco
 
 ## Install
 
-AgentReady is one static binary for Linux, macOS and Windows (amd64 and arm64). It needs git 2.34 or newer.
+AgentReady is one static binary for Linux, macOS and Windows (amd64 and arm64). It needs
+[git](https://git-scm.com/downloads) 2.34 or newer.
 
-From a release, on Linux or macOS (the script checks the archive's SHA-256 checksum before it installs anything,
-and puts the binary in `~/.local/bin` unless you pass `--dir`):
+On Linux or macOS:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/AfterLeads/AgentReady/main/scripts/install.sh | sh
 ```
 
-On Windows, in PowerShell (installs to `%LOCALAPPDATA%\agentready\bin` unless you pass `-Dir`):
+On Windows, open the Start menu, type `PowerShell`, press Enter and paste this:
 
 ```powershell
 irm https://raw.githubusercontent.com/AfterLeads/AgentReady/main/scripts/install.ps1 | iex
 ```
 
-Both take a version (`--version 1.1.0`, `-Version 1.1.0`); without one they install the latest release. To check a
-download by hand, compare `sha256sum <archive>` (or `Get-FileHash <archive>`) with its line in `SHA256SUMS`.
+Both install the latest release into a folder of your own (`~/.local/bin`, `%LOCALAPPDATA%\agentready\bin`), after
+checking its SHA-256 checksum, and put that folder on your `PATH`, so there is nothing else to set up. On Linux and
+macOS, open a new terminal afterwards. [docs/install.md](docs/install.md) says exactly what they change and how to undo
+it, and has the options: a certain version, another folder, leaving `PATH` alone, build machines.
 
 From source, with Go installed:
 
 ```sh
 go install github.com/afterleads/agentready/cmd/agentready@latest
 ```
+
+**Update:** run the install command again, then `agentready adapter update` in each project.
+
+## Uninstall
+
+To remove AgentReady from your computer:
+
+```sh
+agentready uninstall --global
+```
+
+It lists what goes and asks once. Then it takes AgentReady out of every project it knows, takes back the `PATH` change
+and deletes the program. If one of your projects is missing in the list, for example a copy of a folder or one from
+before version 1.1.0, add `--search <the folder with your projects>`. To take AgentReady out of one project and keep the
+program, run this in the project:
+
+```sh
+agentready uninstall
+```
+
+Both are for you, not for an agent, and both keep your files and each project's `.agentready` folder. Do not just delete
+the program: the git hooks in your projects need it and would stop every commit. `--global` came with version 1.2.0; if
+updating still gives you 1.1.0, 1.2.0 is not out yet, so keep the program until then.
+[docs/install.md](docs/install.md#remove) has the details.
 
 ## Quick start
 
@@ -61,6 +87,7 @@ again is safe: it finishes an interrupted setup, and says "No changes" when ever
 
 | Document | For |
 |---|---|
+| [docs/install.md](docs/install.md) | Installing, updating and removing AgentReady: the options, what the installers change on your computer and how to undo it, `uninstall --global` |
 | [docs/getting-started.md](docs/getting-started.md) | Your first project, step by step: from an empty folder to an approved feature |
 | [docs/settings-page.md](docs/settings-page.md) | The settings page (`agentready ui`): every setting in your browser, in English and Arabic, with checks, saves you can undo and a code for changes that loosen protection |
 | [docs/lazy.md](docs/lazy.md) | Lazy mode (`/agentready-lazy on` in your agent tool, or `agentready lazy on`): far fewer approvals on a large plan, with the engine approving routine steps under a mandate by risk tier |
@@ -117,6 +144,7 @@ AgentReady is under active development. This table lists what works today and is
 | Session end: handoff records, `memory/ACTIVE.md`, session digests, lease takeover | ✅ |
 | Crash safety: every command killed at every write point recovers; concurrent processes on the lock | ✅ |
 | Vault durability: annotated tags, `vault log\|export\|import`, `report progress --since`, `doctor --fix`, `uninstall [--purge]` | ✅ |
+| Install scripts that set up `PATH`, `uninstall --global` | ✅ |
 | Phase gate: `report dod`, `phase close` with its approval and tags, `evidence add --exit` | ✅ |
 | Specification quality: `spec score` with the proposal gate, `spec check` (syntax, glossary, consistency, parameters), contradiction candidates judged in plan reviews | ✅ |
 | Impact and drift: `impact <ID…>`, the drift report in `trace`, derived requirement status | ✅ |

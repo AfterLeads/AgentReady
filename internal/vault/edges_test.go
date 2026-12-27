@@ -18,6 +18,16 @@ func code(err error) string {
 	return ""
 }
 
+// ownGit drops the variables that a git hook sets: run from one, plain git commands would work on the repository of the
+// person who runs the tests and not on the test's.
+func ownGit(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY"} {
+		t.Setenv(k, "")
+		_ = os.Unsetenv(k)
+	}
+}
+
 // repoVault is a vault with its own repository and one commit.
 func repoVault(t *testing.T) *Vault {
 	t.Helper()
@@ -46,6 +56,7 @@ func TestPathsAndLocation(t *testing.T) {
 	if err != nil || dir != filepath.Join(v.Root, "elsewhere") || root != v.Root {
 		t.Fatalf("explicit: %q %q %v", root, dir, err)
 	}
+	ownGit(t)
 	plain := t.TempDir()
 	if root, dir, err := Locate(plain, ""); err != nil || root != "" || dir != "" {
 		t.Fatalf("outside a repository: %q %q %v", root, dir, err)

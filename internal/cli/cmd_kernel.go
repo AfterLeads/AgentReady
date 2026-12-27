@@ -29,7 +29,9 @@ func init() {
 		&Command{Path: "init", Summary: "Create the vault, the configuration, the hooks and the adapters",
 			Help: "Sets up AgentReady in the current project. A folder without files becomes a new project with an empty root " +
 				"commit; a project with commits is adopted as it is. AgentReady never commits your own files. Running init again " +
-				"continues an interrupted setup and changes nothing that is already correct.",
+				"continues an interrupted setup and changes nothing that is already correct; when config.yaml was lost, it brings " +
+				"the version back that AgentReady saved last. Your home folder, a folder such as Desktop or Documents in it and the " +
+				"top of a drive are refused: a project needs a folder of its own.",
 			Examples: []string{"agentready init", "agentready init --dry-run", "agentready init --mode existing --adapters claude-code"},
 			Who:      WhoAny, Mutates: true,
 			Flags: func(fs *flag.FlagSet, c *Ctx) {
@@ -172,6 +174,9 @@ func runInit(c *Ctx) (any, error) {
 		c.Printf("AgentReady is set up\n")
 	}
 	c.Printf("  project        %s\n  vault          %s\n  mode           %s\n  protected      %s\n", rep.Root, rep.Vault, rep.Mode, rep.DefaultBranch)
+	if rep.Settings != "" {
+		c.Printf("  settings       %s\n", rep.Settings)
+	}
 	remotes := make([]string, 0, len(rep.Remotes))
 	for r := range rep.Remotes {
 		remotes = append(remotes, r)

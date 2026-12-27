@@ -39,7 +39,7 @@ about where each layer ends.
 | An agent adds or upgrades a dependency | Yes: `pre-commit` refuses a manifest or lockfile change that `deps.preapproved` or an approved `request dependency` does not cover | AgentReady reads the common manifests; for the others it accepts only an approved exact content, and it does not check the licences of indirect dependencies |
 | An agent writes outside its task's scope | With `scope.enforcement: block`, yes: the guard denies the write where the tool has hooks and `pre-commit` refuses the commit by the same rule; widening it takes an approved `scope` request | With `warn`, a warning; `task done` refuses a path outside the scope in D4 either way |
 | An agent overspends tokens | No: AgentReady cannot see tokens; it records the usage a tool reports | Attempts, time, commands and change size are budgets; in block mode they block the task |
-| The AgentReady binary is moved or replaced | — | Hooks call the engine by absolute path and block when it is missing; `agentready hooks repair` fixes the path |
+| The AgentReady binary is moved or replaced | — | Hooks call the engine by absolute path and block when it is missing; `agentready hooks repair` fixes the path, and `agentready uninstall --global` takes the hooks out of every project it knows and lists before it removes the program (see [install.md](install.md#remove)) |
 
 ## Emergency override for a human
 

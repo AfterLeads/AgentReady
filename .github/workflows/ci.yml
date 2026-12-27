@@ -43,12 +43,12 @@ jobs:
           go-version-file: go.mod
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.15.0
+          version: v2.16.0
           install-only: true
       - name: Download the modules and govulncheck
         run: | # up to three times: a download that fails for a moment is no reason to start the whole run again
           for pause in 10 30 0; do
-            go mod download && go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 && exit 0
+            go mod download && go install golang.org/x/vuln/cmd/govulncheck@v1.11.0 && exit 0
             sleep "$pause"
           done
           exit 1

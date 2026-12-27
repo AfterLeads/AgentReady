@@ -22,6 +22,7 @@ import (
 	"github.com/afterleads/agentready/internal/config"
 	"github.com/afterleads/agentready/internal/core"
 	"github.com/afterleads/agentready/internal/engine"
+	"github.com/afterleads/agentready/internal/gitx"
 	"github.com/afterleads/agentready/internal/platform"
 )
 
@@ -72,6 +73,21 @@ func Isolate(t *testing.T) string {
 	engine.OpenCodeMajor = func(*engine.Engine) string { return "" } // whichever OpenCode this machine has
 	t.Cleanup(func() { engine.OpenCodeMajor = major })
 	t.Cleanup(platform.NameHost(Host))
+	// 'uninstall --global' must never find the program, or on Windows the PATH, of the person who runs the tests. A test
+	// of it names the folders itself.
+	dirs, running, admin, can := engine.ProgramDirs, engine.RunningProgram, engine.AdminOf, engine.CanDelete
+	engine.ProgramDirs = func(func(string) string, []string) []string { return nil }
+	engine.RunningProgram = func() (string, error) { return "", os.ErrNotExist }
+	t.Cleanup(func() {
+		engine.ProgramDirs, engine.RunningProgram, engine.AdminOf, engine.CanDelete = dirs, running, admin, can
+	})
+	t.Cleanup(platform.NameUserPathKey(`Software\AgentReady-Test-none`))
+	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "ZDOTDIR", "AGENTREADY_INSTALL_DIR", "SUDO_USER", "DOAS_USER",
+		// AgentReady's hooks set these for the hooks they chain, and a person's pre-push hook may run these tests.
+		platform.PinnedHomeEnv, gitx.PinnedGitEnv, gitx.PinnedGit2Env} {
+		t.Setenv(k, "")
+		_ = os.Unsetenv(k)
+	}
 	for _, k := range []string{"USER", "USERNAME", "LOGNAME"} {
 		t.Setenv(k, User)
 	}

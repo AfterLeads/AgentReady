@@ -66,6 +66,7 @@ func Shim(engine, name string, pins Pins) string {
 		"if [ ! -x \"$AR\" ]; then\n" +
 		"  echo \"" + brand.Product + ": engine not found at $AR. This hook blocks for safety.\" >&2\n" +
 		"  echo \"Do: reinstall " + brand.Product + " or run '" + brand.Binary + " hooks repair' (a human may bypass once: see docs/limits.md).\" >&2\n" +
+		"  echo \"If AgentReady was removed from this computer: install it again and run 'agentready uninstall' in this project, which takes this hook out and keeps yours.\" >&2\n" +
 		"  exit " + code + "      # " + mode + "\n" +
 		"fi\n")
 	// Assignments and export only: a shell function in the environment can replace a test ('[') but not these, so the
@@ -90,6 +91,41 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'"'"'`)
 
 // IsShim reports whether content is an AgentReady shim.
 func IsShim(content []byte) bool { return bytes.Contains(content, []byte(Marker)) }
+
+// IsWholeShim reports whether content is a shim from its first line on. It is asked about a file whose name does not
+// say that it is a hook, so that a text that only quotes the marker is left alone.
+func IsWholeShim(content []byte) bool {
+	return bytes.HasPrefix(content, []byte("#!/bin/sh\n"+Marker+"\n")) && ShimEngine(content) != ""
+}
+
+// Edited reports whether a shim holds a line that no version of AgentReady wrote: a person put it there, and it is
+// theirs to keep.
+func Edited(content []byte) bool {
+	for _, line := range strings.Split(string(content), "\n") {
+		if !ownShimLine(strings.TrimRight(line, "\r")) {
+			return true
+		}
+	}
+	return false
+}
+
+func ownShimLine(line string) bool {
+	switch line {
+	case "", "#!/bin/sh", Marker, "# SPDX-License-Identifier: 0BSD", `if [ ! -x "$AR" ]; then`, "fi":
+		return true
+	}
+	for _, start := range []string{"AR='", `AR="`, `  echo "`, "  exit ", `exec "$AR" hook `} {
+		if strings.HasPrefix(line, start) {
+			return true
+		}
+	}
+	for _, v := range (Pins{}).vars() {
+		if line == "export "+v[0] || strings.HasPrefix(line, v[0]+"='") {
+			return true
+		}
+	}
+	return false
+}
 
 // ShimEngine returns the engine path a shim calls, or "".
 func ShimEngine(content []byte) string { return shimVar(content, "AR") }
@@ -314,4 +350,12 @@ func Snippet(m Manager, engine string) string {
 			"  - id: agentready-commit-msg\n    name: agentready\n    entry: " + q + " hook commit-msg\n    language: system\n    stages: [commit-msg]"
 	}
 	return ""
+}
+
+// engineCall matches a line that runs one of the hooks through the engine.
+var engineCall = regexp.MustCompile(brand.Binary + `(\.exe)?['"]?\s+hook\s+(` + strings.Join(Names, "|") + `)\b`)
+
+// CallsEngine reports whether a line of a hook manager's file runs AgentReady, as Snippet writes it.
+func CallsEngine(line string) bool {
+	return !strings.HasPrefix(strings.TrimSpace(line), "#") && engineCall.MatchString(line)
 }

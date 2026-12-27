@@ -63,16 +63,28 @@ func init() {
 				c.StrFlag(fs, "lang", "", "the language the page opens in: en or ar (default: the page's current one, or en)")
 			},
 			Run: runReportView},
-		&Command{Path: "uninstall", Summary: "Remove AgentReady from the project; the vault stays (human channel)",
+		&Command{Path: "uninstall", Summary: "Remove AgentReady from the project, or with --global from this computer (human channel)",
 			Help: "Removes the git hook shims (a hook that was there before gets its name back), the adapter files (what they " +
 				"replaced is restored) and the exclude entries AgentReady wrote, except the vault's own. The vault and the " +
 				"key stay, so a later 'agentready init' continues where it was. Refused while a session is live, a task " +
-				"lease is held or a worktree created by AgentReady exists. --purge also moves the vault out of the project, " +
-				"beside it, after you type its path; it is never deleted.",
-			Examples: []string{"agentready uninstall", "agentready uninstall --purge"},
+				"lease is held or a worktree created by AgentReady exists. In a project that AgentReady cannot open any more, only the " +
+				"hooks go. --purge also moves the vault out of the project, " +
+				"beside it, after you type its path; it is never deleted.\n" +
+				"--global removes AgentReady from this computer: it does the above in every project it knows, takes back the " +
+				"PATH change of the installer and deletes the program. It lists everything first and asks once. Every project " +
+				"keeps its files and its vault, and your approval key stays unless you add --delete-key. It does not know a " +
+				"project that was set up by a version before 1.1.0 and not used since, or a copy of a project's folder: " +
+				"--search looks for them in a folder.",
+			Examples: []string{"agentready uninstall", "agentready uninstall --purge", "agentready uninstall --global --dry-run", "agentready uninstall --global --search ~/code"},
 			Who:      WhoHuman, Mutates: true,
-			Flags: func(fs *flag.FlagSet, c *Ctx) { c.BoolFlag(fs, "purge", "also move the vault out of the project") },
-			Run:   runUninstall},
+			Flags: func(fs *flag.FlagSet, c *Ctx) {
+				c.BoolFlag(fs, "purge", "also move the vault out of the project")
+				c.BoolFlag(fs, "global", "remove AgentReady from this computer: every project's hooks and tool files, the PATH change and the program")
+				c.BoolFlag(fs, "dry-run", "with --global: show what would be removed and change nothing")
+				c.MultiFlag(fs, "search", "with --global: also look for projects below this folder, and for those that links in it lead to (repeatable)")
+				c.BoolFlag(fs, "delete-key", "with --global: also delete the approval key, after you type its path; approvals made with it can then no longer be checked")
+			},
+			Run: runUninstall},
 	)
 }
 
@@ -245,10 +257,40 @@ func plural(kind string) string {
 }
 
 func runUninstall(c *Ctx) (any, error) {
+	if len(c.Args) > 0 { // a project's path beside --global must not read as "only this one"
+		return nil, core.M("AR-E0004", "{arg}", c.Args[0], "{cmd}", "uninstall")
+	}
 	purge := c.Bool("purge")
+	if c.Bool("global") {
+		if purge {
+			return nil, core.M("AR-E0005", "{value}", "--purge", "{name}", "--global", "{reason}", "it moves the vault of one project", "{allowed}", "--dry-run, --search, --delete-key")
+		}
+		return runUninstallGlobal(c)
+	}
+	for _, f := range []string{"dry-run", "delete-key"} {
+		if c.Bool(f) {
+			return nil, globalOnly("--" + f)
+		}
+	}
+	if len(c.List("search")) > 0 {
+		return nil, globalOnly("--search")
+	}
 	cmd := "uninstall"
 	if purge {
 		cmd += " --purge"
+	}
+	if _, err := c.Engine(); err != nil {
+		env, eerr := c.EngineEnv()
+		if eerr != nil || env.Vault != "" {
+			return nil, err
+		}
+		if p := engine.StrayProject(env, err); p != nil && !purge {
+			return runUninstallStray(c, p)
+		}
+		if core.As(err).Code == "AR-E0101" && !engine.HasHooks(env) {
+			return nil, core.M("AR-E0127", "{path}", fmt.Sprint(core.As(err).Details["path"]))
+		}
+		return nil, err
 	}
 	e, err := human(c, func(e *engine.Engine) (string, error) {
 		if b := e.UninstallBlockers(); len(b) > 0 {
@@ -291,16 +333,21 @@ func runUninstall(c *Ctx) (any, error) {
 	} else {
 		c.Printf("The vault stays at %s; 'agentready init' installs AgentReady again with it.\n", res.Vault)
 	}
+	c.Printf("%s", hookNotes(res))
 	return res, nil
 }
 
 // ConfirmTyped asks the human, already proved at the terminal, to type expected back exactly (a second confirmation
 // for what cannot be taken back in one step).
 func (c *Ctx) ConfirmTyped(what, expected string) error {
-	fmt.Fprintf(c.IO.Stderr, "%s\nType %s to confirm: ", what, expected)
-	line, _ := platform.ReadLine(c.IO.Stdin)
-	if strings.TrimSpace(line) != expected {
+	if !c.confirmTyped(what, expected) {
 		return core.M("AR-E0116")
 	}
 	return nil
+}
+
+func (c *Ctx) confirmTyped(what, expected string) bool {
+	fmt.Fprintf(c.IO.Stderr, "%s\nType %s to confirm: ", what, expected)
+	line, _ := platform.ReadLine(c.IO.Stdin)
+	return strings.TrimSpace(line) == expected
 }

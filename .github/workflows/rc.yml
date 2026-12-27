@@ -32,7 +32,7 @@ jobs:
       - name: Download the modules and govulncheck
         run: | # up to three times: a download that fails for a moment is no reason to start the whole run again
           for pause in 10 30 0; do
-            go mod download && go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 && exit 0
+            go mod download && go install golang.org/x/vuln/cmd/govulncheck@v1.11.0 && exit 0
             sleep "$pause"
           done
           exit 1
@@ -102,6 +102,48 @@ jobs:
           & ./scripts/install.ps1 -Version $env:VERSION -Dir (Join-Path $env:RUNNER_TEMP "bin")
           $v = & (Join-Path $env:RUNNER_TEMP "bin/agentready.exe") version
           if (-not ($v -match [regex]::Escape($env:VERSION))) { throw "installed version: $v" } # $v holds several lines
+      - name: The job finds it on PATH, as install.sh and install.ps1 arrange on GitHub Actions
+        shell: bash
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: agentready version | grep -F "$VERSION"
+      # The steps above run as a build machine, where the scripts leave the account's own PATH alone. These two run as a
+      # person does, twice, and look with a new shell: they change the PATH of the runner's account, which is thrown away.
+      - name: Install as a person does, with install.sh
+        if: runner.os != 'Windows'
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: |
+          for _ in 1 2; do
+            for shell in bash zsh; do
+              env -u CI -u GITHUB_PATH SHELL="/bin/$shell" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+                AGENTREADY_BASE_URL="file://$PWD/candidate" sh scripts/install.sh --version "$VERSION"
+            done
+          done
+          for shell in "bash -lc" "bash -ic" "zsh -ic"; do
+            command -v "${shell% *}" > /dev/null || continue
+            # shellcheck disable=SC2086 # the shell and its option are two words
+            found="$(env -i HOME="$HOME" TERM=dumb PATH=/usr/bin:/bin $shell 'command -v agentready' 2> /dev/null | tail -n 1)"
+            echo "$shell finds '$found'"
+            [ "$found" = "$HOME/.local/bin/agentready" ] || [ "$RUNNER_OS $shell" = "macOS bash -ic" ] # a Mac's terminal opens login shells
+          done
+          for file in .bashrc .bash_profile .profile .zshrc; do
+            [ ! -e "$HOME/$file" ] || [ "$(grep -c 'added by the AgentReady installer' "$HOME/$file")" -le 1 ]
+          done
+          "$HOME/.local/bin/agentready" uninstall --global --dry-run | tee plan.txt
+          grep -F "$HOME/.local/bin from PATH, in" plan.txt || grep -F "$HOME/.local/bin: other programs are in that folder" plan.txt
+      - name: Install as a person does, with install.ps1 in Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: ./tools/dev/testdata/install_account.ps1 -Version $env:VERSION
+      - name: Install as a person does, with install.ps1 in PowerShell 7
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: ./tools/dev/testdata/install_account.ps1 -Version $env:VERSION
       - name: End-to-end scenarios against the installed candidate
         shell: bash
         run: |

@@ -170,7 +170,11 @@ func TestEveryStepRunsAndEveryFailureIsReturned(t *testing.T) {
 	step := func(name string, err error) named {
 		return named{name, func() error { ran = append(ran, name); return err }}
 	}
-	err := every([]named{step("a", errors.New("first")), step("b", nil), step("c", errors.New("last"))})
+	var said strings.Builder // not on the test's own output, where it reads like a failure of the test
+	err := everyTo(&said, []named{step("a", errors.New("first")), step("b", nil), step("c", errors.New("last"))})
+	if said.String() != "   FAILED a: first\n   FAILED c: last\n" {
+		t.Errorf("said %q", said.String())
+	}
 	if !slices.Equal(ran, []string{"a", "b", "c"}) || err == nil || !strings.Contains(err.Error(), "a: first") || !strings.Contains(err.Error(), "c: last") {
 		t.Fatalf("ran %v, error %v", ran, err)
 	}
